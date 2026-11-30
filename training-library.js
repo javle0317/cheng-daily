@@ -337,7 +337,7 @@ const EXERCISES = {
     muscles: ["手眼協調"], equipment: ["balls"], mode: "time", dose: { seconds: 360 },
     tempo: "30 秒練習・30 秒休息",
     cues: ["從 C 的拋接動作選兩個，各 3 分鐘", "預設 C1＋C3，當天可換"], mistakes: [],
-    safety: ["可坐著做"], pickleball: "恢復日也維持手感。", footLoad: "none", choiceFrom: ["C1", "C2", "C3"],
+    safety: ["可坐著做"], pickleball: "恢復日也維持手感。", footLoad: "none", choiceFrom: ["C1", "C2", "C3"], illustration: "C1",
   },
   E6: {
     id: "E6", nameZh: "呼吸放鬆", nameEn: "Relaxed Breathing", category: "mobility",
@@ -441,6 +441,9 @@ function templateSeconds(t) {
   const stations = t.stations ? t.stations.length * t.stationSec * t.rounds : 0;
   return sum(t.warmup) + stations + sum(t.blocks) + sum(t.cooldown);
 }
+
+// 動作的圖解 key：沒特別指定就用動作 id（training-svg.js 的 TRAINING_SVG）
+function exerciseArtKey(e) { return e.illustration || e.id; }
 
 function templateExerciseIds(t) {
   const ids = [...(t.warmup || []), ...(t.blocks || []), ...(t.cooldown || [])].map(x => x.id).concat(t.stations || []);

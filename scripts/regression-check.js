@@ -1218,10 +1218,11 @@ console.log("訓練：動作庫與菜單");
     || !["none", "low", "high"].includes(e.footLoad) || (e.equipment || []).some(q => !tr.TRAINING_EQUIPMENT[q]));
   check("訓練：每個動作都有名稱、類別、劑量、要領、常見錯誤、安全、球場用途、足部負荷", bad.length === 0, bad.map(e => e.id));
   check("訓練：動作 id 與鍵一致", Object.entries(EX).every(([k, e]) => e.id === k));
-  const noArt = Object.values(EX).filter(e => e.illustration && !tr.trainingSvg(e.illustration)).map(e => e.id)
+  const noArt = Object.values(EX).filter(e => !/^(W_|CD_)/.test(e.id) && !tr.trainingSvg(tr.exerciseArtKey(e))).map(e => e.id)
     .concat(Object.values(T).filter(t => t.concept && !tr.trainingSvg(t.concept)).map(t => t.id));
-  check("訓練：有指定圖解的都畫得出來", noArt.length === 0, noArt);
-  check("訓練：圖解是 SVG、有替代文字、不引用外部圖片", Object.keys(tr.TRAINING_SVG).every(k => { const s = tr.trainingSvg(k); return s.startsWith("<svg") && /aria-label="[^"]+"/.test(s) && !/https?:|<image/.test(s.replace('xmlns="http://www.w3.org/2000/svg"', "")); }));
+  check("訓練：暖身／緩和以外的每個動作都有圖解", noArt.length === 0, noArt);
+  check("訓練：圖解是 SVG、有替代文字、不引用外部圖片（完整版與小圖）", Object.keys(tr.TRAINING_SVG).every(k => [false, true].every(compact => { const s = tr.trainingSvg(k, { compact }); return s.startsWith("<svg") && /aria-label="[^"]+"/.test(s) && !/https?:|<image/.test(s.replace('xmlns="http://www.w3.org/2000/svg"', "")); })));
+  check("訓練：小圖沒有數字標記與說明、高度 200", Object.keys(tr.TRAINING_SVG).every(k => { const s = tr.trainingSvg(k, { compact: true }); return !s.includes('class="tbadge"') && !s.includes('class="ttitle"') && s.includes('viewBox="0 0 340 200"'); }));
   check("訓練：每週固定一 A、三 B、四 C、六 D、日 E", JSON.stringify(tr.TRAINING_WEEKDAY_TEMPLATE) === JSON.stringify({ 0: "E", 1: "A", 3: "B", 4: "C", 6: "D" }) && Object.values(T).every(t => tr.TRAINING_WEEKDAY_TEMPLATE[t.day] === t.id));
   check("訓練：8 週主題、RPE 上限 4,4,5,5,6,6,7,5", tr.TRAINING_PHASES.map(p => p.rpeCap).join() === "4,4,5,5,6,6,7,5" && tr.TRAINING_PHASES.every((p, i) => p.week === i + 1));
   check("訓練：需要固定點的動作都有不需固定點的替代", Object.values(EX).filter(e => e.needsAnchor).every(e => (e.alternatives || []).some(a => EX[a] && !EX[a].needsAnchor)));
