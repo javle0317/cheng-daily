@@ -4,7 +4,7 @@
 // 網址 #day=yyyy-MM-dd 直接開那一天（首頁「今日訓練」習慣列的「練」連到這裡）；#week、#tests 開對應分頁。
 
 const tr = {
-  programs: [], overrides: [], sessions: [], tests: [], sleep: [], exercise: [], bp: [],
+  programs: [], overrides: [], sessions: [], tests: [], reactions: [], progressions: [], sleep: [], exercise: [], bp: [],
   program: null, date: toDateStr(new Date()), tab: "day",
   actual: {}, // 逐步模式做完、還沒存的結果：{ [date]: actual }
   ready: {}, // 還沒存的評估輸入：{ [date]: { fatigue, pain, morningChange, painMorning, poorSleep, warnings:Set, choice } }
@@ -14,7 +14,7 @@ const $t = id => document.getElementById(id);
 const WEEKDAY_ZH = ["日", "一", "二", "三", "四", "五", "六"];
 
 function applyTraining(data) {
-  ["programs", "overrides", "sessions", "tests", "sleep", "exercise", "bp"].forEach(k => { if (data && data[k]) tr[k] = data[k]; });
+  ["programs", "overrides", "sessions", "tests", "reactions", "progressions", "sleep", "exercise", "bp"].forEach(k => { if (data && data[k]) tr[k] = data[k]; });
   tr.program = activeTrainingProgram(tr.programs);
 }
 
@@ -28,7 +28,7 @@ function readHash() {
   const h = location.hash.replace(/^#/, "");
   const m = /^day=(\d{4}-\d{2}-\d{2})$/.exec(h);
   if (m) { tr.date = m[1]; tr.tab = "day"; }
-  else if (h === "week" || h === "tests" || h === "body") tr.tab = h;
+  else if (h === "week" || h === "tests" || h === "body" || h === "tools") tr.tab = h;
 }
 window.addEventListener("hashchange", () => { readHash(); tr.editing = false; render(); });
 
@@ -51,11 +51,13 @@ function render() {
   $t("trTabs").classList.toggle("hidden", !has);
   document.querySelectorAll("#trTabs .health-tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tr.tab));
   document.querySelectorAll(".tr-main > section[data-tab]").forEach(s => s.classList.add("hidden"));
-  if (!has) { renderSetup(); return; }
+  if (!has) { stopTools(); renderSetup(); return; }
+  if (tr.tab !== "tools") stopTools(); // 離開工具分頁就中斷進行中的測試／計時
   if (tr.tab === "day") renderDay();
   if (tr.tab === "week") renderWeek();
   if (tr.tab === "tests") renderTests();
   if (tr.tab === "body") renderBody();
+  if (tr.tab === "tools") renderTools();
 }
 
 document.querySelectorAll("#trTabs .health-tab-btn").forEach(b => b.addEventListener("click", () => {
@@ -64,12 +66,39 @@ document.querySelectorAll("#trTabs .health-tab-btn").forEach(b => b.addEventList
   render();
 }));
 
-// ---- 建立計畫 ----
+// ---- 建立計畫／開下一期 ----
+// 已經有舊的一期（結束後）→ 「開下一期」：預設帶上一期的打球星期，開始日由使用者選（預設是之後的第一個週一，且要在所有舊紀錄之後）；
+// 動作庫還是同一份（TRAINING_LIBRARY_VERSION），舊紀錄全部保留在 Sheet。
+function lastRecordedDate() {
+  return tr.sessions.reduce((m, x) => (String(x.date) > m ? String(x.date) : m), "");
+}
+function nextMonday(from) { let d = from; while (trWeekday(d) !== 1) d = trDateAdd(d, 1); return d; }
 function renderSetup() {
+  const prev = tr.programs.slice().sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)))[0] || null;
+  $t("trSetupTitle").textContent = prev ? "開下一期" : "開始一期訓練";
+  $t("trSetupBtn").textContent = prev ? "開下一期" : "建立計畫";
+  const last = lastRecordedDate();
+  const minStart = last ? trDateAdd(last, 1) : "";
+  $t("trStartDate").min = minStart;
+  const pv = $t("trSetupPrev");
+  pv.classList.toggle("hidden", !prev);
+  if (prev) {
+    const end = trDateAdd(String(prev.startDate), (Number(prev.weeks) || 8) * 7 - 1);
+    const homeDays = trainingProgramDates(prev).filter(d => trainingDay(prev, tr.overrides, d).templateId);
+    const done = homeDays.filter(d => { const x = tr.sessions.find(s => s.programId === prev.id && String(s.date) === d); return x && ["completed", "reduced", "recovery"].includes(x.status); }).length;
+    pv.textContent = `上一期：${fmtDay(String(prev.startDate))}～${fmtDay(end)}，居家完成 ${done} / ${homeDays.length}。舊紀錄都保留；新的一期用同一份動作與菜單，打球星期預設帶上一期的。`;
+  }
   const box = $t("trPickleDays");
-  if (!box.children.length) {
+  const key = prev ? prev.id : "";
+  if (!box.children.length || box.dataset.from !== key) {
+    const def = prev ? new Set(String(prev.pickleDays || "").split(",").filter(Boolean).map(Number)) : new Set([2, 5]);
+    box.dataset.from = key;
     box.innerHTML = [1, 2, 3, 4, 5, 6, 0].map(d =>
-      `<label class="tr-check"><input type="checkbox" value="${d}" ${d === 2 || d === 5 ? "checked" : ""}> ${WEEKDAY_ZH[d]}</label>`).join("");
+      `<label class="tr-check"><input type="checkbox" value="${d}" ${def.has(d) ? "checked" : ""}> ${WEEKDAY_ZH[d]}</label>`).join("");
+  }
+  if (!$t("trStartDate").value && prev) {
+    const t = todayStr();
+    $t("trStartDate").value = nextMonday(minStart && minStart > t ? minStart : t);
   }
 }
 
@@ -79,16 +108,18 @@ $t("trSetupForm").addEventListener("submit", async (e) => {
   const startDate = $t("trStartDate").value;
   const pickleDays = [...$t("trPickleDays").querySelectorAll("input:checked")].map(i => i.value).join(",");
   if (!startDate) { $t("trSetupMsg").textContent = "請選開始日"; return; }
-  const day = { date: startDate };
-  const ok = await showConfirm(`從 ${fmtDay(day.date)} 開始 8 週（到 ${fmtDay(trDateAdd(startDate, 55))}）？`);
+  const min = lastRecordedDate();
+  if (min && startDate <= min) { $t("trSetupMsg").textContent = `開始日要在上一期最後一筆紀錄（${fmtDay(min)}）之後`; return; }
+  $t("trSetupMsg").textContent = "";
+  const ok = await showConfirm(`從 ${fmtDay(startDate)} 開始 8 週（到 ${fmtDay(trDateAdd(startDate, 55))}）？`);
   if (!ok) return;
   setFormBusy(form, true);
   try {
-    applyTraining(await api("createTrainingProgram", { startDate, weeks: 8, pickleDays, libraryVersion: TRAINING_LIBRARY_VERSION }));
+    applyTraining(await api("createTrainingProgram", { startDate, weeks: 8, pickleDays, libraryVersion: TRAINING_LIBRARY_VERSION, name: tr.programs.length ? `匹克球 8 週（第 ${tr.programs.length + 1} 期）` : "" }));
     tr.date = todayStr() < startDate ? startDate : todayStr();
     tr.tab = "day";
     render();
-    showToast("計畫建立好了");
+    showToast(tr.programs.length > 1 ? "下一期建立好了" : "計畫建立好了");
   } catch (err) {
     $t("trSetupMsg").textContent = err.message;
   } finally {
@@ -349,10 +380,30 @@ function renderPlan(day, isFuture, saved) {
     </div>`;
   });
   $t("trPlan").innerHTML = html;
+  renderPlanHints(day, plan, offDay || choice === "rest");
   // 逐步模式：當天可以記錄、有要做的菜單（不是休息）才出現
   const canPlay = !isFuture && (!saved || tr.editing) && choice !== "rest" && buildPlayerSteps(plan).length > 0;
   $t("trStartPlayer").classList.toggle("hidden", !canPlay);
   tr.playPlan = canPlay ? plan : null;
+}
+
+// 菜單卡提示：之前週確認過的進階建議（只是參考，劑量不會自動改）
+function renderPlanHints(day, plan, skip) {
+  const box = $t("trPlanHint");
+  const lines = [];
+  if (!skip && day.templateId) {
+    const t = progressionHintText(progressionHint(tr.progressions, tr.program.id, day.week, "template", day.templateId), day.week);
+    if (t) lines.push(t);
+  }
+  box.innerHTML = lines.map(l => `<div>${escapeHtml(l)}</div>`).join("");
+  box.classList.toggle("hidden", !lines.length);
+  if (skip) return;
+  document.querySelectorAll("#trPlan .tr-ex").forEach((el, i) => {
+    const it = plan.items[i];
+    if (!it || it.removed) return;
+    const t = progressionHintText(progressionHint(tr.progressions, tr.program.id, day.week, "exercise", it.id), day.week);
+    if (t) el.querySelector(".tr-ex-body").insertAdjacentHTML("beforeend", `<div class="tr-pg-hint tr-pg-hint-ex">${escapeHtml(t)}</div>`);
+  });
 }
 
 $t("trStartPlayer").addEventListener("click", () => {
@@ -661,6 +712,7 @@ function renderWeek() {
   }
   $t("trGrid").innerHTML = html;
   renderDashboard();
+  renderProgression();
   $t("trPhases").innerHTML = TRAINING_PHASES.map(p => `<li class="${cur && cur.week === p.week ? "on" : ""}"><b>W${p.week} ${p.theme}</b>（RPE ≤ ${p.rpeCap}）${escapeHtml(p.focus)}</li>`).join("");
 }
 // ---- 計畫儀表板 ----
@@ -678,6 +730,89 @@ function renderDashboard() {
   const cat = trainingCategoryChart(trainingCategorySeconds());
   $t("trChartCat").innerHTML = cat.svg + cat.list + `<p class="tr-info-line">標準週＝A–E 各做一次、原定菜單（不含降量），依各站秒數與動作類別算出來。</p>`;
 }
+
+// ---- 進階建議（每週一個區塊；只是建議，按「確認」才記進 ProgressionLog）----
+const PG_ICON = { Progress: "▲", Maintain: "＝", Regress: "▼", Recovery: "◐", Rest: "■" };
+tr.progOpen = null; // 展開的週（Set）；第一次畫＝最新那週
+tr.pgCache = {};
+function progSuggestion(w) {
+  return suggestProgression({ program: tr.program, overrides: tr.overrides, sessions: tr.sessions, tests: tr.tests, progressions: tr.progressions, week: w, today: todayStr() });
+}
+function pgItemName(it) {
+  if (it.scope === "template") return `${it.targetId} ${WORKOUT_TEMPLATES[it.targetId].title}`;
+  const e = EXERCISES[it.targetId];
+  return `${it.targetId} ${e ? e.nameZh : ""}`.trim();
+}
+function pgBadge(state) { return `<span class="tr-state tr-st-${state.toLowerCase()}">${PG_ICON[state]} ${PROGRESSION_STATE_LABEL[state]}</span>`; }
+function pgRow(w, it) {
+  const done = progressionConfirmed(tr.progressions, tr.program.id, w, it.scope, it.targetId);
+  const same = done && done.state === it.state;
+  const conf = done
+    ? `<span class="tr-pg-done">已確認${same ? "" : `：${PROGRESSION_STATE_LABEL[done.state] || done.state}（現在建議不同）`} ✓</span>${same ? "" : `<button type="button" class="ghost-btn tr-pg-btn" data-pg="${w}|${it.scope}|${it.targetId}">改確認為現在的建議</button>`}`
+    : `<button type="button" class="ghost-btn tr-pg-btn" data-pg="${w}|${it.scope}|${it.targetId}">確認</button>`;
+  return `<li class="tr-pg-row" data-lock-key="pg-${w}-${it.scope}-${it.targetId}">
+    <div class="tr-pg-head"><span class="tr-pg-name">${escapeHtml(pgItemName(it))}</span>${pgBadge(it.state)}</div>
+    ${it.reasons.length ? `<ul class="tr-pg-reasons">${it.reasons.map(r => `<li>${escapeHtml(r)}</li>`).join("")}</ul>` : ""}
+    ${it.change ? `<div class="tr-pg-change">${it.state === "Progress" ? "只調這一項：" : it.state === "Regress" ? "建議：" : ""}${escapeHtml(it.change)}</div>` : ""}
+    <div class="tr-pg-confirm">${conf}</div></li>`;
+}
+function renderProgression() {
+  const card = $t("trProgCard");
+  const today = todayStr(), weeks = Number(tr.program.weeks) || 8, start = String(tr.program.startDate);
+  const started = [];
+  for (let w = 1; w <= weeks; w++) if (trDateAdd(start, (w - 1) * 7) <= today) started.push(w);
+  card.classList.toggle("hidden", !started.length);
+  if (!started.length) return;
+  if (!tr.progOpen) tr.progOpen = new Set([started[started.length - 1]]);
+  tr.pgCache = {};
+  $t("trProg").innerHTML = started.slice().reverse().map(w => {
+    const sg = tr.pgCache[w] = progSuggestion(w), st = sg.stats;
+    const tm = sg.items.filter(i => i.scope === "template"), ex = sg.items.filter(i => i.scope === "exercise");
+    const nums = [
+      st.rate !== null ? `居家完成率 ${Math.round(st.rate * 100)}%（${st.full} / ${st.scheduled - st.excused}）` : "這週還沒有該做的居家菜單",
+      sg.cap !== null ? `RPE 上限 ${sg.cap}${st.rpeOver ? `・超過 ${st.rpeOver} 次` : ""}` : "",
+      st.painMax !== null ? `足底疼痛最高 ${st.painMax}` : "疼痛未記錄",
+      st.morningWorse ? `起床比平常痛 ${st.morningWorse} 天` : "",
+      st.poorRecovery ? `隔天恢復不好 ${st.poorRecovery} 次` : "",
+    ].filter(Boolean).join("・");
+    const open = tr.progOpen.has(w) ? " open" : "";
+    return `<details class="tr-pg-week" data-w="${w}"${open}><summary><b>W${w}</b>・${TRAINING_PHASES[w - 1].theme}　${pgBadge(sg.state)}</summary>
+      <p class="tr-info-line">${escapeHtml(nums)}</p>
+      ${sg.blockers.length ? `<div class="tr-pg-block"><b>目前不進階的原因</b><ul>${sg.blockers.map(b => `<li>${escapeHtml(b)}</li>`).join("")}</ul></div>` : ""}
+      <ul class="tr-pg-list">${tm.map(i => pgRow(w, i)).join("") || `<li class="tr-info-line">這週沒有菜單。</li>`}</ul>
+      ${ex.length ? `<div class="tr-sub">各動作（逐步模式「穩不穩」）</div><ul class="tr-pg-list">${ex.filter(i => i.state !== "Maintain").map(i => pgRow(w, i)).join("")}</ul>
+        ${ex.some(i => i.state === "Maintain") ? `<details class="tr-pg-more"><summary>維持的動作（${ex.filter(i => i.state === "Maintain").length}）</summary><ul class="tr-pg-list">${ex.filter(i => i.state === "Maintain").map(i => pgRow(w, i)).join("")}</ul></details>` : ""}` : `<p class="tr-info-line">這週沒有逐步模式的動作紀錄，沒有動作層級的建議。</p>`}
+      <div class="tr-pg-all"><button type="button" class="ghost-btn" data-pg-all="${w}">確認這週全部（${tm.length + ex.length} 項）</button></div>
+    </details>`;
+  }).join("");
+}
+$t("trProg").addEventListener("toggle", e => {
+  const d = e.target; if (!d.matches || !d.matches("details.tr-pg-week")) return;
+  if (d.open) tr.progOpen.add(Number(d.dataset.w)); else tr.progOpen.delete(Number(d.dataset.w));
+}, true);
+async function confirmProgressionItems(w, items, btn, okText) {
+  if (tr.pgBusy) return;
+  tr.pgBusy = true;
+  await withRowLock(btn, async () => {
+    try {
+      applyTraining(await api("confirmProgression", { programId: tr.program.id, weekIndex: w, items: JSON.stringify(items.map(i => ({ scope: i.scope, targetId: i.targetId, state: i.state, reasons: i.reasons.join("；").slice(0, 500) }))) }));
+      render();
+      showToast(okText);
+    } catch (err) { showToast("沒確認成功：" + err.message, { error: true }); }
+  });
+  tr.pgBusy = false;
+}
+$t("trProg").addEventListener("click", async e => {
+  const one = e.target.closest("[data-pg]"), all = e.target.closest("[data-pg-all]");
+  if (one) {
+    const [w, scope, id] = one.dataset.pg.split("|");
+    const sg = tr.pgCache[Number(w)], it = sg && sg.items.find(i => i.scope === scope && i.targetId === id);
+    if (it) await confirmProgressionItems(Number(w), [it], one, `已確認：${pgItemName(it)} ${PROGRESSION_STATE_LABEL[it.state]}`);
+  } else if (all) {
+    const w = Number(all.dataset.pgAll), sg = tr.pgCache[w];
+    if (sg && sg.items.length && await showConfirm(`確認 W${w} 全部 ${sg.items.length} 項建議？只是記下來當參考，不會自動改菜單。`)) await confirmProgressionItems(w, sg.items, all, `W${w} 的建議都確認了`);
+  }
+});
 
 // ====== 身體（InBody 四肢分段）======
 const trBody = { readings: null, loading: false, error: "", date: "" };

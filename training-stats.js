@@ -414,3 +414,76 @@ function bodyFatSvg(seg) {
 }
 
 function fmtDayShort(ds) { return `${Number(ds.slice(5, 7))}/${Number(ds.slice(8, 10))}`; }
+
+// ====== 工具分頁：反應測試統計與圖（螢幕點擊的時間與自己數的次數，不是測得的肢體反應時間）======
+const REACTION_SIMPLE_COUNT = 10; // 一組有效測試次數
+const REACTION_WAIT_RANGE = [1500, 4000]; // 簡單反應：等待時間（毫秒，隨機）
+// 四方向選擇反應：指令間隔（秒）。後端 Code.gs 的 REACTION_CHOICE_MODES 要一致（回歸檢查比對）
+const REACTION_CHOICE_LEVELS = { easy: { label: "入門", min: 2.5, max: 4 }, mid: { label: "進階", min: 1.5, max: 2.5 }, fast: { label: "快速", min: 0.9, max: 1.6 } };
+const REACTION_CHOICE_SECONDS = 30; // 每回合 30 秒
+const REACTION_POSITIONS = ["左上", "右上", "左下", "右下"];
+const REACTION_DISCLAIMER = "螢幕點擊反應時間，含裝置延遲，不等於球場反應能力。";
+
+function reactionMedian(arr) {
+  const a = arr.slice().sort((x, y) => x - y), m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+// times＝有效的毫秒數（提前點擊不放進來，只用 falseStarts 計次）；沒有有效測試 → null
+function reactionStats(times, falseStarts) {
+  const t = (times || []).filter(v => Number.isFinite(v) && v > 0);
+  if (!t.length) return null;
+  return { n: t.length, avgMs: Math.round(t.reduce((a, b) => a + b, 0) / t.length), bestMs: Math.min(...t), medianMs: Math.round(reactionMedian(t)), falseStarts: Number(falseStarts) || 0 };
+}
+function reactionWaitMs(rng) { return Math.round(REACTION_WAIT_RANGE[0] + (rng || Math.random)() * (REACTION_WAIT_RANGE[1] - REACTION_WAIT_RANGE[0])); }
+// 四方向指令排程：第一個指令在 0 秒，之後每個間隔隨機落在該難度的範圍；位置不會連續兩次一樣。只排「開始時間 < 回合長度」的指令。
+function choiceSchedule(level, seconds, rng) {
+  const lv = REACTION_CHOICE_LEVELS[level], r = rng || Math.random, out = [];
+  if (!lv) return out;
+  const total = (seconds || REACTION_CHOICE_SECONDS) * 1000;
+  let t = 0, prev = -1;
+  while (t < total) {
+    let pos = Math.floor(r() * 4);
+    if (pos === prev) pos = (pos + 1 + Math.floor(r() * 3)) % 4;
+    out.push({ atMs: Math.round(t), pos });
+    prev = pos;
+    t += (lv.min + r() * (lv.max - lv.min)) * 1000;
+  }
+  return out;
+}
+// 某個工具的歷史（由舊到新）；simple 會把 statsJson 展開成 stats
+function reactionHistory(reactions, tool) {
+  return (reactions || []).filter(r => r.tool === tool)
+    .map(r => ({ ...r, stats: trParseJson(r.statsJson) }))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+function reactionRate(r) { // 選擇反應／拋接的成功率；沒填成功失誤＝null（不是 0）
+  const s = trNum(r.success), m = trNum(r.miss);
+  return s === null || m === null || s + m === 0 ? null : Math.round(s / (s + m) * 100);
+}
+// 簡單反應歷史趨勢：每組一個點，平均（實線・圓）與最快（虛線・方）；最近 12 組；數字直接標在點上
+function reactionTrendChart(records) {
+  const pts = records.filter(r => r.stats && trNum(r.stats.avgMs) !== null).slice(-12);
+  if (!pts.length) return { svg: "", legend: "", n: 0 };
+  const W = 400, H = 220, ml = 40, mr = 12, mt = 16, mb = 30, pw = W - ml - mr, ph = H - mt - mb;
+  const vals = pts.flatMap(r => [r.stats.avgMs, trNum(r.stats.bestMs)]).filter(v => v !== null);
+  const lo = Math.max(0, Math.floor(Math.min(...vals) * 0.85 / 50) * 50), hi = Math.max(lo + 100, Math.ceil(Math.max(...vals) * 1.1 / 50) * 50);
+  const x = i => ml + (pts.length === 1 ? pw / 2 : i / (pts.length - 1) * pw), y = v => mt + ph - (v - lo) / (hi - lo) * ph;
+  let s = "";
+  for (let i = 0; i <= 4; i++) { const v = Math.round(lo + (hi - lo) * i / 4); s += `<line x1="${ml}" y1="${y(v)}" x2="${W - mr}" y2="${y(v)}" class="bp-grid"></line><text x="${ml - 6}" y="${y(v)}" class="bp-axis-label" text-anchor="end" dominant-baseline="middle">${v}</text>`; }
+  const labelEvery = Math.ceil(pts.length / 6);
+  pts.forEach((r, i) => { if (i % labelEvery === 0 || i === pts.length - 1) s += `<text x="${x(i)}" y="${H - 10}" class="bp-axis-label" text-anchor="middle">${fmtDayShort(String(r.date))}</text>`; });
+  const series = [
+    ["avgMs", "平均", "var(--series-systolic)", "", (cx, cy, c, t) => `<circle cx="${cx}" cy="${cy}" r="4.2" fill="${c}" stroke="var(--card-bg)" stroke-width="1.2">${t}</circle>`, -8],
+    ["bestMs", "最快", "var(--brass)", "6 3", (cx, cy, c, t) => `<rect x="${cx - 3.8}" y="${cy - 3.8}" width="7.6" height="7.6" fill="${c}" stroke="var(--card-bg)" stroke-width="1.2">${t}</rect>`, 14],
+  ];
+  series.forEach(([key, name, color, dash, mark, dy]) => {
+    const v = pts.map(r => trNum(r.stats[key]));
+    if (pts.length > 1) trSegments(v).forEach(seg => { if (seg.length > 1) s += `<path d="${seg.map((p, i) => `${i ? "L" : "M"}${x(p.i)},${y(p.v)}`).join(" ")}" fill="none" stroke="${color}" stroke-width="1.8" ${dash ? `stroke-dasharray="${dash}"` : ""}></path>`; });
+    v.forEach((val, i) => { if (val !== null) { s += mark(x(i), y(val), color, `<title>${fmtDayShort(String(pts[i].date))} ${name} ${val} 毫秒</title>`); if (pts.length <= 8 || i === pts.length - 1) s += `<text x="${x(i)}" y="${y(val) + dy}" class="tr-svg-text" text-anchor="middle">${val}</text>`; } });
+  });
+  return { n: pts.length, svg: trsSvg(W, H, `簡單反應測試歷史：最近 ${pts.length} 組，平均與最快（毫秒，越低越快）；螢幕點擊時間，含裝置延遲`, s),
+    legend: trsLegend([
+      [`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--series-systolic)" stroke-width="2"/><circle cx="10" cy="7" r="4.2" fill="var(--series-systolic)"/>`, "平均（毫秒）"],
+      [`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--brass)" stroke-width="2" stroke-dasharray="6 3"/><rect x="6.2" y="3.2" width="7.6" height="7.6" fill="var(--brass)"/>`, "最快"],
+    ]) };
+}

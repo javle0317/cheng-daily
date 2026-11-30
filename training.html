@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261201001409">
+<link rel="stylesheet" href="style.css?v=20261201003523">
 </head>
 <body data-page="training">
 
@@ -46,7 +46,8 @@
     <main class="tr-main">
       <!-- 還沒有進行中的計畫 -->
       <section id="trSetup" class="card hidden">
-        <h2>開始一期訓練</h2>
+        <h2 id="trSetupTitle">開始一期訓練</h2>
+        <p id="trSetupPrev" class="tr-info-line hidden"></p>
         <form id="trSetupForm" class="entry-form entry-form-rows modal-form">
           <p class="progress-line">8 週居家訓練：一 A 下肢穩定、三 B Drive 動力鏈、四 C 反應協調、六 D 下肢與煞車、日 E 恢復；每次 20 分鐘。</p>
           <label class="mf">開始日（建議週一）
@@ -68,6 +69,7 @@
         <button type="button" class="health-tab-btn" data-tab="week">週曆</button>
         <button type="button" class="health-tab-btn" data-tab="tests">成果測試</button>
         <button type="button" class="health-tab-btn" data-tab="body">身體</button>
+        <button type="button" class="health-tab-btn" data-tab="tools">工具</button>
       </div>
 
       <!-- 今日 -->
@@ -143,6 +145,7 @@
       <section id="trPlanCard" class="card hidden" data-tab="day">
         <h2 id="trPlanTitle">今日菜單</h2>
         <p id="trPlanMeta" class="tr-info-line"></p>
+        <div id="trPlanHint" class="tr-pg-hint hidden"></div>
         <div id="trConcept"></div>
         <button id="trStartPlayer" class="add-primary tr-start hidden" type="button">▶ 開始逐步模式（一次一個動作＋計時）</button>
         <div id="trPlan"></div>
@@ -231,6 +234,13 @@
         <div id="trChartCat" class="tr-chart"></div>
       </section>
 
+      <!-- 進階建議（週曆分頁，在儀表板下面）：只是建議，使用者按「確認」才記 -->
+      <section id="trProgCard" class="card hidden" data-tab="week">
+        <h2>進階建議</h2>
+        <p class="tr-info-line">每週一個區塊：依當週完成度、RPE、足底疼痛、各動作穩不穩、隔天恢復與 W1／W4 測試產生。<b>只是建議</b>，這一期的菜單內容固定，按「確認」只會記下來當之後的參考，不會自動改劑量。完成率高不會單獨觸發進階；一次只調一個變因。不是醫療建議。</p>
+        <div id="trProg"></div>
+      </section>
+
       <!-- 成果測試 -->
       <section id="trTestsCard" class="card hidden" data-tab="tests">
         <h2>成果測試（W1・W4・W8）</h2>
@@ -289,6 +299,94 @@
           <li>肌肉量不能代表肌力，也不是醫療判斷。</li>
         </ul>
       </section>
+
+      <!-- 工具：反應測試、四方向選擇反應、拋接計數器 -->
+      <section id="trToolsCard" class="card tr-tools hidden" data-tab="tools">
+        <h2>反應工具</h2>
+        <div id="trToolSwitch" class="seg-switch seg-small" role="tablist" aria-label="工具">
+          <button type="button" class="seg-btn on" data-tool="simple">反應測試</button>
+          <button type="button" class="seg-btn" data-tool="choice">四方向</button>
+          <button type="button" class="seg-btn" data-tool="catch">拋接計數</button>
+        </div>
+
+        <div id="trTool-simple" class="tr-tool">
+          <p class="tr-note-strong">螢幕點擊反應時間，含裝置延遲，不等於球場反應能力。</p>
+          <button id="trRtPad" type="button" class="tr-rt-pad tr-rt-idle"><span id="trRtMain" class="tr-rt-main">點一下開始</span><span id="trRtSub" class="tr-rt-sub"></span></button>
+          <p id="trRtProg" class="tr-info-line"></p>
+          <form id="trRtForm" class="tr-tool-form">
+            <div id="trRtResult" class="tr-suggest tr-s-normal hidden"><div id="trRtStats"></div></div>
+            <p id="trRtMsg" class="import-msg" role="status"></p>
+            <div class="dialog-actions modal-actions">
+              <button id="trRtReset" type="button" class="ghost-btn hidden">重來</button>
+              <span class="spacer"></span>
+              <button id="trRtSave" type="submit" class="hidden">存下這組</button>
+            </div>
+          </form>
+          <div class="tr-sub">歷史趨勢</div>
+          <div id="trRtChart" class="tr-chart"></div>
+          <div id="trRtList"></div>
+        </div>
+
+        <div id="trTool-choice" class="tr-tool hidden">
+          <p class="tr-note-strong">只記指令數，以及你自己輸入的成功／失誤次數；不是測得的真實肢體反應時間。</p>
+          <div id="trChLevel" class="seg-switch seg-small" role="radiogroup" aria-label="難度">
+            <button type="button" class="seg-btn on" data-v="easy">入門</button>
+            <button type="button" class="seg-btn" data-v="mid">進階</button>
+            <button type="button" class="seg-btn" data-v="fast">快速</button>
+          </div>
+          <p id="trChRange" class="tr-info-line"></p>
+          <div id="trChGrid" class="tr-ch-grid tr-ch-idle" aria-live="polite"></div>
+          <p id="trChStatus" class="tr-info-line" role="status"></p>
+          <div class="tr-tool-actions">
+            <button id="trChStart" type="button" class="add-primary">開始（30 秒）</button>
+            <button id="trChAbort" type="button" class="ghost-btn hidden">中止（不記錄）</button>
+          </div>
+          <form id="trChForm" class="tr-tool-form hidden">
+            <p class="tr-info-line">這回合指令數：<b id="trChCommands"></b>。做完後自己數成功和失誤，再輸入（留空＝沒數）。</p>
+            <div class="form-row">
+              <label class="mf">成功<input id="trChSuccess" type="number" inputmode="numeric" min="0" max="300"></label>
+              <label class="mf">失誤<input id="trChMiss" type="number" inputmode="numeric" min="0" max="300"></label>
+            </div>
+            <p id="trChMsg" class="import-msg" role="status"></p>
+            <div class="dialog-actions modal-actions"><span class="spacer"></span><button id="trChSave" type="submit">存下這回合</button></div>
+          </form>
+          <div class="tr-sub">歷史</div>
+          <div id="trChList"></div>
+        </div>
+
+        <div id="trTool-catch" class="tr-tool hidden">
+          <p class="tr-info-line">給 C1～C4 用：每次拋接按一下「成功」或「失誤」，只存次數。</p>
+          <div class="form-row">
+            <label class="mf">動作<select id="trCaItem"></select></label>
+            <label class="mf">秒數<select id="trCaSeconds"><option value="30">30 秒</option><option value="60">60 秒</option></select></label>
+          </div>
+          <p id="trCaHint" class="tr-info-line"></p>
+          <div class="tr-tool-actions"><button id="trCaStart" type="button" class="add-primary">開始（先倒數 3 秒）</button></div>
+          <div id="trCaStage" class="tr-ca-stage hidden">
+            <div class="tr-ca-clock-wrap"><div id="trCaClock" class="tr-ca-clock" aria-live="off"></div><div id="trCaLabel" class="tr-info-line"></div></div>
+            <div id="trCaCount" class="tr-ca-count" role="status"></div>
+            <div class="tr-ca-btns">
+              <button id="trCaOk" type="button" class="tr-ca-btn tr-ca-ok">✓ 成功</button>
+              <button id="trCaMiss" type="button" class="tr-ca-btn tr-ca-miss">✕ 失誤</button>
+            </div>
+            <div class="tr-tool-actions">
+              <button id="trCaUndo" type="button" class="ghost-btn">復原上一次</button>
+              <button id="trCaEnd" type="button" class="ghost-btn">提早結束</button>
+            </div>
+          </div>
+          <form id="trCaForm" class="tr-tool-form hidden">
+            <p id="trCaResult" class="tr-info-line"></p>
+            <div class="form-row">
+              <label class="mf">成功<input id="trCaSuccess" type="number" inputmode="numeric" min="0" max="500"></label>
+              <label class="mf">失誤<input id="trCaMiss" type="number" inputmode="numeric" min="0" max="500"></label>
+            </div>
+            <p id="trCaMsg" class="import-msg" role="status"></p>
+            <div class="dialog-actions modal-actions"><span class="spacer"></span><button id="trCaSave" type="submit">存下這次</button></div>
+          </form>
+          <div class="tr-sub">歷史</div>
+          <div id="trCaList"></div>
+        </div>
+      </section>
     </main>
 
     <p id="statusLine" class="status-line"></p>
@@ -346,12 +444,14 @@
     </div>
   </div>
 
-  <script src="shared.js?v=20261201001409"></script>
-  <script src="training-library.js?v=20261201001409"></script>
-  <script src="training-logic.js?v=20261201001409"></script>
-  <script src="training-stats.js?v=20261201001409"></script>
-  <script src="training-svg.js?v=20261201001409"></script>
-  <script src="training-player.js?v=20261201001409"></script>
-  <script src="training.js?v=20261201001409"></script>
+  <script src="shared.js?v=20261201003523"></script>
+  <script src="training-library.js?v=20261201003523"></script>
+  <script src="training-logic.js?v=20261201003523"></script>
+  <script src="training-stats.js?v=20261201003523"></script>
+  <script src="training-svg.js?v=20261201003523"></script>
+  <script src="training-progress.js?v=20261201003523"></script>
+  <script src="training-player.js?v=20261201003523"></script>
+  <script src="training.js?v=20261201003523"></script>
+  <script src="training-tools.js?v=20261201003523"></script>
 </body>
 </html>

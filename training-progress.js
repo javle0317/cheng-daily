@@ -1,0 +1,201 @@
+// ====== 訓練：進階建議（純函式，只在訓練頁載入；在 training-library.js、training-logic.js、training-stats.js 之後）======
+// 這裡只「建議」：一定要使用者在畫面上按「確認」才會記進 ProgressionLog，而且一期的菜單內容固定、確認也不會自動改劑量，
+// 確認的結果只當之後的參考（菜單卡上提示「上週確認：A1 可以進階」）。不是醫療建議或運動安全許可。
+//
+// 規則（回歸檢查逐條驗證）：
+// - 完成率高不能單獨觸發進階：要同時「居家完成率 ≥ 80%、該動作最近 2 次逐步模式（含上週）都是『穩』、RPE 沒超過當週上限、
+//   足底疼痛都 < 3、起床第一步沒有比平常痛、隔日恢復沒問題、不是第 1 週（建立基準）、W4 週要先有 W4 測試、W4 沒有多項比 W1 退步」才可能 Progress。
+// - 一次只調一個變因：整週最多一個動作是 Progress（其餘符合條件的也維持，並說明）；而且只取該動作 progression 文字的第一步；
+//   只要有動作需要降階（Regress），整週不進階。
+// - 疼痛 ≥ 5、或有警訊／停止 → Rest；隔日恢復差 ≥ 2 次、或晨起連續 3 天比平常痛 → Recovery；第 8 週一律 Regress（降量驗收，除非更保守的 Rest）。
+// - 資料不足（這週居家完成記錄少於 2 次）→ 全部 Maintain。
+
+const PG_HOME_DONE = ["completed", "reduced", "recovery"];
+const PG_MIN_RATE = 0.8; // 居家完成率門檻（完成＝「完成」，不含降量／恢復）
+const PG_MIN_SAMPLES = 2; // 動作逐步模式至少要有幾次紀錄
+const PROGRESSION_STATE_LABEL = { Progress: "可以進階", Maintain: "維持", Regress: "先降階", Recovery: "多留恢復", Rest: "先休息" };
+
+function pgFirstStep(text) { return String(text || "").split("；")[0].trim(); }
+
+// input: { program, overrides, sessions, tests, progressions（已確認的，選填）, week(1 起算), today }
+// 回傳 { week, cap, state, stats, blockers[], items:[{ scope:"template"|"exercise", targetId, state, reasons[], change }] }
+function suggestProgression(input) {
+  const { program, overrides, sessions, tests, week } = input;
+  const today = input.today;
+  const weeks = Number(program.weeks) || 8;
+  const phase = TRAINING_PHASES[week - 1] || null;
+  const cap = phase ? phase.rpeCap : null;
+  const start = trDateAdd(String(program.startDate), (week - 1) * 7);
+  const dates = Array.from({ length: 7 }, (_, i) => trDateAdd(start, i));
+  const mine = (sessions || []).filter(s => s.programId === program.id && s.status !== "skipped");
+  const byDate = {};
+  mine.forEach(s => { byDate[String(s.date)] = s; });
+  const days = dates.map(d => trainingDay(program, overrides, d)).filter(Boolean);
+  const wk = dates.map(d => byDate[d]).filter(Boolean);
+
+  // ---- 數字 ----
+  const scheduled = days.filter(d => d.templateId && d.date <= today);
+  const excused = scheduled.filter(d => byDate[d.date] && ["rest", "stopped"].includes(byDate[d.date].status)).length;
+  const full = scheduled.filter(d => byDate[d.date] && byDate[d.date].status === "completed").length;
+  const effective = scheduled.length - excused;
+  const rate = effective > 0 ? full / effective : null;
+  const homeDone = wk.filter(s => PG_HOME_DONE.includes(s.status)).length;
+  const painVals = wk.flatMap(s => [trNum(s.painMorning), trNum(s.painBefore), trNum(s.painAfter)]).filter(v => v !== null);
+  const painMax = painVals.length ? Math.max(...painVals) : null;
+  const morningWorse = wk.filter(s => s.morningChange === "worse").length;
+  const rpeOver = wk.filter(s => TR_STRENGTH_DAYS.includes(s.templateId) && cap !== null && trNum(s.rpe) !== null && trNum(s.rpe) > cap).length;
+  const stopped = wk.filter(s => s.status === "stopped" || String(s.warnings || "").trim() !== "").length;
+  // 隔日恢復：前一天有練（居家完成或有打球），隔天的評估是休息／停止、非常累、或起床第一步比平常痛
+  let poorRecovery = 0;
+  wk.forEach(s => {
+    const pk = trParseJson(s.pickleJson);
+    const trained = PG_HOME_DONE.includes(s.status) || (pk && trNum(pk.minutes) > 0);
+    const n = byDate[trDateAdd(String(s.date), 1)];
+    if (trained && n && (["REST", "STOP"].includes(n.suggestion) || n.fatigue === "exhausted" || n.morningChange === "worse")) poorRecovery++;
+  });
+  let worseStreak = 0;
+  if (typeof morningWorseStreak === "function") dates.forEach(d => { worseStreak = Math.max(worseStreak, morningWorseStreak(mine, d)); });
+  // W1／W4 測試
+  const tv = (w, key, side) => {
+    const r = (tests || []).find(x => x.programId === program.id && Number(x.weekIndex) === w && x.testKey === key && String(x.side || "") === side);
+    return r && r.value !== "" && r.value != null ? Number(r.value) : null;
+  };
+  const testKeys = PERFORMANCE_TESTS.flatMap(t => t.perSide ? [[t.key, "L"], [t.key, "R"]] : [[t.key, ""]]);
+  const w4Recorded = testKeys.some(([k, s]) => tv(4, k, s) !== null);
+  const testDrops = testKeys.filter(([k, s]) => tv(1, k, s) !== null && tv(4, k, s) !== null && tv(4, k, s) < tv(1, k, s)).length;
+
+  const stats = { scheduled: scheduled.length, full, excused, rate, homeDone, painMax, morningWorse, rpeOver, stopped, poorRecovery, testDrops, cap };
+  const out = { week, cap, state: "Maintain", stats, blockers: [], items: [] };
+
+  // ---- 整週的狀態（安全優先）----
+  let weekState = "", weekReasons = [];
+  if (stopped) { weekState = "Rest"; weekReasons.push(`有 ${stopped} 天出現警訊或停止訓練：先休息，持續不適請就醫評估`); }
+  else if (painMax !== null && painMax >= 5) { weekState = "Rest"; weekReasons.push(`足底疼痛最高 ${painMax}／10（≥ 5，同每日評估的休息門檻）`); }
+  else if (poorRecovery >= 2 || worseStreak >= 3) {
+    weekState = "Recovery";
+    if (poorRecovery >= 2) weekReasons.push(`隔天恢復不好 ${poorRecovery} 次（休息／停止、非常累或起床第一步比平常痛）`);
+    if (worseStreak >= 3) weekReasons.push(`起床第一步連續 ${worseStreak} 天比平常痛`);
+  } else if (week >= weeks) { weekState = "Regress"; weekReasons.push(`第 ${week} 週是驗收週（${phase ? phase.theme : "最後一週"}）：降低阻力與量，不進階`); }
+
+  // ---- 不能進階的條件（任何一項成立就不 Progress）----
+  const blockers = [];
+  if (week <= 1) blockers.push("第 1 週是建立基準，先不進階");
+  if (rate === null) blockers.push("這週還沒有該做的居家菜單紀錄");
+  else if (rate < PG_MIN_RATE) blockers.push(`居家完成率 ${Math.round(rate * 100)}%（要 ≥ ${PG_MIN_RATE * 100}%）`);
+  if (rpeOver) blockers.push(`有 ${rpeOver} 次居家肌力日 RPE 超過當週上限 ${cap}`);
+  if (painMax !== null && painMax >= 3) blockers.push(`足底疼痛最高 ${painMax}／10（≥ 3）`);
+  if (morningWorse) blockers.push(`起床第一步比平常痛 ${morningWorse} 天`);
+  if (poorRecovery) blockers.push(`隔天恢復不好 ${poorRecovery} 次`);
+  if (week === 4 && !w4Recorded) blockers.push("W4 成果測試還沒記錄，先測完再決定");
+  if (testDrops >= 2 && week >= 4) blockers.push(`W4 測試有 ${testDrops} 項比 W1 低`);
+  out.blockers = blockers;
+  const enough = homeDone >= 2;
+
+  // ---- 各動作（逐步模式的「穩不穩」）----
+  // 一個動作一週通常只做一次，所以看「這週＋上週」依日期排的最近幾次；如果之前某週已經確認過這個動作 Progress，
+  // 就只看確認之後的週（新的做法要再穩定 2 次才會建議下一次）。這週沒有該動作的紀錄就不列。
+  const weekOfDate = d => Math.floor(trDaysBetween(String(program.startDate), d) / 7) + 1;
+  const samples = {};
+  mine.filter(s => PG_HOME_DONE.includes(s.status) && weekOfDate(String(s.date)) >= Math.max(1, week - 1) && weekOfDate(String(s.date)) <= week)
+    .sort((x, y) => String(x.date).localeCompare(String(y.date)))
+    .forEach(s => {
+      const a = trParseJson(s.actualJson);
+      if (!a || !a.items) return;
+      Object.entries(a.items).forEach(([id, v]) => {
+        if (!EXERCISES[id]) return;
+        (samples[id] = samples[id] || []).push({ week: weekOfDate(String(s.date)), q: v.skipped ? "skipped" : v.quality });
+      });
+    });
+  const lastProg = id => Math.max(0, ...(input.progressions || []).filter(r => r.programId === program.id && r.scope === "exercise" && r.targetId === id && r.state === "Progress" && Number(r.weekIndex) < week).map(r => Number(r.weekIndex)));
+  const ex = {};
+  Object.keys(samples).forEach(id => {
+    const lp = lastProg(id), arr = samples[id].filter(x => x.week > lp);
+    if (arr.some(x => x.week === week)) ex[id] = arr;
+  });
+  // 動作庫的順序，決定「這週只調哪一項」；沒有進階也沒有降階步驟的動作（例如 C2～C5、E 的活動度）沒有可調的東西，不列
+  const exOrder = Object.keys(EXERCISES).filter(id => ex[id] && (EXERCISES[id].progression || EXERCISES[id].regression));
+  const regressIds = [];
+  const cand = [];
+  const exItems = {};
+  exOrder.forEach(id => {
+    const e = EXERCISES[id], arr = ex[id], nonSkip = arr.filter(x => x.q !== "skipped"), last2 = nonSkip.slice(-2);
+    const item = { scope: "exercise", targetId: id, state: "Maintain", reasons: [], change: "" };
+    exItems[id] = item;
+    if (last2.length === 2 && last2.every(x => x.q === "unstable")) { item.state = "Regress"; item.reasons.push("最近 2 次逐步模式都「不穩」"); item.change = e.regression || "降低難度（減少次數、阻力或幅度）"; regressIds.push(id); }
+    else if (arr.some(x => x.week === week && x.q === "skipped")) item.reasons.push("這週跳過了這個動作，先把它做完");
+    else if (nonSkip.length && nonSkip[nonSkip.length - 1].q === "unstable") item.reasons.push("最近一次不穩，先維持");
+    else if (nonSkip.length < PG_MIN_SAMPLES) item.reasons.push(`逐步模式只記到 ${nonSkip.length} 次（含上週，至少 ${PG_MIN_SAMPLES} 次）`);
+    else if (last2.every(x => x.q === "stable")) {
+      if (e.progression) cand.push(id); else item.reasons.push("最近 2 次都穩，但這個動作沒有進階步驟");
+    } else item.reasons.push("最近 2 次要全部「穩」才進階");
+  });
+
+  const canProgress = !weekState && enough && !blockers.length && !regressIds.length;
+  let chosen = "";
+  cand.forEach(id => {
+    const item = exItems[id];
+    if (!canProgress) {
+      item.reasons.push(weekState ? "" : !enough ? "資料不足，這週不進階（見上方）" : regressIds.length ? `${regressIds.join("、")} 要先降階，這週不進階` : "整週不進階（原因見上方）");
+      item.reasons = ["最近 2 次逐步模式都「穩」"].concat(item.reasons.filter(Boolean));
+    } else if (!chosen) {
+      chosen = id;
+      item.state = "Progress";
+      item.reasons.push("最近 2 次逐步模式都「穩」", `居家完成率 ${Math.round(rate * 100)}%、RPE 沒超過上限、足底疼痛 < 3、恢復正常`, "一次只調一個變因：這週只進階這一項");
+      item.change = pgFirstStep(EXERCISES[id].progression);
+    } else {
+      item.reasons.push(`最近 2 次逐步模式都「穩」，但一次只調一個變因，這週先進階 ${chosen}`);
+    }
+  });
+
+  // ---- 各菜單 ----
+  const tmplIds = ["A", "B", "C", "D", "E"].filter(t => days.some(d => d.templateId === t) || wk.some(s => s.templateId === t));
+  const tmplEx = id => (typeof templateExerciseIds === "function" && WORKOUT_TEMPLATES[id]) ? templateExerciseIds(WORKOUT_TEMPLATES[id]) : [];
+  tmplIds.forEach(t => {
+    const item = { scope: "template", targetId: t, state: "Maintain", reasons: [], change: "" };
+    const done = wk.filter(s => s.templateId === t && PG_HOME_DONE.includes(s.status)).length;
+    const mineEx = tmplEx(t);
+    const rg = regressIds.filter(id => mineEx.includes(id));
+    if (weekState) { item.state = weekState; item.reasons = weekReasons.slice(); }
+    else if (!enough) item.reasons.push(`資料不足：這週居家完成記錄 ${homeDone} 次（至少 2 次），先維持`);
+    else if (rg.length) { item.state = "Regress"; item.reasons.push(`${rg.join("、")} 逐步模式不穩，先降階`); }
+    else if (chosen && mineEx.includes(chosen)) { item.state = "Progress"; item.reasons.push(`含 ${chosen} 可以進階（這週只調這一項）`); item.change = pgFirstStep(EXERCISES[chosen].progression); }
+    else if (!done) item.reasons.push(`這週沒有 ${t} 的完成紀錄，維持`);
+    else if (blockers.length) item.reasons.push("整週不進階（原因見上方）");
+    else item.reasons.push("沒有動作符合進階條件（要最近 2 次逐步模式都「穩」），維持");
+    if (item.state === "Regress" && !item.change) item.change = rg.length ? (EXERCISES[rg[0]].regression || "") : "降低阻力與量（次數約減半、阻力放輕）";
+    if (item.state === "Recovery") item.change = "照原菜單但降量，必要時改做 E 或多休一天";
+    if (item.state === "Rest") item.change = "先休息，不加量";
+    out.items.push(item);
+  });
+  // 動作層：整週狀態是 Rest／Recovery／Regress 時，動作跟著整週，其他照上面各自判斷
+  exOrder.forEach(id => {
+    const item = exItems[id];
+    if (weekState) { item.state = weekState; item.reasons = weekReasons.slice(); item.change = weekState === "Rest" ? "先休息，不加量" : weekState === "Recovery" ? "降量、多留恢復" : (EXERCISES[id].regression || "降低阻力與量"); }
+    out.items.push(item);
+  });
+  out.state = weekState || (chosen ? "Progress" : regressIds.length ? "Regress" : "Maintain");
+  if (!weekState && !enough) out.state = "Maintain";
+  return out;
+}
+
+// ---- 已確認的建議（ProgressionLog）----
+function progressionConfirmed(progressions, programId, week, scope, targetId) {
+  return (progressions || []).find(r => r.programId === programId && Number(r.weekIndex) === week && r.scope === scope && r.targetId === targetId) || null;
+}
+// 菜單卡提示：這一期、比 week 更早的週裡，最近一次對這個對象的確認（沒有就是 null）
+function progressionHint(progressions, programId, week, scope, targetId) {
+  const rows = (progressions || []).filter(r => r.programId === programId && r.scope === scope && r.targetId === targetId && Number(r.weekIndex) < week);
+  if (!rows.length) return null;
+  rows.sort((a, b) => Number(b.weekIndex) - Number(a.weekIndex));
+  return rows[0];
+}
+// 提示文字，例如「上週確認：A1 可以進階（先把下降拉到 4 秒）」；Maintain 不提示（沒有新資訊）
+function progressionHintText(row, currentWeek) {
+  if (!row || row.state === "Maintain" || !PROGRESSION_STATE_LABEL[row.state]) return "";
+  const when = Number(row.weekIndex) === currentWeek - 1 ? "上週" : `W${row.weekIndex} `;
+  const e = row.scope === "exercise" ? EXERCISES[row.targetId] : null;
+  const detail = row.state === "Progress" && e && e.progression ? `（${pgFirstStep(e.progression)}）`
+    : row.state === "Regress" && e && e.regression ? `（${e.regression}）` : "";
+  const name = row.scope === "template" ? `${row.targetId} 菜單` : row.targetId;
+  return `${when}確認：${name} ${PROGRESSION_STATE_LABEL[row.state]}${detail}`;
+}

@@ -12,7 +12,7 @@
  *   CALENDAR_ID    - 同步用的專用 Google 行事曆 id（沒設就不同步）
  *   （CAL_DIRTY / CAL_LAST_SYNC / CAL_LAST_ERROR 是行事曆同步自己寫的狀態，不用手動設定）
  *
- * Sheet 需要這三十四個分頁（新功能的新分頁用 ensureSheet 自動建立，並要登記在這份清單）：
+ * Sheet 需要這三十六個分頁（新功能的新分頁用 ensureSheet 自動建立，並要登記在這份清單）：
  *   Goals           欄位: id | date | text | done | createdAt
  *   Events          欄位: id | date | owner | time | title | notes | createdAt | amount | hideFromCalendar | endTime
  *   Habits          欄位: id | name | frequency | workdaysOnly | target | createdAt | skipOnTrip
@@ -81,6 +81,14 @@
  *                   status: completed/reduced/recovery/rest/skipped/stopped/pickleball；ensureSheet）
  *   TrainingTests     欄位: id | programId | weekIndex | date | testKey | side | value | unit | conditionsJson | note | createdAt
  *                   （成果測試，一個數值一列；沒測就沒有那一列；ensureSheet）
+ *   ReactionLog     欄位: id | date | tool | mode | durationSec | commands | success | miss | statsJson | createdAt
+ *                   （訓練頁「工具」分頁：tool 是 simple（簡單反應測試，一組 10 次有效、statsJson 存每次毫秒與提前點擊次數與平均／最快／中位數）／
+ *                   choice（四方向選擇反應，mode＝easy／mid／fast，commands＝指令數，success／miss 是使用者自己輸入的，可空白）／
+ *                   catch（拋接計數，mode＝C1～C4，success／miss 次數）；空白＝沒填，不是 0；ensureSheet 自動建立，寫死在 REACTION_HEADERS）
+ *   ProgressionLog  欄位: id | programId | weekIndex | scope | targetId | state | reasons | confirmedAt | createdAt
+ *                   （訓練頁週曆的「進階建議」使用者按了確認才寫：scope 是 template／exercise，targetId＝菜單字母或動作 id，
+ *                   state 是 Progress／Maintain／Regress／Recovery／Rest；同一期同一週同一對象重送＝更新；只是參考，不會自動改菜單劑量；
+ *                   ensureSheet 自動建立，寫死在 PROGRESSION_HEADERS）
  *   PetSkipped      欄位: id | eventId | createdAt
  *                   （寵物「待登記」清單裡按「略過」的事件 id，之後不再出現在待登記；ensureSheet 自動建立）
  *   PetLabs         欄位: id | pet | date | name | value | unit | refLow | refHigh | createdAt
@@ -371,6 +379,12 @@ function dispatch_(p) {
         return respond({ ok: true, data: saveTrainingDay(p) });
       case "saveTrainingTests":
         return respond({ ok: true, data: saveTrainingTests(p) });
+      case "addReactionLog":
+        return respond({ ok: true, data: addReactionLog(p) });
+      case "deleteReactionLog":
+        return respond({ ok: true, data: deleteReactionLog(p.id) });
+      case "confirmProgression":
+        return respond({ ok: true, data: confirmProgression(p) });
       case "getRecipes":
         return respond({ ok: true, data: getRecipes() });
       case "addRecipe":
@@ -391,7 +405,7 @@ function dispatch_(p) {
 
 // 後端版本：每次改 Code.gs 並且前端需要新行為時加一（前端 shared.js 的 BACKEND_MIN_VERSION 要跟著改），
 // 每個回應都帶 v，前端發現後端比它需要的舊就會提醒「還沒部署到新版本」。
-var BACKEND_VERSION = "2026-12-01.2";
+var BACKEND_VERSION = "2026-12-01.3";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -3236,6 +3250,15 @@ var TRAINING_WEEKDAY_TEMPLATE_ = { 1: "A", 3: "B", 4: "C", 6: "D", 0: "E" };
 var TRAINING_STATUSES = ["completed", "reduced", "recovery", "rest", "skipped", "stopped", "pickleball"];
 var TRAINING_TEST_KEYS = { chairStand: "次", singleLeg: "秒", twoBall: "次成功", wallCatch: "次成功", lateralStick: "次成功" };
 
+var REACTION_HEADERS = ["id", "date", "tool", "mode", "durationSec", "commands", "success", "miss", "statsJson", "createdAt"];
+var PROGRESSION_HEADERS = ["id", "programId", "weekIndex", "scope", "targetId", "state", "reasons", "confirmedAt", "createdAt"];
+var REACTION_TOOLS = ["simple", "choice", "catch"];
+var REACTION_CHOICE_MODES = { easy: [2.5, 4], mid: [1.5, 2.5], fast: [0.9, 1.6] }; // 四方向選擇反應：指令間隔（秒）；前端 training-stats.js 的 REACTION_CHOICE_LEVELS 要一致
+var REACTION_CATCH_MODES = ["C1", "C2", "C3", "C4"];
+var PROGRESSION_STATES = ["Progress", "Maintain", "Regress", "Recovery", "Rest"];
+
+function reactionLogSheet_() { return ensureSheet("ReactionLog", REACTION_HEADERS); }
+function progressionLogSheet_() { return ensureSheet("ProgressionLog", PROGRESSION_HEADERS); }
 function trainingProgramsSheet_() { return ensureSheet("TrainingPrograms", TRAINING_PROGRAM_HEADERS); }
 function trainingOverridesSheet_() { return ensureSheet("TrainingOverrides", TRAINING_OVERRIDE_HEADERS); }
 function trainingSessionsSheet_() { return ensureSheet("TrainingSessions", TRAINING_SESSION_HEADERS); }
@@ -3322,6 +3345,8 @@ function getTraining() {
     overrides: trainingRows_("TrainingOverrides"),
     sessions: trainingRows_("TrainingSessions"),
     tests: trainingRows_("TrainingTests"),
+    reactions: trainingRows_("ReactionLog"),
+    progressions: trainingRows_("ProgressionLog"),
     sleep: recent(getSleepData()),
     exercise: recent(getExerciseData()),
     bp: recent(getBloodPressureData()),
@@ -3337,6 +3362,10 @@ function createTrainingProgram(p) {
   var libraryVersion = textArg_(p.libraryVersion, "內容版本", { required: true, max: 40 });
   var note = textArg_(p.note, "備註", { max: 200 });
   if (activeTrainingProgram_()) throw new Error("已經有進行中的計畫，要先結束才能開新的一期");
+  // 開下一期：新的開始日要在所有舊紀錄之後（不然同一天會有兩期的紀錄，運動紀錄與打卡會互相覆蓋）
+  var lastRecorded = "";
+  trainingRows_("TrainingSessions").forEach(function (s) { var d = String(s.date); if (d > lastRecorded) lastRecorded = d; });
+  if (lastRecorded && startDate <= lastRecorded) throw new Error("開始日要在上一期最後一筆紀錄（" + lastRecorded + "）之後");
   trainingWriteRow_(trainingProgramsSheet_(), 0, {
     id: Utilities.getUuid(), name: name, libraryVersion: libraryVersion, startDate: startDate, weeks: weeks,
     pickleDays: pickleDays, status: "active", note: note, createdAt: new Date(),
@@ -3551,6 +3580,107 @@ function saveTrainingTests(p) {
     if (c.value === "") return;
     trainingWriteRow_(sheet, 0, { id: Utilities.getUuid(), programId: program.id, weekIndex: weekIndex, date: date, testKey: c.testKey, side: c.side,
       value: c.value, unit: TRAINING_TEST_KEYS[c.testKey], conditionsJson: conditionsJson, note: note, createdAt: new Date() });
+  });
+  return getTraining();
+}
+
+
+// ---- 工具分頁：反應測試／四方向選擇／拋接計數（ReactionLog）----
+// 這些是「螢幕點擊」與「自己數的次數」，不是測得的肢體反應時間；只存紀錄，不給任何評分或醫療判斷。
+function reactionMedian_(arr) {
+  var a = arr.slice().sort(function (x, y) { return x - y; });
+  var m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+// 簡單反應測試：只算有效的 times（提前點擊不在裡面）；平均與中位數四捨五入到整數毫秒。前端 reactionStats 是同一個算法（回歸檢查比對）。
+function reactionStatsFromTimes_(times, falseStarts) {
+  var sum = times.reduce(function (a, b) { return a + b; }, 0);
+  return {
+    times: times, falseStarts: falseStarts,
+    avgMs: Math.round(sum / times.length), bestMs: Math.min.apply(null, times), medianMs: Math.round(reactionMedian_(times)),
+  };
+}
+
+function addReactionLog(p) {
+  var date = dateArg_(p.date, "日期");
+  if (date > todayStr_()) throw new Error("還沒到的日期不能記錄");
+  var tool = enumArg_(p.tool, "工具", REACTION_TOOLS);
+  var f = { date: date, tool: tool, mode: "", durationSec: "", commands: "", success: "", miss: "", statsJson: "" };
+  var cnt = function (v, label, max) { return numArg_(v, label, { emptyValue: "", int: true, min: 0, max: max }); };
+  if (tool === "simple") {
+    var stats = parseJsonArg_(p.statsJson, "測試結果");
+    var times = stats && stats.times;
+    if (!Array.isArray(times) || times.length !== 10) throw new Error("一組要有 10 次有效測試");
+    var clean = times.map(function (t) { return numArg_(t, "反應時間", { int: true, min: 1, max: 10000 }); });
+    var fs = numArg_(stats.falseStarts, "提前點擊次數", { emptyValue: 0, int: true, min: 0, max: 200 });
+    f.commands = 10;
+    f.statsJson = JSON.stringify(reactionStatsFromTimes_(clean, fs));
+  } else if (tool === "choice") {
+    f.mode = enumArg_(p.mode, "難度", Object.keys(REACTION_CHOICE_MODES));
+    f.durationSec = numArg_(p.durationSec, "秒數", { int: true, min: 1, max: 600 });
+    f.commands = cnt(p.commands, "指令數", 300);
+    if (f.commands === "") throw new Error("指令數不能空白");
+    f.success = cnt(p.success, "成功次數", 300);
+    f.miss = cnt(p.miss, "失誤次數", 300);
+    if ((f.success === "") !== (f.miss === "")) throw new Error("成功與失誤要一起填，或都不填");
+    if (f.success !== "" && f.success + f.miss > f.commands) throw new Error("成功加失誤不能超過指令數");
+    var r = REACTION_CHOICE_MODES[f.mode];
+    f.statsJson = JSON.stringify({ intervalMinSec: r[0], intervalMaxSec: r[1] });
+  } else {
+    f.mode = enumArg_(p.mode, "動作", REACTION_CATCH_MODES);
+    f.durationSec = numArg_(p.durationSec, "秒數", { int: true, min: 1, max: 600 });
+    f.success = cnt(p.success, "成功次數", 500);
+    f.miss = cnt(p.miss, "失誤次數", 500);
+    if (f.success === "" || f.miss === "") throw new Error("成功與失誤次數都要有（沒有就填 0）");
+  }
+  f.id = Utilities.getUuid(); f.createdAt = new Date();
+  trainingWriteRow_(reactionLogSheet_(), 0, f);
+  return getTraining();
+}
+
+function deleteReactionLog(id) {
+  id = textArg_(id, "紀錄", { required: true, max: 100 });
+  var sheet = reactionLogSheet_();
+  var values = sheet.getDataRange().getValues();
+  for (var i = values.length - 1; i >= 1; i--) {
+    if (values[i][0] === id) { sheet.deleteRow(i + 1); return getTraining(); }
+  }
+  throw new Error("找不到這筆紀錄");
+}
+
+// ---- 進階建議：使用者按「確認」才記（ProgressionLog）。建議本身由前端 training-progress.js 的 suggestProgression 算；
+// 這裡只驗證並存下，不會因為確認就改菜單劑量（一期的菜單內容固定，確認結果只當之後的參考）。----
+function confirmProgression(p) {
+  var program = trainingProgramById_(textArg_(p.programId, "計畫", { required: true, max: 100 }));
+  var weekIndex = numArg_(p.weekIndex, "週次", { int: true, min: 1, max: Number(program.weeks) || 8 });
+  if (calAddDays_(String(program.startDate), (weekIndex - 1) * 7) > todayStr_()) throw new Error("還沒到的週不能確認");
+  var items = parseJsonArg_(p.items, "建議項目");
+  if (!Array.isArray(items) || !items.length || items.length > 60) throw new Error("建議項目不對");
+  var clean = items.map(function (it) {
+    var scope = enumArg_(it.scope, "範圍", ["template", "exercise"]);
+    var targetId = textArg_(it.targetId, "對象", { required: true, max: 20 });
+    if (scope === "template" ? !/^[A-E]$/.test(targetId) : !/^[A-Za-z0-9_]+$/.test(targetId)) throw new Error("對象不對：" + targetId);
+    return { scope: scope, targetId: targetId, state: enumArg_(it.state, "建議", PROGRESSION_STATES), reasons: textArg_(it.reasons, "原因", { max: 500 }) };
+  });
+  var seen = {};
+  clean.forEach(function (c) {
+    var k = c.scope + "|" + c.targetId;
+    if (seen[k]) throw new Error("同一個對象重複了：" + c.targetId);
+    seen[k] = true;
+  });
+  var sheet = progressionLogSheet_();
+  var values = sheet.getDataRange().getValues();
+  var h = values[0], pc = h.indexOf("programId"), wc = h.indexOf("weekIndex"), sc = h.indexOf("scope"), tc = h.indexOf("targetId");
+  var now = new Date();
+  clean.forEach(function (c) {
+    var rowIndex = 0;
+    for (var i = 1; i < values.length; i++) {
+      if (values[i][pc] === program.id && Number(values[i][wc]) === weekIndex && values[i][sc] === c.scope && values[i][tc] === c.targetId) { rowIndex = i + 1; break; }
+    }
+    var row = { programId: program.id, weekIndex: weekIndex, scope: c.scope, targetId: c.targetId, state: c.state, reasons: c.reasons, confirmedAt: now };
+    if (!rowIndex) { row.id = Utilities.getUuid(); row.createdAt = now; }
+    trainingWriteRow_(sheet, rowIndex, row);
+    values = sheet.getDataRange().getValues();
   });
   return getTraining();
 }

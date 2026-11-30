@@ -1476,5 +1476,181 @@ console.log("訓練 P3：儀表板統計、成果比較、InBody 四肢分段");
   check("訓練頁不顯示 35/25/20/15/5 設計權重", !/35\s*[\/／]\s*25/.test(html + read("training.js") + read("training-stats.js")));
 }
 
+console.log("訓練 P4：反應工具、進階建議、開下一期");
+{
+  const f4 = loadFrontend(["shared.js", "training-library.js", "training-logic.js", "training-stats.js", "training-progress.js"], "// ====== Auth flow");
+  const F = new Proxy(f4, { get: (c, k) => (k in c ? c[k] : vm.runInContext(String(k), c)) });
+  // ---- 反應測試統計（合成數字）----
+  const st = F.reactionStats([300, 200, 400, 250], 2);
+  check("反應統計：平均（四捨五入）、最快、中位數（偶數個取中間兩個平均）、提前點擊次數", st.n === 4 && st.avgMs === 288 && st.bestMs === 200 && st.medianMs === 275 && st.falseStarts === 2, st);
+  check("反應統計：奇數個取中間值", F.reactionStats([310, 200, 500], 0).medianMs === 310);
+  check("反應統計：無效值（0、負數、NaN、null）不算，全沒有 → null", F.reactionStats([0, -5, NaN, null, 250], 0).n === 1 && F.reactionStats([], 3) === null && F.reactionStats([0, null], 1) === null);
+  check("反應統計：提前點擊只計次，不進平均（times 裡沒有它）", F.reactionStats([300, 300], 5).avgMs === 300 && F.reactionStats([300, 300], 5).falseStarts === 5);
+  check("後端與前端的簡單反應統計算法一致", (() => { const t = [312, 205, 411, 250, 299, 380, 221, 260, 330, 275]; const b = be.reactionStatsFromTimes_(t, 1), a = F.reactionStats(t, 1); return b.avgMs === a.avgMs && b.bestMs === a.bestMs && b.medianMs === a.medianMs && b.falseStarts === 1; })());
+  check("等待時間 1.5–4 秒（邊界）", F.reactionWaitMs(() => 0) === 1500 && F.reactionWaitMs(() => 0.9999999) <= 4000 && F.reactionWaitMs(() => 0.9999999) >= 3999);
+  check("四方向三種難度的間隔與後端一致（入門 2.5–4、進階 1.5–2.5、快速 0.9–1.6）", Object.keys(F.REACTION_CHOICE_LEVELS).every(k => F.REACTION_CHOICE_LEVELS[k].min === be.REACTION_CHOICE_MODES[k][0] && F.REACTION_CHOICE_LEVELS[k].max === be.REACTION_CHOICE_MODES[k][1])
+    && F.REACTION_CHOICE_LEVELS.easy.min === 2.5 && F.REACTION_CHOICE_LEVELS.easy.max === 4 && F.REACTION_CHOICE_LEVELS.mid.min === 1.5 && F.REACTION_CHOICE_LEVELS.fast.max === 1.6 && F.REACTION_CHOICE_SECONDS === 30);
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const okSched = Object.keys(F.REACTION_CHOICE_LEVELS).every(k => {
+    const lv = F.REACTION_CHOICE_LEVELS[k];
+    for (let run = 0; run < 50; run++) {
+      const s = F.choiceSchedule(k, 30, rnd);
+      if (!s.length || s[0].atMs !== 0 || s.some(x => x.atMs >= 30000 || x.pos < 0 || x.pos > 3)) return false;
+      for (let i = 1; i < s.length; i++) { const d = s[i].atMs - s[i - 1].atMs; if (d < lv.min * 1000 - 2 || d > lv.max * 1000 + 2 || s[i].pos === s[i - 1].pos) return false; }
+    }
+    return true;
+  });
+  check("四方向排程：第一個指令在 0 秒、都在 30 秒內、間隔落在該難度範圍、位置不連續重複", okSched);
+  check("四方向排程：難度越快指令數越多；未知難度回傳空", F.choiceSchedule("fast", 30, () => 0.5).length > F.choiceSchedule("mid", 30, () => 0.5).length && F.choiceSchedule("mid", 30, () => 0.5).length > F.choiceSchedule("easy", 30, () => 0.5).length && F.choiceSchedule("nope", 30).length === 0);
+  check("成功率：沒填成功失誤＝null（不是 0）；0＋0＝null", F.reactionRate({ success: "", miss: "" }) === null && F.reactionRate({ success: 0, miss: 0 }) === null && F.reactionRate({ success: 8, miss: 2 }) === 80);
+  check("歷史：依日期由舊到新、只取該工具、statsJson 展開", (() => { const h = F.reactionHistory([{ tool: "simple", date: "2026-12-10", statsJson: '{"avgMs":300}', createdAt: "b" }, { tool: "catch", date: "2026-12-09" }, { tool: "simple", date: "2026-12-08", statsJson: "{bad", createdAt: "a" }], "simple"); return h.length === 2 && h[0].date === "2026-12-08" && h[0].stats === null && h[1].stats.avgMs === 300; })());
+  const chart = F.reactionTrendChart([{ date: "2026-12-08", stats: { avgMs: 300, bestMs: 220 } }, { date: "2026-12-10", stats: { avgMs: 280, bestMs: null } }]);
+  check("趨勢圖：有 svg、替代文字註明含裝置延遲、缺值（最快 null）不畫成 0；沒資料回空", chart.n === 2 && /<svg/.test(chart.svg) && chart.svg.includes("含裝置延遲") && !/>0</.test(chart.svg.replace(/<text[^>]*>[0-9]+<\/text>/g, m => m)) && F.reactionTrendChart([]).n === 0);
+
+  // ---- 進階建議 ----
+  const prog = { id: "p1", startDate: "2026-12-07", weeks: 8, pickleDays: "2,5", status: "active" };
+  const T = F.WORKOUT_TEMPLATES;
+  const offs = { A: 0, B: 2, C: 3, D: 5, E: 6 };
+  const items = (t, q) => { const o = {}; (T[t].stations || T[t].blocks.map(b => b.id)).forEach(id => { o[id] = { quality: q }; }); return JSON.stringify({ items: o }); };
+  const mkWeek = (w, over = {}, q = "stable") => Object.entries(offs).map(([t, o]) => Object.assign({
+    programId: "p1", date: F.trDateAdd("2026-12-07", (w - 1) * 7 + o), templateId: t, status: "completed", rpe: 3, painMorning: 1, painBefore: 1, painAfter: 1, morningChange: "same", minutes: 20, suggestion: "NORMAL", actualJson: items(t, q),
+  }, typeof over === "function" ? over(t) : over));
+  const run = (sessions, week, extra = {}) => F.suggestProgression(Object.assign({ program: prog, overrides: [], sessions, tests: [], week, today: F.trDateAdd("2026-12-07", week * 7) }, extra));
+  const progressOf = r => r.items.filter(i => i.state === "Progress");
+  const base = mkWeek(1).concat(mkWeek(2));
+  const r0 = run(base, 2);
+  check("進階：條件都符合 → 整週只有一個動作 Progress（一次只調一個變因）、所屬菜單也 Progress、change 是進階文字的第一步", progressOf(r0).filter(i => i.scope === "exercise").length === 1 && progressOf(r0).filter(i => i.scope === "template").length === 1
+    && r0.state === "Progress" && r0.items.find(i => i.scope === "exercise" && i.state === "Progress").change === "先把下降拉到 4 秒", r0.items.map(i => i.targetId + i.state));
+  check("進階：其餘也符合的動作維持，並說明一次只調一項", r0.items.filter(i => i.scope === "exercise" && i.state === "Maintain" && i.reasons.some(x => x.includes("一次只調一個變因"))).length >= 3);
+  check("進階：每一項都有合法狀態與原因陣列", r0.items.every(i => ["Progress", "Maintain", "Regress", "Recovery", "Rest"].includes(i.state) && Array.isArray(i.reasons) && i.reasons.length > 0 && ["template", "exercise"].includes(i.scope)));
+  check("進階：完成率 100% 但動作只是「普通」→ 不 Progress（完成率高不能單獨觸發）", progressOf(run(mkWeek(1, {}, "ok").concat(mkWeek(2, {}, "ok")), 2)).length === 0);
+  check("進階：動作穩但完成率不到 80%（3 完成＋2 降量）→ 不 Progress", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "D" || t === "E" ? { status: "reduced" } : {}))), 2)).length === 0);
+  check("進階：完成率剛好 80%（4/5 完成、1 天依評估休息不算缺課→ 4/4）→ 可以進階", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "E" ? { status: "rest", actualJson: "" } : {}))), 2)).length > 0);
+  const rpeCapW2 = F.TRAINING_PHASES[1].rpeCap;
+  check("RPE 剛好等於上限 → 可以進階；超過上限 1 → 不進階並說明", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "B" ? { rpe: rpeCapW2 } : {}))), 2)).length > 0
+    && (() => { const r = run(mkWeek(1).concat(mkWeek(2, t => (t === "B" ? { rpe: rpeCapW2 + 1 } : {}))), 2); return progressOf(r).length === 0 && r.blockers.some(b => b.includes("RPE")) && r.items.filter(i => i.scope === "template").every(i => i.reasons.some(x => x.includes("原因見上方"))); })());
+  check("RPE 超過上限只算主要肌力日（A／B／D）；C 日 RPE 高不擋", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "C" ? { rpe: 9 } : {}))), 2)).length > 0);
+  check("足底疼痛 2 可以進階、3 不行（練前／練後／晨起任一個）", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "A" ? { painAfter: 2 } : {}))), 2)).length > 0
+    && ["painAfter", "painBefore", "painMorning"].every(k => progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "A" ? { [k]: 3 } : {}))), 2)).length === 0));
+  check("晨起比平常痛 → 不能進階（就算疼痛數字 < 3）", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "A" ? { morningChange: "worse" } : {}))), 2)).length === 0);
+  check("第 1 週一律不進階（建立基準）", progressOf(run(mkWeek(1), 1)).length === 0);
+  check("資料不足（這週只有 1 次居家完成）→ 全部 Maintain、原因寫資料不足", (() => { const r = run(mkWeek(1).concat(mkWeek(2).slice(0, 1)), 2); return r.items.every(i => i.state === "Maintain") && r.state === "Maintain" && r.items.filter(i => i.scope === "template").every(i => i.reasons.some(x => x.includes("資料不足"))); })());
+  check("完全沒有資料 → Maintain（不會丟錯）", (() => { const r = run([], 3); return r.state === "Maintain" && r.items.every(i => i.state === "Maintain"); })());
+  const w8 = run(mkWeek(7).concat(mkWeek(8)), 8, { today: "2027-02-01" });
+  check("W8 一律 Regress（降量驗收），沒有任何 Progress", w8.state === "Regress" && w8.items.length > 0 && w8.items.every(i => i.state === "Regress") && progressOf(w8).length === 0);
+  check("W8 資料不足也是 Regress（不是 Maintain）", run([], 8, { today: "2027-02-01" }).items.every(i => i.state === "Regress"));
+  check("疼痛 5 或有停止／警訊 → Rest（比 W8 的降量更保守）", run(mkWeek(2, t => (t === "A" ? { painBefore: 5 } : {})), 2).state === "Rest"
+    && run(mkWeek(2, t => (t === "B" ? { status: "stopped", warnings: "chest" } : {})), 2).items.every(i => i.state === "Rest")
+    && run(mkWeek(8, t => (t === "A" ? { warnings: "dizzy" } : {})), 8, { today: "2027-02-01" }).state === "Rest");
+  const day = t => F.trDateAdd("2026-12-07", 7 + offs[t]);
+  check("隔天恢復差 2 次（練完隔天評估休息）→ Recovery；1 次只擋進階", (() => {
+    // 週三 B → 週四 C、週六 D → 週日 E 是相鄰的兩對：後一天的評估是 REST 就算前一天練完恢復不好
+    const two = mkWeek(1).concat(mkWeek(2, t => (["C", "E"].includes(t) ? { suggestion: "REST" } : {})));
+    const one = mkWeek(1).concat(mkWeek(2, t => (t === "C" ? { suggestion: "REST" } : {})));
+    const rc = run(two, 2), r1 = run(one, 2);
+    return rc.state === "Recovery" && rc.items.every(i => i.state === "Recovery") && r1.state !== "Recovery" && progressOf(r1).length === 0 && r1.blockers.some(b => b.includes("隔天恢復"));
+  })() && day("A") === "2026-12-14");
+  check("起床第一步連續 3 天比平常痛 → Recovery", run(mkWeek(2, t => (["B", "C"].includes(t) ? { morningChange: "worse" } : {})).concat([{ programId: "p1", date: "2026-12-15", templateId: "", status: "pickleball", morningChange: "worse", pickleJson: '{"minutes":60}' }]), 2).state === "Recovery");
+  check("連續兩次不穩 → 該動作與菜單 Regress、change 是降階文字、整週不進階", (() => {
+    const s = mkWeek(1, {}, "stable").map(x => (x.templateId === "A" ? Object.assign(x, { actualJson: JSON.stringify({ items: { A1: { quality: "unstable" }, A2: { quality: "stable" } } }) }) : x))
+      .concat(mkWeek(2, {}, "stable").map(x => (x.templateId === "A" ? Object.assign(x, { actualJson: JSON.stringify({ items: { A1: { quality: "unstable" }, A2: { quality: "stable" } } }) }) : x)));
+    const r = run(s, 2), a1 = r.items.find(i => i.scope === "exercise" && i.targetId === "A1"), tA = r.items.find(i => i.scope === "template" && i.targetId === "A");
+    return a1.state === "Regress" && a1.change === F.EXERCISES.A1.regression && tA.state === "Regress" && progressOf(r).length === 0 && r.state === "Regress";
+  })());
+  check("只有最近一次不穩 → Maintain（不降階），而且不進階", (() => {
+    const s = mkWeek(1).concat(mkWeek(2).map(x => (x.templateId === "A" ? Object.assign(x, { actualJson: JSON.stringify({ items: { A1: { quality: "unstable" } } }) }) : x)));
+    const a1 = run(s, 2).items.find(i => i.scope === "exercise" && i.targetId === "A1");
+    return a1.state === "Maintain" && a1.reasons.some(x => x.includes("不穩"));
+  })());
+  check("跳過的動作不算穩、也不進階", (() => {
+    const s = mkWeek(1).concat(mkWeek(2).map(x => (x.templateId === "A" ? Object.assign(x, { actualJson: JSON.stringify({ items: { A1: { skipped: true } } }) }) : x)));
+    const a1 = run(s, 2).items.find(i => i.scope === "exercise" && i.targetId === "A1");
+    return a1.state === "Maintain";
+  })());
+  const wk34 = mkWeek(3).concat(mkWeek(4));
+  const tv = (w, k, v, side = "") => ({ programId: "p1", weekIndex: w, testKey: k, side, value: v });
+  check("W4 週：W4 測試還沒記 → 不進階；記了、沒退步 → 可以進階；W4 有 2 項比 W1 低 → 不進階", progressOf(run(wk34, 4)).length === 0
+    && progressOf(run(wk34, 4, { tests: [tv(1, "chairStand", 10), tv(4, "chairStand", 12)] })).length > 0
+    && progressOf(run(wk34, 4, { tests: [tv(1, "chairStand", 10), tv(4, "chairStand", 9), tv(1, "twoBall", 20), tv(4, "twoBall", 18)] })).length === 0
+    && progressOf(run(wk34, 4, { tests: [tv(1, "chairStand", 10), tv(4, "chairStand", 9), tv(1, "twoBall", 20), tv(4, "twoBall", 21)] })).length > 0);
+  check("確認過 Progress 之後，要在新做法下再穩定 2 次才會再建議（只看確認之後的週）", (() => {
+    const conf = [{ programId: "p1", weekIndex: 2, scope: "exercise", targetId: "A1", state: "Progress" }];
+    const all = [1, 2, 3, 4, 5].flatMap(w => mkWeek(w));
+    const get = (w, c) => run(all, w, { progressions: c }).items.find(i => i.scope === "exercise" && i.targetId === "A1");
+    return get(2, []).state === "Progress" && get(3, conf).state === "Maintain" && get(3, conf).reasons.some(x => x.includes("至少")) && get(5, conf).state === "Progress" && get(3, []).state === "Progress";
+  })());
+  check("別的計畫的紀錄不影響、skipped 紀錄不算", progressOf(run(base.map(x => Object.assign({}, x, { programId: "p2" })), 2)).length === 0 && progressOf(run(base.map(x => Object.assign({}, x, { status: "skipped" })), 2)).length === 0);
+  // ---- 已確認的建議、菜單卡提示 ----
+  const rows = [{ programId: "p1", weekIndex: 2, scope: "exercise", targetId: "A1", state: "Progress" }, { programId: "p1", weekIndex: 3, scope: "exercise", targetId: "A1", state: "Maintain" }, { programId: "p2", weekIndex: 1, scope: "exercise", targetId: "A1", state: "Regress" }];
+  check("提示：取更早週裡最近一次的確認、別期不算、同週以後不算", F.progressionHint(rows, "p1", 3, "exercise", "A1").state === "Progress" && F.progressionHint(rows, "p1", 4, "exercise", "A1").state === "Maintain" && F.progressionHint(rows, "p1", 2, "exercise", "A1") === null && F.progressionHint(rows, "p1", 5, "exercise", "A2") === null);
+  check("提示文字：「上週確認：A1 可以進階（…）」；Maintain 不提示；降階帶降階文字", F.progressionHintText(rows[0], 3) === "上週確認：A1 可以進階（先把下降拉到 4 秒）" && F.progressionHintText(rows[0], 5).startsWith("W2 確認：A1 可以進階")
+    && F.progressionHintText(rows[1], 4) === "" && F.progressionHintText({ weekIndex: 2, scope: "exercise", targetId: "A1", state: "Regress" }, 3).includes("加高椅面")
+    && F.progressionHintText({ weekIndex: 2, scope: "template", targetId: "A", state: "Rest" }, 3) === "上週確認：A 菜單 先休息");
+  check("已確認查詢：依期、週、範圍、對象", F.progressionConfirmed(rows, "p1", 2, "exercise", "A1") === rows[0] && F.progressionConfirmed(rows, "p1", 2, "exercise", "A2") === null);
+
+  // ---- 後端：ReactionLog／ProgressionLog／開下一期 ----
+  const realRows4 = be.trainingRows_, realWrite = be.trainingWriteRow_, realToday4 = be.todayStr_, realGT = be.getTraining, realRS = be.reactionLogSheet_, realPS = be.progressionLogSheet_, realPrS = be.trainingProgramsSheet_;
+  let sheetsTouched = 0; const written = [];
+  be.todayStr_ = () => "2026-12-21"; be.getTraining = () => "ok";
+  be.reactionLogSheet_ = () => { sheetsTouched++; return { name: "R" }; };
+  be.trainingWriteRow_ = (sh, idx, obj) => { written.push(Object.assign({ _sheet: sh && sh.name }, obj)); };
+  const times10 = [312, 205, 411, 250, 299, 380, 221, 260, 330, 275];
+  const tryR = o => { try { be.addReactionLog(Object.assign({ date: "2026-12-21" }, o)); return null; } catch (e) { return e.message; } };
+  const bad = [
+    { tool: "x" }, { tool: "simple", statsJson: JSON.stringify({ times: times10.slice(0, 9), falseStarts: 0 }) }, { tool: "simple", statsJson: JSON.stringify({ times: times10.concat([300]), falseStarts: 0 }) },
+    { tool: "simple", statsJson: JSON.stringify({ times: times10.slice(0, 9).concat(["abc"]), falseStarts: 0 }) }, { tool: "simple", statsJson: JSON.stringify({ times: times10.slice(0, 9).concat([0]), falseStarts: 0 }) },
+    { tool: "simple", statsJson: JSON.stringify({ times: times10, falseStarts: -1 }) }, { tool: "simple" }, { tool: "simple", date: "2026-12-22", statsJson: JSON.stringify({ times: times10, falseStarts: 0 }) },
+    { tool: "choice", mode: "nope", durationSec: 30, commands: 12 }, { tool: "choice", mode: "easy", durationSec: 30 }, { tool: "choice", mode: "easy", durationSec: 30, commands: 12, success: 10, miss: 5 },
+    { tool: "choice", mode: "easy", durationSec: 30, commands: 12, success: 10 }, { tool: "choice", mode: "easy", durationSec: 30, commands: 12, success: "1,0", miss: 1 },
+    { tool: "catch", mode: "C5", durationSec: 30, success: 1, miss: 1 }, { tool: "catch", mode: "C1", durationSec: 30, success: 1 }, { tool: "catch", mode: "C1", durationSec: 30, success: -1, miss: 0 }, { tool: "catch", mode: "C1", success: 1, miss: 1 },
+  ];
+  const badRes = bad.map(tryR);
+  check("反應紀錄驗證：未知工具、不是 10 次、無效毫秒、負的提前點擊、未來日期、缺指令數、成功加失誤超過指令數、只填一邊、拋接缺失誤或動作不對 → 都丟錯", badRes.every(x => typeof x === "string"), badRes);
+  check("驗證不過時不碰分頁、不寫入（ReactionLog 只在寫入成功前才建立）", sheetsTouched === 0 && written.length === 0);
+  check("簡單反應：寫入 10 次、commands=10、統計由後端重算（不信前端的平均）", (() => {
+    const e = tryR({ tool: "simple", statsJson: JSON.stringify({ times: times10, falseStarts: 2, avgMs: 1 }) }); const w = written[written.length - 1], s = JSON.parse(w.statsJson);
+    return e === null && w.tool === "simple" && w.commands === 10 && s.avgMs === 294 && s.bestMs === 205 && s.falseStarts === 2 && w.success === "" && w._sheet === "R";
+  })());
+  check("四方向：成功／失誤可以都空白（＝沒填，不是 0）、填了就存整數", tryR({ tool: "choice", mode: "fast", durationSec: 30, commands: 20, success: "", miss: "" }) === null && written[written.length - 1].success === "" && written[written.length - 1].commands === 20
+    && tryR({ tool: "choice", mode: "mid", durationSec: 30, commands: 15, success: "12", miss: "3" }) === null && written[written.length - 1].success === 12 && written[written.length - 1].miss === 3 && written[written.length - 1].mode === "mid");
+  check("拋接計數：成功失誤都是整數（0 可以）", tryR({ tool: "catch", mode: "C3", durationSec: 60, success: "14", miss: "0" }) === null && written[written.length - 1].miss === 0 && written[written.length - 1].mode === "C3" && written[written.length - 1].durationSec === 60);
+  // ProgressionLog
+  be.trainingRows_ = n => n === "TrainingPrograms" ? [prog] : [];
+  const hdrP = be.PROGRESSION_HEADERS, pgRows = [];
+  be.progressionLogSheet_ = () => ({ name: "P", getDataRange: () => ({ getValues: () => [hdrP.slice()].concat(pgRows.map(r => r.slice())) }) });
+  be.trainingWriteRow_ = (sh, idx, obj) => { const row = hdrP.map((h, i) => (Object.prototype.hasOwnProperty.call(obj, h) ? obj[h] : idx ? pgRows[idx - 2][i] : "")); if (idx) pgRows[idx - 2] = row; else pgRows.push(row); };
+  const conf1 = (o, items) => { try { be.confirmProgression(Object.assign({ programId: "p1", weekIndex: 2, items: JSON.stringify(items || [{ scope: "exercise", targetId: "A1", state: "Progress", reasons: "穩" }]) }, o)); return null; } catch (e) { return e.message; } };
+  const badP = [conf1({ programId: "zz" }), conf1({ weekIndex: 9 }), conf1({ weekIndex: 4 }), conf1({}, [{ scope: "exercise", targetId: "A1", state: "Go", reasons: "" }]), conf1({}, [{ scope: "template", targetId: "A1", state: "Maintain" }]),
+    conf1({}, [{ scope: "x", targetId: "A", state: "Maintain" }]), conf1({}, [{ scope: "exercise", targetId: "A 1", state: "Maintain" }]), conf1({}, []), conf1({}, [{ scope: "template", targetId: "A", state: "Rest" }, { scope: "template", targetId: "A", state: "Maintain" }]), conf1({ items: "{bad" })];
+  check("確認建議驗證：找不到計畫、週次越界、還沒到的週、未知狀態、菜單字母不對、範圍不對、動作 id 不合法、空清單、重複對象、壞 JSON → 都丟錯且沒寫入", badP.every(x => typeof x === "string") && pgRows.length === 0, badP);
+  check("確認建議：寫入一列；同一週同一對象再確認＝更新那一列（不新增）", conf1({}) === null && pgRows.length === 1 && pgRows[0][hdrP.indexOf("state")] === "Progress" && pgRows[0][hdrP.indexOf("weekIndex")] === 2
+    && conf1({}, [{ scope: "exercise", targetId: "A1", state: "Maintain", reasons: "改了" }]) === null && pgRows.length === 1 && pgRows[0][hdrP.indexOf("state")] === "Maintain" && pgRows[0][hdrP.indexOf("reasons")] === "改了"
+    && conf1({ weekIndex: 3 }) === null && pgRows.length === 2 && typeof pgRows[0][0] === "string" && pgRows[0][0] === pgRows[0][0]);
+  // 開下一期
+  const ended = { id: "p0", name: "匹克球 8 週", startDate: "2026-12-07", weeks: 8, pickleDays: "2,5", status: "completed" };
+  be.trainingRows_ = n => n === "TrainingPrograms" ? [ended] : n === "TrainingSessions" ? [{ programId: "p0", date: "2026-12-20", status: "completed" }, { programId: "p0", date: "2026-12-10", status: "completed" }] : [];
+  be.trainingProgramsSheet_ = () => ({ name: "PR" });
+  const wlen = written.length;
+  const np = d => { try { be.createTrainingProgram({ startDate: d, weeks: 8, pickleDays: "2,5", libraryVersion: "2026-12.1", name: "匹克球 8 週（第 2 期）" }); return null; } catch (e) { return e.message; } };
+  be.trainingWriteRow_ = (sh, idx, obj) => { written.push(Object.assign({ _sheet: sh && sh.name }, obj)); };
+  check("開下一期：開始日不能早於或等於上一期最後一筆紀錄；之後的日子可以，新一期是 active、名稱帶期數、舊的一期不動", np("2026-12-20") && np("2026-12-10") && written.length === wlen
+    && np("2026-12-21") === null && written.length === wlen + 1 && written[written.length - 1].status === "active" && written[written.length - 1].name === "匹克球 8 週（第 2 期）" && written[written.length - 1].startDate === "2026-12-21" && ended.status === "completed");
+  be.trainingRows_ = n => n === "TrainingPrograms" ? [ended, { id: "p1", status: "active", startDate: "2027-01-04", weeks: 8 }] : [];
+  check("開下一期：已經有進行中的一期時還是不能再開", np("2027-03-01") === "已經有進行中的計畫，要先結束才能開新的一期" || /已經有進行中/.test(np("2027-03-01") || ""));
+  be.trainingRows_ = realRows4; be.trainingWriteRow_ = realWrite; be.todayStr_ = realToday4; be.getTraining = realGT; be.reactionLogSheet_ = realRS; be.progressionLogSheet_ = realPS; be.trainingProgramsSheet_ = realPrS;
+  const gtSrc = read("apps-script/Code.gs"); const gt = gtSrc.slice(gtSrc.indexOf("function getTraining()"), gtSrc.indexOf("function createTrainingProgram"));
+  check("getTraining 一併回傳 reactions／progressions，而且走讀取路徑（不建分頁）", /reactions: trainingRows_\("ReactionLog"\)/.test(gt) && /progressions: trainingRows_\("ProgressionLog"\)/.test(gt) && !/ensureSheet|Sheet_\(\)/.test(gt.replace(/getSleepData|getExerciseData|getBloodPressureData/g, "")));
+  check("新分頁欄位寫死且登記在 Code.gs 開頭清單", be.REACTION_HEADERS.join("|") === "id|date|tool|mode|durationSec|commands|success|miss|statsJson|createdAt" && be.PROGRESSION_HEADERS.join("|") === "id|programId|weekIndex|scope|targetId|state|reasons|confirmedAt|createdAt"
+    && gtSrc.includes("ReactionLog     欄位: id | date | tool | mode | durationSec | commands | success | miss | statsJson | createdAt") && gtSrc.includes("ProgressionLog  欄位: id | programId | weekIndex | scope | targetId | state | reasons | confirmedAt | createdAt"));
+
+  // ---- 頁面 ----
+  const html4 = read("training.html"), js4 = read("training.js"), tools4 = read("training-tools.js");
+  check("訓練頁：工具分頁與三個工具、進階建議區塊都在；固定寫明「螢幕點擊反應時間，含裝置延遲，不等於球場反應能力」與四方向的不宣稱真實反應時間", ["data-tab=\"tools\"", "trToolsCard", "trTool-simple", "trTool-choice", "trTool-catch", "trProgCard", "trSetupTitle", "trPlanHint"].every(x => html4.includes(x))
+    && html4.includes("螢幕點擊反應時間，含裝置延遲，不等於球場反應能力") && html4.includes("不是測得的真實肢體反應時間") && F.REACTION_DISCLAIMER.includes("不等於球場反應能力"));
+  check("訓練頁：training-progress.js 在 training.js 之前、training-tools.js 在 training.js 之後載入", html4.indexOf("training-progress.js") < html4.indexOf("training.js?") && html4.indexOf("training-tools.js") > html4.indexOf("training.js?"));
+  check("工具計時用時間戳（performance.now／timeStamp），不是累加；離開分頁會中斷（stopTools）", /performance\.now/.test(tools4) && /timeStamp/.test(tools4) && /function stopTools/.test(tools4) && /stopTools\(\)/.test(js4) && /visibilitychange/.test(tools4));
+  check("工具與進階建議的送出：存檔表單用 setFormBusy、刪除與確認用 withRowLock、Sheet 來的值跳脫", (tools4.match(/setFormBusy\(form, true\)/g) || []).length >= 3 && /withRowLock/.test(tools4) && /withRowLock/.test(js4) && /escapeHtml\(pgItemName/.test(js4) && /trToolEsc\(r\.mode\)/.test(tools4));
+}
+
 console.log(failed ? `\n${failed} 項失敗` : "\n全部通過");
 process.exit(failed ? 1 : 0);
