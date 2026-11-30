@@ -315,7 +315,9 @@ function renderPlan(day, isFuture, saved) {
   const meta = [];
   if (choice !== "rest") meta.push(`約 ${Math.round(secs / 60)} 分鐘`);
   if (choice !== "normal" && !offDay && day.templateId) meta.push(`原定：${day.templateId} ${WORKOUT_TEMPLATES[day.templateId].title} 20 分`);
-  if (plan.note) meta.push(plan.note);
+  // 打球取消的空白日：E 是選做，不是「改做」
+  if (offDay) meta.push(choice === "rest" ? "空白日：想動再做，不做也不算缺課。" : "空白日選做：想動就做，不做也不算缺課。");
+  else if (plan.note) meta.push(plan.note);
   if (t && t.note && choice !== "rest") meta.push(t.note);
   if (isFuture) meta.push("還沒到：先看看內容，當天再評估與記錄。");
   $t("trPlanMeta").textContent = meta.join("　");
