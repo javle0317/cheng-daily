@@ -19,25 +19,46 @@ function trPickleSet(program) {
 }
 
 // 某一天的安排。沒有計畫或不在計畫期間 → null。
-// { date, week, templateId("" 表示沒有居家菜單), pickle, pickleDefault, pickleChanged, active, homeOptional }
+// { date, week, templateId("" 表示沒有居家菜單), baseTemplate（星期固定的菜單）, movedTo（這天的菜單改到哪天）,
+//   movedFrom（這天的菜單是從哪天改來的）, cancelled, pickle, pickleDefault, pickleChanged, active, homeOptional }
+// 例外（TrainingOverrides）：pickleOff／pickleOn 調整打球；move（date＝原日期、newDate＝新日期）／cancel 調整居家菜單。
 function trainingDay(program, overrides, ds) {
   if (!program || !program.startDate || !ds) return null;
   const diff = trDaysBetween(String(program.startDate), ds);
   const weeks = Number(program.weeks) || 8;
   if (diff < 0 || diff >= weeks * 7) return null;
   const wd = trWeekday(ds);
-  const templateId = TRAINING_WEEKDAY_TEMPLATE[wd] || "";
+  const baseTemplate = TRAINING_WEEKDAY_TEMPLATE[wd] || "";
+  const mine = (overrides || []).filter(o => o.programId === program.id);
+  let templateId = baseTemplate, movedTo = "", movedFrom = "", cancelled = false;
+  mine.forEach(o => {
+    if (String(o.date) !== ds || !baseTemplate) return;
+    if (o.action === "move") { templateId = ""; movedTo = String(o.newDate || ""); }
+    if (o.action === "cancel") { templateId = ""; cancelled = true; }
+  });
+  mine.forEach(o => {
+    if (o.action !== "move" || String(o.newDate) !== ds || templateId) return;
+    const t = TRAINING_WEEKDAY_TEMPLATE[trWeekday(String(o.date))];
+    if (t) { templateId = t; movedFrom = String(o.date); }
+  });
   const pickleDefault = trPickleSet(program).has(wd);
   let pickle = pickleDefault;
-  (overrides || []).forEach(o => {
-    if (o.programId !== program.id || String(o.date) !== ds) return;
+  mine.forEach(o => {
+    if (String(o.date) !== ds) return;
     if (o.action === "pickleOff") pickle = false;
     if (o.action === "pickleOn") pickle = true;
   });
   return {
-    date: ds, week: Math.floor(diff / 7) + 1, templateId, pickle, pickleDefault,
-    pickleChanged: pickle !== pickleDefault, active: !!(templateId || pickle), homeOptional: !!(templateId && pickle),
+    date: ds, week: Math.floor(diff / 7) + 1, templateId, baseTemplate, movedTo, movedFrom, cancelled, pickle, pickleDefault,
+    pickleChanged: pickle !== pickleDefault, active: !!(templateId || pickle),
+    homeOptional: !!(templateId && pickle && !movedFrom), // 打球日剛好有固定菜單 → 選做；特地改來的不算選做
   };
+}
+
+// 改期可以選的日子：今天（含）以後、這一期之內、那天沒有居家菜單（扣掉這次要改的那一筆自己的例外）
+function moveCandidates(program, overrides, originalDate, today) {
+  const others = (overrides || []).filter(o => !(o.programId === program.id && String(o.date) === originalDate && (o.action === "move" || o.action === "cancel")));
+  return trainingProgramDates(program).filter(d => d >= today && d !== originalDate && !trainingDay(program, others, d).templateId);
 }
 
 function trainingProgramDates(program) {
@@ -181,3 +202,62 @@ function statusForChoice(choice) {
 const TRAINING_STATUS_LABEL = {
   completed: "完成", reduced: "降量完成", recovery: "改做恢復", rest: "依評估休息", skipped: "略過", stopped: "停止（警訊）", pickleball: "只記打球",
 };
+
+// ---- 逐步模式：把當天菜單拆成一步一步（每一步有幾個階段：做／換邊／休息）----
+// 每站 stationSec（含休息與換邊）：時間型且分左右 → 右 n 秒、換邊 5 秒、左 n 秒、剩下休息；
+// 時間型不分左右 → 做 n 秒、剩下休息；次數型 → 整站是一段「做」（按「做完了」把剩下的時間變休息）。
+// 分段（C、E 與暖身緩和）：有 workSec／restSec 就切成「練／休」循環，否則整段一個「做」。
+// 各步秒數加總＝planSeconds(plan)（回歸檢查會比對）。
+const TRAINING_SWITCH_SEC = 5;
+function buildPlayerSteps(plan) {
+  if (!plan) return [];
+  const steps = [];
+  const stationItems = plan.items.filter(i => i.perRound && !i.removed);
+  plan.items.filter(i => i.part === "warmup" && !i.removed).forEach(i => steps.push(segmentStep(i)));
+  for (let r = 1; r <= (plan.rounds || 1); r++) {
+    stationItems.forEach((it, idx) => {
+      const e = EXERCISES[it.id], slot = plan.stationSec, d = it.dose || {};
+      const phases = [];
+      if (e.mode === "time" && d.seconds != null) {
+        const sec = Math.min(d.seconds, d.perSide ? Math.floor((slot - TRAINING_SWITCH_SEC) / 2) : slot);
+        if (d.perSide) phases.push({ kind: "work", seconds: sec, side: "右側" }, { kind: "switch", seconds: TRAINING_SWITCH_SEC, side: "換左側" }, { kind: "work", seconds: sec, side: "左側" });
+        else phases.push({ kind: "work", seconds: sec });
+        const used = phases.reduce((a, p) => a + p.seconds, 0);
+        if (slot - used > 0) phases.push({ kind: "rest", seconds: slot - used });
+      } else {
+        phases.push({ kind: "reps", seconds: slot, side: d.perSide ? "左右各做" : "" });
+      }
+      steps.push({ id: it.id, part: "main", round: r, rounds: plan.rounds, station: idx + 1, stations: stationItems.length, dose: d, phases });
+    });
+  }
+  plan.items.filter(i => i.part === "main" && !i.perRound && !i.removed).forEach(i => steps.push(segmentStep(i)));
+  plan.items.filter(i => i.part === "cooldown" && !i.removed).forEach(i => steps.push(segmentStep(i)));
+  return steps;
+}
+function segmentStep(it) {
+  const phases = [];
+  if (it.workSec && it.restSec) {
+    let left = it.seconds;
+    while (left > 0) {
+      const w = Math.min(it.workSec, left); phases.push({ kind: "work", seconds: w }); left -= w;
+      if (left > 0) { const r = Math.min(it.restSec, left); phases.push({ kind: "rest", seconds: r }); left -= r; }
+    }
+  } else phases.push({ kind: "work", seconds: it.seconds });
+  return { id: it.id, part: it.part, dose: it.dose, phases };
+}
+function playerStepsSeconds(steps) { return steps.reduce((a, s) => a + s.phases.reduce((b, p) => b + p.seconds, 0), 0); }
+
+// 逐步模式記下的結果（actualJson）：{ startedAt, endedAt, activeSec, items: { [動作id]: { quality: "stable"|"ok"|"unstable"|"", skipped } } }
+const TRAINING_QUALITY_LABEL = { stable: "穩", ok: "普通", unstable: "不穩" };
+function summarizeActual(actual) {
+  if (!actual || !actual.items) return "";
+  const n = { stable: 0, ok: 0, unstable: 0 };
+  const skipped = [];
+  Object.entries(actual.items).forEach(([id, v]) => {
+    if (v.skipped) skipped.push(id);
+    else if (n[v.quality] != null) n[v.quality]++;
+  });
+  const parts = Object.keys(n).filter(k => n[k]).map(k => `${TRAINING_QUALITY_LABEL[k]} ${n[k]}`);
+  if (skipped.length) parts.push(`跳過 ${skipped.join("、")}`);
+  return parts.join("・");
+}

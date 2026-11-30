@@ -67,7 +67,8 @@
  *                   （訓練計畫，一期一列；pickleDays 是預設打球星期「2,5」（0＝日）；status: active/completed/archived，同時只有一個 active；
  *                   ensureSheet 自動建立，寫死在 TRAINING_PROGRAM_HEADERS）
  *   TrainingOverrides 欄位: id | programId | date | action | newDate | reason | createdAt
- *                   （訓練排程的單日例外；action: pickleOff（這天沒打球）／pickleOn（這天有打球）；同一天只留一筆，回到預設＝刪除；ensureSheet）
+ *                   （訓練排程的單日例外；action: pickleOff（這天沒打球）／pickleOn（這天有打球）／move（居家菜單從 date 改到 newDate）／cancel（這次取消）；
+ *                   打球與居家各自同一天只留一筆，回到預設＝刪除；ensureSheet）
  *   TrainingSessions  欄位: id | programId | date | kind | templateId | libraryVersion | painMorning | morningChange | painBefore | painAfter |
  *                         fatigue | poorSleep | warnings | suggestion | reasons | choice | plannedJson | adjustedJson | actualJson | status |
  *                         minutes | rpe | pickleJson | note | createdAt | updatedAt
@@ -359,6 +360,8 @@ function dispatch_(p) {
         return respond({ ok: true, data: endTrainingProgram(p.id, p.status) });
       case "setTrainingPickle":
         return respond({ ok: true, data: setTrainingPickle(p) });
+      case "setTrainingMove":
+        return respond({ ok: true, data: setTrainingMove(p) });
       case "saveTrainingDay":
         return respond({ ok: true, data: saveTrainingDay(p) });
       case "saveTrainingTests":
@@ -383,7 +386,7 @@ function dispatch_(p) {
 
 // 後端版本：每次改 Code.gs 並且前端需要新行為時加一（前端 shared.js 的 BACKEND_MIN_VERSION 要跟著改），
 // 每個回應都帶 v，前端發現後端比它需要的舊就會提醒「還沒部署到新版本」。
-var BACKEND_VERSION = "2026-11-30.2";
+var BACKEND_VERSION = "2026-12-01.1";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -3221,21 +3224,33 @@ function trainingDaysBetween_(a, b) {
 }
 
 // 純函式：某一天的安排（沒有計畫或不在期間 → null）。跟前端 trainingDay 同一條規則。
+// 例外：pickleOff／pickleOn 調整打球；move（date＝原日期、newDate＝新日期）／cancel 調整居家菜單。
 function trainingDay_(program, overrides, ds) {
   if (!program || !program.startDate || !ds) return null;
   var diff = trainingDaysBetween_(String(program.startDate), ds);
   var weeks = Number(program.weeks) || 8;
   if (diff < 0 || diff >= weeks * 7) return null;
   var wd = calWeekday_(ds);
-  var templateId = TRAINING_WEEKDAY_TEMPLATE_[wd] || "";
+  var baseTemplate = TRAINING_WEEKDAY_TEMPLATE_[wd] || "";
+  var mine = (overrides || []).filter(function (o) { return o.programId === program.id; });
+  var templateId = baseTemplate, movedFrom = "";
+  mine.forEach(function (o) {
+    if (String(o.date) !== ds || !baseTemplate) return;
+    if (o.action === "move" || o.action === "cancel") templateId = "";
+  });
+  mine.forEach(function (o) {
+    if (o.action !== "move" || String(o.newDate) !== ds || templateId) return;
+    var t = TRAINING_WEEKDAY_TEMPLATE_[calWeekday_(String(o.date))];
+    if (t) { templateId = t; movedFrom = String(o.date); }
+  });
   var pickleDefault = String(program.pickleDays || "").split(",").map(function (s) { return String(s).trim(); }).indexOf(String(wd)) >= 0;
   var pickle = pickleDefault;
-  (overrides || []).forEach(function (o) {
-    if (o.programId !== program.id || String(o.date) !== ds) return;
+  mine.forEach(function (o) {
+    if (String(o.date) !== ds) return;
     if (o.action === "pickleOff") pickle = false;
     if (o.action === "pickleOn") pickle = true;
   });
-  return { date: ds, week: Math.floor(diff / 7) + 1, templateId: templateId, pickle: pickle, active: !!(templateId || pickle) };
+  return { date: ds, week: Math.floor(diff / 7) + 1, templateId: templateId, baseTemplate: baseTemplate, movedFrom: movedFrom, pickle: pickle, active: !!(templateId || pickle) };
 }
 
 // 讀取路徑用：分頁還不存在就當成沒有資料（不建分頁；分頁只在寫入動作裡、持有全域鎖時才由 ensureSheet 建立）
@@ -3342,6 +3357,47 @@ function setTrainingPickle(p) {
   var want = mode === "default" ? day.pickle : mode === "on";
   if (want !== day.pickle) {
     trainingWriteRow_(sheet, 0, { id: Utilities.getUuid(), programId: program.id, date: date, action: want ? "pickleOn" : "pickleOff", newDate: "", reason: reason, createdAt: new Date() });
+  }
+  return getTraining();
+}
+
+// 居家菜單改期／取消／恢復：date＝原本排的日子（星期固定的那一天）；mode = move（改到 newDate）／cancel（這次取消）／restore（回到原本）
+function setTrainingMove(p) {
+  var program = trainingProgramById_(textArg_(p.programId, "計畫", { required: true, max: 100 }));
+  var date = dateArg_(p.date, "原本的日期");
+  var mode = enumArg_(p.mode, "改期設定", ["move", "cancel", "restore"]);
+  var reason = textArg_(p.reason, "原因", { max: 100 });
+  if (!trainingDay_(program, [], date) || !TRAINING_WEEKDAY_TEMPLATE_[calWeekday_(date)]) throw new Error("這天沒有居家菜單");
+  var overrides = trainingRows_("TrainingOverrides");
+  var sessions = trainingRows_("TrainingSessions").filter(function (s) { return s.programId === program.id && s.status !== "skipped"; });
+  var recorded = function (d) { return sessions.some(function (s) { return String(s.date) === d; }); };
+  var mineHere = function (o) { return o.programId === program.id && String(o.date) === date && (o.action === "move" || o.action === "cancel"); };
+  var current = overrides.filter(mineHere)[0];
+  var others = overrides.filter(function (o) { return !mineHere(o); });
+  var newDate = "";
+  if (mode !== "restore" && recorded(date)) throw new Error("這天已經有紀錄，不能改期或取消");
+  if (current && current.action === "move" && recorded(String(current.newDate))) throw new Error("改過去的那天已經有紀錄，要先處理那天的紀錄");
+  if (mode === "move") {
+    newDate = dateArg_(p.newDate, "要改到的日期");
+    if (newDate === date) throw new Error("新日期跟原本一樣");
+    if (newDate < todayStr_()) throw new Error("不能改到已經過去的日子");
+    var target = trainingDay_(program, others, newDate);
+    if (!target) throw new Error("要改去的日子不在這一期");
+    if (target.templateId) throw new Error("那天已經有居家菜單");
+  }
+  if (mode === "restore") {
+    var blocked = others.some(function (o) { return o.programId === program.id && o.action === "move" && String(o.newDate) === date; });
+    if (blocked) throw new Error("已經有別天的菜單改到這天，要先把那一筆改走");
+  }
+  var sheet = trainingOverridesSheet_();
+  var values = sheet.getDataRange().getValues();
+  var h = values[0], pc = h.indexOf("programId"), dc = h.indexOf("date"), ac = h.indexOf("action");
+  for (var i = values.length - 1; i >= 1; i--) {
+    var a = String(values[i][ac]);
+    if (values[i][pc] === program.id && normalizeDateCell_(values[i][dc]) === date && (a === "move" || a === "cancel")) sheet.deleteRow(i + 1);
+  }
+  if (mode !== "restore") {
+    trainingWriteRow_(sheet, 0, { id: Utilities.getUuid(), programId: program.id, date: date, action: mode, newDate: newDate, reason: reason, createdAt: new Date() });
   }
   return getTraining();
 }

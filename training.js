@@ -6,6 +6,7 @@
 const tr = {
   programs: [], overrides: [], sessions: [], tests: [], sleep: [], exercise: [], bp: [],
   program: null, date: toDateStr(new Date()), tab: "day",
+  actual: {}, // 逐步模式做完、還沒存的結果：{ [date]: actual }
   ready: {}, // 還沒存的評估輸入：{ [date]: { fatigue, pain, morningChange, painMorning, poorSleep, warnings:Set, choice } }
   editing: false, // 已有紀錄的那天按了「修改紀錄」
 };
@@ -112,11 +113,13 @@ function renderDay() {
     const parts = [];
     if (day.templateId) {
       const t = WORKOUT_TEMPLATES[day.templateId];
-      parts.push(`<div class="tr-plan-chip"><b>${day.templateId}</b> ${escapeHtml(t.title)}・20 分${day.homeOptional ? "（打球日，選做）" : ""}</div>`);
+      parts.push(`<div class="tr-plan-chip"><b>${day.templateId}</b> ${escapeHtml(t.title)}・20 分${day.homeOptional ? "（打球日，選做）" : ""}${day.movedFrom ? `（從 ${fmtDay(day.movedFrom)} 改來）` : ""}</div>`);
     }
+    if (day.movedTo) parts.push(`<div class="tr-plan-chip tr-chip-off"><b>→</b> ${day.baseTemplate} ${escapeHtml(WORKOUT_TEMPLATES[day.baseTemplate].title)} 改到 ${fmtDay(day.movedTo)}</div>`);
+    if (day.cancelled) parts.push(`<div class="tr-plan-chip tr-chip-off"><b>✕</b> ${day.baseTemplate} ${escapeHtml(WORKOUT_TEMPLATES[day.baseTemplate].title)} 這次取消（不算缺課）</div>`);
     if (day.pickle) parts.push(`<div class="tr-plan-chip tr-chip-pickle"><b>球</b> 打球日${day.pickleChanged ? "（這天另外加的）" : ""}</div>`);
     if (!day.pickle && day.pickleDefault) parts.push(`<div class="tr-plan-chip tr-chip-off"><b>✕</b> 原本是打球日，這天不打${day.templateId ? "" : "：休息，想動可以選做 E 恢復或 C 協調"}</div>`);
-    if (!day.active && !day.pickleDefault) parts.push(`<div class="tr-plan-chip tr-chip-off">這天沒有安排</div>`);
+    if (!day.active && !day.pickleDefault && !day.movedTo && !day.cancelled) parts.push(`<div class="tr-plan-chip tr-chip-off">這天沒有安排</div>`);
     if (phase) parts.push(`<p class="tr-info-line">${escapeHtml(phase.focus)}</p>`);
     summary = parts.join("");
   }
@@ -124,6 +127,7 @@ function renderDay() {
   const pk = $t("trPickleToggle");
   pk.classList.toggle("hidden", !day);
   if (day) pk.textContent = day.pickle ? "這天沒打球" : "這天有打球";
+  renderMoveButtons(day, saved);
 
   // 已存的紀錄
   const showSaved = !!saved && !tr.editing;
@@ -182,6 +186,8 @@ function renderSaved(s, day) {
   if (pk && pk.minutes) rows.push(`<div>打球：${E(pk.minutes)} 分鐘${pk.rpe ? `・RPE ${E(pk.rpe)}` : ""}${pk.drive ? `・Drive ${E(pk.drive)}/5` : ""}${pk.brake ? `・煞停 ${E(pk.brake)}/5` : ""}${pk.hands ? `・Hands ${E(pk.hands)}/5` : ""}</div>`);
   const pains = [["晨起", s.painMorning], ["練前", s.painBefore], ["練後", s.painAfter]].filter(([, v]) => v !== "" && v != null);
   if (pains.length) rows.push(`<div>足底疼痛：${pains.map(([k, v]) => `${k} ${E(v)}`).join("・")}${s.morningChange === "worse" ? "（起床比平常痛）" : ""}</div>`);
+  const act = summarizeActual(parseJson(s.actualJson));
+  if (act) rows.push(`<div>各動作：${E(act)}</div>`);
   if (s.note) rows.push(`<div class="tr-info-line">${escapeHtml(s.note)}</div>`);
   $t("trSaved").innerHTML = rows.join("");
 }
@@ -342,6 +348,33 @@ function renderPlan(day, isFuture, saved) {
     </div>`;
   });
   $t("trPlan").innerHTML = html;
+  // 逐步模式：當天可以記錄、有要做的菜單（不是休息）才出現
+  const canPlay = !isFuture && (!saved || tr.editing) && choice !== "rest" && buildPlayerSteps(plan).length > 0;
+  $t("trStartPlayer").classList.toggle("hidden", !canPlay);
+  tr.playPlan = canPlay ? plan : null;
+}
+
+$t("trStartPlayer").addEventListener("click", () => {
+  if (!tr.playPlan) return;
+  const ds = tr.date;
+  const saved = sessionOn(ds);
+  openPlayer(tr.playPlan, tr.actual[ds] || parseJson(saved && saved.actualJson), (actual) => {
+    tr.actual[ds] = actual;
+    if (tr.date !== ds) return;
+    const day = trainingDay(tr.program, tr.overrides, ds);
+    if (day) renderRecordForm(day, sessionOn(ds), true);
+    const mins = Math.max(1, Math.round(actual.activeSec / 60));
+    $t("trMinutes").value = mins; $t("trMinutes").dataset.touched = "1";
+    renderActualLine();
+    $t("trRecordCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+});
+
+function renderActualLine() {
+  const a = tr.actual[tr.date];
+  const el = $t("trActualLine");
+  el.classList.toggle("hidden", !a);
+  if (a) el.textContent = `逐步模式：約 ${Math.max(1, Math.round(a.activeSec / 60))} 分鐘${summarizeActual(a) ? `・${summarizeActual(a)}` : ""}（存下這天時一起記錄）`;
 }
 
 // 圖解放大：點小圖、概念圖或替代動作連結
@@ -432,6 +465,7 @@ function renderRecordForm(day, saved, keepValues) {
     if (choice === "rest" || choice === "stop") $t("trPkMinutes").value = "";
   }
   $t("trRecordMsg").textContent = "";
+  renderActualLine();
 }
 $t("trMinutes").addEventListener("input", e => { e.target.dataset.touched = "1"; });
 $t("trStatus").addEventListener("change", e => {
@@ -469,7 +503,8 @@ $t("trRecordForm").addEventListener("submit", async (e) => {
     painMorning: r.painMorning, morningChange: r.morningChange, painBefore: r.pain, painAfter: $t("trPainAfter").value,
     fatigue: r.fatigue, poorSleep: $t("trPoorSleep").checked, warnings: [...r.warnings].join(","),
     suggestion: res.decision, reasons: res.reasons.join("；"), choice,
-    plannedJson: planned ? JSON.stringify(planned) : "", adjustedJson: adjusted ? JSON.stringify(adjusted) : "", actualJson: "",
+    plannedJson: planned ? JSON.stringify(planned) : "", adjustedJson: adjusted ? JSON.stringify(adjusted) : "",
+    actualJson: tr.actual[tr.date] ? JSON.stringify(tr.actual[tr.date]) : (tr.editing && sessionOn(tr.date)?.actualJson) || "",
     status, minutes: homeOn ? $t("trMinutes").value : "", rpe: homeOn ? $t("trRpe").value : "",
     pickleJson: pk && Number(pk.minutes) > 0 && !["rest", "skipped", "stopped"].includes(status) ? JSON.stringify(pk) : "", note: $t("trNote").value.trim(),
   };
@@ -481,6 +516,7 @@ $t("trRecordForm").addEventListener("submit", async (e) => {
     applyTraining(await api("saveTrainingDay", params));
     tr.editing = false;
     delete tr.ready[tr.date];
+    delete tr.actual[tr.date];
     $t("trMinutes").dataset.touched = "";
     render();
     showToast(status === "skipped" ? "記下了（略過不打卡）" : "記下了，今日訓練已打卡");
@@ -491,6 +527,91 @@ $t("trRecordForm").addEventListener("submit", async (e) => {
   }
 });
 
+// ---- 居家菜單改期／取消 ----
+function recordedOn(ds) { const s = sessionOn(ds); return !!s && s.status !== "skipped"; }
+function renderMoveButtons(day, saved) {
+  const show = (id, on, text) => { $t(id).classList.toggle("hidden", !on); if (text) $t(id).textContent = text; };
+  const changeable = !!day && !!day.templateId && !recordedOn(day.date);
+  show("trMoveBtn", changeable);
+  show("trCancelBtn", changeable && !day.movedFrom);
+  if (day && (day.movedTo || day.cancelled) && !(day.movedTo && recordedOn(day.movedTo))) show("trRestoreBtn", true, "恢復成這天做");
+  else if (changeable && day.movedFrom) show("trRestoreBtn", true, `改回 ${fmtDay(day.movedFrom)}`);
+  else show("trRestoreBtn", false);
+}
+function originalDateOf(day) { return day.movedFrom || day.date; }
+
+async function sendMove(params, okText) {
+  try {
+    applyTraining(await api("setTrainingMove", { programId: tr.program.id, ...params }));
+    render();
+    showToast(okText);
+    return true;
+  } catch (err) {
+    showToast("沒改成：" + err.message, { error: true });
+    return false;
+  }
+}
+
+$t("trMoveBtn").addEventListener("click", () => {
+  const day = trainingDay(tr.program, tr.overrides, tr.date);
+  if (!day || !day.templateId) return;
+  const original = originalDateOf(day);
+  const cands = moveCandidates(tr.program, tr.overrides, original, todayStr()).filter(d => d !== tr.date).slice(0, 21);
+  const sel = $t("trMoveDate");
+  sel.innerHTML = cands.length ? cands.map(d => {
+    const x = trainingDay(tr.program, tr.overrides, d);
+    return `<option value="${d}">${fmtDay(d)}${x.pickle ? "・打球日" : ""}</option>`;
+  }).join("") : `<option value="">沒有可以改的日子</option>`;
+  $t("trMoveTitle").textContent = `${day.templateId} ${WORKOUT_TEMPLATES[day.templateId].title}：改到別天`;
+  $t("trMoveReason").value = "";
+  $t("trMoveMsg").textContent = "";
+  $t("trMoveSubmit").disabled = !cands.length;
+  $t("trMoveModal").dataset.original = original;
+  $t("trMoveModal").classList.remove("hidden");
+});
+$t("trMoveClose").addEventListener("click", () => $t("trMoveModal").classList.add("hidden"));
+$t("trMoveModal").addEventListener("click", e => { if (e.target.id === "trMoveModal") $t("trMoveModal").classList.add("hidden"); });
+$t("trMoveForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const newDate = $t("trMoveDate").value;
+  if (!newDate) return;
+  setFormBusy(form, true);
+  try {
+    applyTraining(await api("setTrainingMove", { programId: tr.program.id, date: $t("trMoveModal").dataset.original, mode: "move", newDate, reason: $t("trMoveReason").value.trim() }));
+    $t("trMoveModal").classList.add("hidden");
+    tr.date = newDate; tr.editing = false;
+    history.replaceState(null, "", `#day=${tr.date}`);
+    render();
+    showToast(`改到 ${fmtDay(newDate)} 了`);
+  } catch (err) {
+    $t("trMoveMsg").textContent = err.message;
+  } finally {
+    setFormBusy(form, false);
+  }
+});
+$t("trCancelBtn").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const day = trainingDay(tr.program, tr.overrides, tr.date);
+  if (!day || !day.templateId) return;
+  const reason = await showPrompt(`取消 ${fmtDay(tr.date)} 的 ${day.templateId}？取消不算缺課。原因（選填）：`, "");
+  if (reason === null) return;
+  btn.disabled = true;
+  await sendMove({ date: tr.date, mode: "cancel", reason: String(reason).trim() }, "這次取消了");
+  btn.disabled = false;
+});
+$t("trRestoreBtn").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const day = trainingDay(tr.program, tr.overrides, tr.date);
+  if (!day) return;
+  const original = day.movedFrom || tr.date;
+  if (!(await showConfirm(`恢復成 ${fmtDay(original)} 做？`))) return;
+  btn.disabled = true;
+  const ok = await sendMove({ date: original, mode: "restore" }, `恢復成 ${fmtDay(original)} 做`);
+  btn.disabled = false;
+  if (ok && day.movedFrom) { tr.date = original; history.replaceState(null, "", `#day=${tr.date}`); render(); }
+});
+
 // ====== 週曆 ======
 function cellInfo(ds) {
   const day = trainingDay(tr.program, tr.overrides, ds);
@@ -499,6 +620,7 @@ function cellInfo(ds) {
   if (day.templateId) letters.push(day.templateId);
   if (day.pickle) letters.push("球");
   let mark = "", cls = "";
+  if (!s && (day.movedTo || day.cancelled) && !day.active) return { day, letters: day.baseTemplate, mark: day.movedTo ? "→" : "取消", cls: "off" };
   if (s) {
     mark = { completed: "✓", reduced: "↓", recovery: "恢", rest: "休", skipped: "略", stopped: "停", pickleball: "✓" }[s.status] || "";
     cls = { completed: "ok", pickleball: "ok", reduced: "reduced", recovery: "recovery", rest: "rest", skipped: "skip", stopped: "stop" }[s.status] || "";

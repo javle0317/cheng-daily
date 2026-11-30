@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261130235850">
+<link rel="stylesheet" href="style.css?v=20261201000358">
 </head>
 <body data-page="training">
 
@@ -83,6 +83,9 @@
         <div class="tr-day-actions">
           <button id="trTodayBtn" class="ghost-btn hidden" type="button">回今天</button>
           <button id="trPickleToggle" class="ghost-btn hidden" type="button"></button>
+          <button id="trMoveBtn" class="ghost-btn hidden" type="button">改到別天</button>
+          <button id="trCancelBtn" class="ghost-btn hidden" type="button">取消這次</button>
+          <button id="trRestoreBtn" class="ghost-btn hidden" type="button"></button>
         </div>
       </section>
 
@@ -140,6 +143,7 @@
         <h2 id="trPlanTitle">今日菜單</h2>
         <p id="trPlanMeta" class="tr-info-line"></p>
         <div id="trConcept"></div>
+        <button id="trStartPlayer" class="add-primary tr-start hidden" type="button">▶ 開始逐步模式（一次一個動作＋計時）</button>
         <div id="trPlan"></div>
       </section>
 
@@ -191,6 +195,7 @@
           <label class="mf">備註（選填）
             <input id="trNote" type="text" maxlength="500" autocomplete="off">
           </label>
+          <p id="trActualLine" class="tr-info-line hidden"></p>
           <p id="trRecordMsg" class="import-msg" role="status"></p>
           <div class="dialog-actions modal-actions">
             <span class="spacer"></span>
@@ -206,7 +211,7 @@
         <div id="trGrid" class="tr-grid"></div>
         <div class="tr-legend">
           <span><b>A–E</b> 居家菜單</span><span><b>球</b> 打球</span><span><b>✓</b> 完成</span><span><b>↓</b> 降量</span>
-          <span><b>恢</b> 改做恢復</span><span><b>休</b> 依評估休息</span><span><b>略</b> 略過</span><span><b>✕</b> 打球取消</span><span>空白：還沒到／未記錄</span>
+          <span><b>恢</b> 改做恢復</span><span><b>休</b> 依評估休息</span><span><b>略</b> 略過</span><span><b>✕</b> 打球取消</span><span><b>→</b> 改到別天</span><span><b>取消</b> 這次取消</span><span>空白：還沒到／未記錄</span>
         </div>
         <ul id="trPhases" class="tr-phases"></ul>
         <button id="trEndProgram" class="ghost-btn tr-end" type="button">結束這一期</button>
@@ -251,6 +256,34 @@
     <p id="statusLine" class="status-line"></p>
   </div>
 
+  <!-- 逐步模式 -->
+  <div id="trPlayer" class="tr-player hidden" role="dialog" aria-label="逐步訓練">
+    <div id="trPlayerBody" class="tr-player-body"></div>
+  </div>
+
+  <!-- 改期 -->
+  <div id="trMoveModal" class="modal-overlay hidden">
+    <div class="modal-card form-modal">
+      <div class="modal-header">
+        <h2 id="trMoveTitle">改到別天</h2>
+        <button id="trMoveClose" class="ghost-btn" type="button" aria-label="關閉">✕</button>
+      </div>
+      <form id="trMoveForm" class="entry-form entry-form-rows modal-form">
+        <label class="mf">改到哪一天（只列今天以後、這一期內、沒有居家菜單的日子）
+          <select id="trMoveDate"></select>
+        </label>
+        <label class="mf">原因（選填）
+          <input id="trMoveReason" type="text" maxlength="100" autocomplete="off">
+        </label>
+        <p id="trMoveMsg" class="import-msg" role="status"></p>
+        <div class="dialog-actions modal-actions">
+          <span class="spacer"></span>
+          <button id="trMoveSubmit" type="submit">改期</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- 圖解放大 -->
   <div id="trArtModal" class="modal-overlay hidden">
     <div class="modal-card tr-art-card">
@@ -275,10 +308,11 @@
     </div>
   </div>
 
-  <script src="shared.js?v=20261130235850"></script>
-  <script src="training-library.js?v=20261130235850"></script>
-  <script src="training-logic.js?v=20261130235850"></script>
-  <script src="training-svg.js?v=20261130235850"></script>
-  <script src="training.js?v=20261130235850"></script>
+  <script src="shared.js?v=20261201000358"></script>
+  <script src="training-library.js?v=20261201000358"></script>
+  <script src="training-logic.js?v=20261201000358"></script>
+  <script src="training-svg.js?v=20261201000358"></script>
+  <script src="training-player.js?v=20261201000358"></script>
+  <script src="training.js?v=20261201000358"></script>
 </body>
 </html>

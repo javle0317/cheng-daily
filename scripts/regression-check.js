@@ -1315,5 +1315,54 @@ console.log("訓練：review 修正（首頁防呆、後端讀取不建分頁、
     && !be.isTrainingExerciseRow_("pickleball", "") && !be.isTrainingExerciseRow_("lowimpact", "散步") && !be.isTrainingExerciseRow_("walk", "居家訓練"));
 }
 
+console.log("訓練 P2：改期／取消、逐步模式");
+{
+  const tl = loadFrontend(["training-library.js", "training-logic.js"]);
+  const prog = { id: "p1", startDate: "2026-12-07", weeks: 8, pickleDays: "2,5", status: "active" };
+  const mv = [{ programId: "p1", date: "2026-12-07", action: "move", newDate: "2026-12-08" }, { programId: "p1", date: "2026-12-09", action: "cancel" }];
+  const d7 = tl.trainingDay(prog, mv, "2026-12-07"), d8 = tl.trainingDay(prog, mv, "2026-12-08"), d9 = tl.trainingDay(prog, mv, "2026-12-09");
+  check("改期：12/07 的 A 改到 12/08 → 原日空白、新日有 A（不是選做）", d7.templateId === "" && d7.movedTo === "2026-12-08" && !d7.active && d8.templateId === "A" && d8.movedFrom === "2026-12-07" && d8.pickle && !d8.homeOptional);
+  check("取消：12/09 的 B 取消 → 空白、不出現今日訓練", d9.templateId === "" && d9.cancelled && !d9.active);
+  const all = tl.trainingProgramDates(prog).map(d => tl.trainingDay(prog, mv, d));
+  check("改期不改總數、取消少一次：居家 39 次", all.filter(d => d.templateId).length === 39);
+  check("改期候選：今天以後、這期內、沒有居家菜單（打球日）；自己這一筆的例外不算", (() => {
+    const c = tl.moveCandidates(prog, mv, "2026-12-07", "2026-12-07");
+    return c.includes("2026-12-08") && c.includes("2026-12-11") && !c.includes("2026-12-10") && !c.includes("2026-12-07") && c.includes("2026-12-09") === true;
+  })());
+  check("後端 trainingDay_ 與前端（含改期／取消）每天一致", tl.trainingProgramDates(prog).every(d => {
+    const f = tl.trainingDay(prog, mv, d), b = be.trainingDay_(prog, mv, d);
+    return f.templateId === b.templateId && f.active === b.active && f.pickle === b.pickle && (f.movedFrom || "") === (b.movedFrom || "");
+  }));
+  check("改到同一天的兩筆：先到的那筆有效，後面的不覆蓋", (() => {
+    const two = [{ programId: "p1", date: "2026-12-07", action: "move", newDate: "2026-12-08" }, { programId: "p1", date: "2026-12-10", action: "move", newDate: "2026-12-08" }];
+    return tl.trainingDay(prog, two, "2026-12-08").templateId === "A" && be.trainingDay_(prog, two, "2026-12-08").templateId === "A";
+  })());
+
+  const ok = ["A", "B", "C", "D", "E"].every(t => ["normal", "reduced", "recovery"].every(ch => { const p = tl.buildDayPlan(t, ch); return tl.playerStepsSeconds(tl.buildPlayerSteps(p)) === tl.planSeconds(p); }));
+  check("逐步模式：每套菜單（原定、降量、恢復）步驟秒數加總＝菜單時間", ok);
+  const a3 = tl.buildPlayerSteps(tl.buildDayPlan("A", "normal")).find(s => s.id === "A3");
+  check("逐步模式：分左右的時間型動作＝右 20、換邊 5、左 20、休息 45", a3.phases.map(p => p.kind + p.seconds).join() === "work20,switch5,work20,rest45");
+  const steps = tl.buildPlayerSteps(tl.buildDayPlan("B", "reduced"));
+  check("逐步模式：降量 1 輪、拿掉的動作不出現；暖身在前、緩和在後", steps.filter(s => s.part === "main").length === 5 && steps[0].part === "warmup" && steps[steps.length - 1].part === "cooldown"
+    && tl.buildPlayerSteps(tl.buildDayPlan("D", "reduced")).every(s => !["D2", "D3"].includes(s.id)));
+  const c1 = tl.buildPlayerSteps(tl.buildDayPlan("C", "normal")).find(s => s.id === "C1");
+  check("逐步模式：C 分段練 30 休 30 交替", c1.phases.length === 6 && c1.phases[0].kind === "work" && c1.phases[1].kind === "rest");
+  check("逐步模式結果摘要：穩／普通／不穩數量與跳過", tl.summarizeActual({ items: { A1: { quality: "stable" }, A2: { quality: "stable" }, A3: { quality: "unstable" }, A4: { skipped: true } } }) === "穩 2・不穩 1・跳過 A4" && tl.summarizeActual(null) === "");
+
+  // 後端 setTrainingMove：驗證不過不碰分頁
+  const realRows = be.trainingRows_, realOv = be.trainingOverridesSheet_, realToday = be.todayStr_;
+  let touched = 0;
+  be.todayStr_ = () => "2026-12-07";
+  be.trainingRows_ = name => name === "TrainingPrograms" ? [prog] : name === "TrainingSessions" ? [{ programId: "p1", date: "2026-12-10", status: "completed" }] : [];
+  be.trainingOverridesSheet_ = () => { touched++; throw new Error("不該碰到分頁"); };
+  check("改期驗證：改到有菜單的日子／過去／這期外、改已有紀錄的日子 → 丟錯且沒碰分頁",
+    throws(() => be.setTrainingMove({ programId: "p1", date: "2026-12-07", mode: "move", newDate: "2026-12-09" }))
+    && throws(() => be.setTrainingMove({ programId: "p1", date: "2026-12-07", mode: "move", newDate: "2026-12-06" }))
+    && throws(() => be.setTrainingMove({ programId: "p1", date: "2026-12-07", mode: "move", newDate: "2027-03-01" }))
+    && throws(() => be.setTrainingMove({ programId: "p1", date: "2026-12-10", mode: "cancel" }))
+    && throws(() => be.setTrainingMove({ programId: "p1", date: "2026-12-08", mode: "cancel" })) && touched === 0);
+  be.trainingRows_ = realRows; be.trainingOverridesSheet_ = realOv; be.todayStr_ = realToday;
+}
+
 console.log(failed ? `\n${failed} 項失敗` : "\n全部通過");
 process.exit(failed ? 1 : 0);

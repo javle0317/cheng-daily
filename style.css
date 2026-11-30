@@ -1496,3 +1496,40 @@ form[data-busy="1"] button { pointer-events: none; opacity: 0.6; }
   .tr-cell { min-height: 46px; }
   .tr-c-l { font-size: 12px; }
 }
+
+/* 訓練：逐步模式（全螢幕；z-index 低於確認彈窗 200，結束時的確認才看得到） */
+.tr-start { display: block; width: 100%; margin: 6px 0 4px; padding: 12px; font-size: 15px; }
+body.tr-player-open { overflow: hidden; }
+.tr-player { position: fixed; inset: 0; z-index: 150; background: var(--bg); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.tr-player-body { max-width: 560px; margin: 0 auto; padding: calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+.tp-top { display: flex; justify-content: space-between; font-size: 13px; color: var(--brass-text); }
+.tp-bar { height: 6px; border-radius: 99px; background: var(--input-bg); overflow: hidden; }
+.tp-bar span { display: block; height: 100%; background: var(--accent); }
+.tp-art { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 6px; }
+.tp-art svg { width: 100%; height: auto; display: block; }
+.tp-art-rest { opacity: .55; }
+.tp-noart { padding: 30px; text-align: center; color: var(--text-dim); }
+.tp-name { font-size: 20px; font-weight: 700; }
+.tp-dose { font-size: 15px; color: var(--text-dim); }
+.tp-phase { text-align: center; border-radius: 16px; padding: 10px; border: 1px solid var(--border); background: var(--card-bg); }
+.tp-ph-work, .tp-ph-reps { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.tp-ph-rest, .tp-ph-switch { background: var(--success-bg); color: var(--success-text); }
+.tp-ph-label { font-size: 16px; font-weight: 700; letter-spacing: 0.06em; }
+.tp-clock { font-size: 64px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tp-hint { font-size: 13px; color: var(--text-dim); }
+.tp-next { font-size: 14px; color: var(--text-dim); text-align: center; }
+.tp-quality { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
+.tp-quality .tr-choice, .tp-sum-q .tr-choice { flex: 0 0 auto; padding: 8px 14px; }
+.tp-cues { font-size: 14px; }
+.tp-cues summary { cursor: pointer; color: var(--accent); }
+.tp-cues ul { margin: 6px 0 0 18px; padding: 0; line-height: 1.6; }
+.tp-controls { display: flex; gap: 10px; align-items: stretch; }
+.tp-controls .ghost-btn { font-size: 20px; padding: 10px 16px; }
+.tp-main { flex: 1; font-size: 18px; padding: 14px; }
+.tp-foot { display: flex; justify-content: space-between; }
+.tp-done-title { font-family: var(--font-serif); font-size: 24px; text-align: center; margin-top: 12px; }
+.tp-sum { display: flex; flex-direction: column; gap: 6px; }
+.tp-sum-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding: 6px 0; }
+.tp-sum-name { font-size: 15px; }
+.tp-skip { color: var(--text-dim); font-size: 13px; margin-left: 4px; }
+.tp-sum-q { display: flex; gap: 4px; }
