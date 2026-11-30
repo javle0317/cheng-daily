@@ -650,6 +650,12 @@ node scripts/regression-check.js
 4. **寫入衝突**：兩個分頁／裝置同時快速新增、勾選、刪除 → 沒有重複列、沒有勾錯列；輸入以 `=1+1` 開頭的
    文字（待辦、清單、驗血其他項目名稱）→ Sheet 裡原樣顯示成文字，不是 2。
 
+## 訓練（匹克球 8 週居家訓練，建置中）
+
+- **通用內容**在 [training-library.js](training-library.js)：動作庫 `EXERCISES`（中英名稱、類別、劑量、節奏、要領、常見錯誤、安全、球場用途、降階／進階、替代動作、`footLoad` 足部負荷、`lateral` 側向）、菜單 `WORKOUT_TEMPLATES`（A–E，每套原定 20 分鐘）、每週固定 `TRAINING_WEEKDAY_TEMPLATE`（一 A、三 B、四 C、六 D、日 E；打球日由計畫設定）、8 週主題 `TRAINING_PHASES`（RPE 上限）、成果測試 `PERFORMANCE_TESTS`。改了內容要更新 `TRAINING_LIBRARY_VERSION`。**只放通用內容**：開始日、紀錄、評估、測試等個人資料一律只在 Sheet。
+- **動作圖解**在 [training-svg.js](training-svg.js)：原創 SVG，不引用外部圖片，顏色吃主題變數（日夜都可讀）。畫法約定：腿藍、手臂金、軀幹灰、深色外框＋關節圓點；遠側手腳淡色；紅色＝主要用力部位；金色數字＝姿勢重點（對應圖下說明）；金色虛線＝對齊參考線。`trainingSvg(key)` 取圖，沒畫的回傳 `null`。
+- 回歸檢查：每套菜單＝20 分鐘、菜單引用的動作都存在、動作欄位齊全、需要固定點的動作都有替代、圖解都畫得出來且沒有外部圖片。
+
 ## 未來可以加的東西
 
 需要先做決定才能動工的：

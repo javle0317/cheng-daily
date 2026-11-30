@@ -1203,5 +1203,29 @@ console.log("健康：每週回顧（週一到週日、平均、缺資料）");
   be.ensureSheet = realEnsure2; be.getSheet = realGet2;
 }
 
+console.log("訓練：動作庫與菜單");
+{
+  const trCtx = loadFrontend(["training-library.js", "training-svg.js"]);
+  // 頂層 const 不會掛在 context 上，用 runInContext 取
+  const tr = new Proxy(trCtx, { get: (c, k) => (k in c ? c[k] : vm.runInContext(String(k), c)) });
+  const T = tr.WORKOUT_TEMPLATES, EX = tr.EXERCISES;
+  check("訓練：A–E 五套菜單", ["A", "B", "C", "D", "E"].every(k => T[k]));
+  check("訓練：每套菜單原定總時間＝20 分鐘", Object.values(T).every(t => tr.templateSeconds(t) === 1200), Object.values(T).map(t => [t.id, tr.templateSeconds(t)]));
+  const missing = Object.values(T).flatMap(t => tr.templateExerciseIds(t).filter(id => !EX[id]).map(id => `${t.id}:${id}`));
+  check("訓練：菜單引用的動作（含替代動作）都在動作庫", missing.length === 0, missing);
+  const bad = Object.values(EX).filter(e => !e.nameZh || !e.nameEn || !tr.TRAINING_CATEGORIES[e.category] || !["reps", "time"].includes(e.mode)
+    || !e.dose || !Array.isArray(e.cues) || !e.cues.length || !Array.isArray(e.mistakes) || !Array.isArray(e.safety) || !e.pickleball
+    || !["none", "low", "high"].includes(e.footLoad) || (e.equipment || []).some(q => !tr.TRAINING_EQUIPMENT[q]));
+  check("訓練：每個動作都有名稱、類別、劑量、要領、常見錯誤、安全、球場用途、足部負荷", bad.length === 0, bad.map(e => e.id));
+  check("訓練：動作 id 與鍵一致", Object.entries(EX).every(([k, e]) => e.id === k));
+  const noArt = Object.values(EX).filter(e => e.illustration && !tr.trainingSvg(e.illustration)).map(e => e.id)
+    .concat(Object.values(T).filter(t => t.concept && !tr.trainingSvg(t.concept)).map(t => t.id));
+  check("訓練：有指定圖解的都畫得出來", noArt.length === 0, noArt);
+  check("訓練：圖解是 SVG、有替代文字、不引用外部圖片", Object.keys(tr.TRAINING_SVG).every(k => { const s = tr.trainingSvg(k); return s.startsWith("<svg") && /aria-label="[^"]+"/.test(s) && !/https?:|<image/.test(s.replace('xmlns="http://www.w3.org/2000/svg"', "")); }));
+  check("訓練：每週固定一 A、三 B、四 C、六 D、日 E", JSON.stringify(tr.TRAINING_WEEKDAY_TEMPLATE) === JSON.stringify({ 0: "E", 1: "A", 3: "B", 4: "C", 6: "D" }) && Object.values(T).every(t => tr.TRAINING_WEEKDAY_TEMPLATE[t.day] === t.id));
+  check("訓練：8 週主題、RPE 上限 4,4,5,5,6,6,7,5", tr.TRAINING_PHASES.map(p => p.rpeCap).join() === "4,4,5,5,6,6,7,5" && tr.TRAINING_PHASES.every((p, i) => p.week === i + 1));
+  check("訓練：需要固定點的動作都有不需固定點的替代", Object.values(EX).filter(e => e.needsAnchor).every(e => (e.alternatives || []).some(a => EX[a] && !EX[a].needsAnchor)));
+}
+
 console.log(failed ? `\n${failed} 項失敗` : "\n全部通過");
 process.exit(failed ? 1 : 0);
