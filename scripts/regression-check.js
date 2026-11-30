@@ -1274,11 +1274,45 @@ console.log("訓練：排程、評估、降量（前後端同一條規則）");
   check("改做恢復＝E 菜單", tl.buildDayPlan("B", "recovery").templateId === "E" && tl.planSeconds(tl.buildDayPlan("B", "recovery")) === 1200);
   check("每套原定都是 20 分鐘（含 C／E 分段）", ["A", "B", "C", "D", "E"].every(t => tl.planSeconds(tl.buildDayPlan(t, "normal")) === 1200));
 
-  // 首頁：今日訓練習慣列只在有安排的日子出現
+  // codex review 20261130-cheng-daily-training-1 採納的修正
+  const pa = tl.buildDayPlan("B", "normal"), pb = tl.buildDayPlan("B", "normal");
+  check("菜單快照：劑量是複製的，不跟動作庫或別的快照共用", pa.items.filter(i => i.perRound).every(i => i.dose !== EX[i.id].dose && i.dose !== pb.items.find(x => x.id === i.id).dose)
+    && (pb.items.find(i => i.id === "B1").dose.reps[0] = 99, EX.B1.dose.reps[0] === 8 && pa.items.find(i => i.id === "B1").dose.reps[0] === 8));
+  const d8off = tl.trainingDay(prog, off, "2026-12-08"), dPk = tl.trainingDay(prog, [], "2026-12-08");
+  check("空白日：只能選做 E 或休息，選休息不會被改成恢復", tl.dayChoiceOptions(d8off, "NORMAL").map(o => o[0]).join() === "recovery,rest"
+    && tl.effectiveChoice(d8off, "rest") === "rest" && tl.effectiveChoice(d8off, "normal") === "recovery" && tl.effectiveChoice(days[0], "normal") === "normal");
+  check("純打球日：可選照常打球／打輕一點／休息；STOP 只能停止", tl.dayChoiceOptions(dPk, "NORMAL").map(o => o[0]).join() === "normal,reduced,rest" && tl.dayChoiceOptions(dPk, "STOP").map(o => o[0]).join() === "stop");
+
+  // 首頁：今日訓練習慣列只在有安排的日子出現  // 首頁：今日訓練習慣列只在有安排的日子出現
   const home = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======", "2026-12-08T12:00:00");
   vm.runInContext(`state.trainingProgram = ${JSON.stringify(prog)}; state.trainingOverrides = ${JSON.stringify(off)};`, home);
   check("首頁：12/08 打球取消 → 今日訓練不出現；12/09 出現；計畫外不出現", !home.habitActiveOn({ id: "training", frequency: "daily" }, "2026-12-08")
     && home.habitActiveOn({ id: "training", frequency: "daily" }, "2026-12-09") && !home.habitActiveOn({ id: "training", frequency: "daily" }, "2027-02-01"));
+}
+
+console.log("訓練：review 修正（首頁防呆、後端讀取不建分頁、測試驗證）");
+{
+  const noLogic = loadFrontend(["shared.js", "app.js"], "// ====== Boot ======");
+  let ok = true;
+  try { ok = noLogic.habitActiveOn({ id: "h1", frequency: "daily" }, "2026-12-08") === true && noLogic.habitActiveOn({ id: "training", frequency: "daily" }, "2026-12-08") === false; } catch (e) { ok = false; }
+  check("首頁：training-logic.js 沒載入時一般習慣照常、今日訓練不出現（不丟錯）", ok);
+
+  let inserted = 0;
+  const realSS = be.SpreadsheetApp;
+  be.SpreadsheetApp = { getActiveSpreadsheet: () => ({ getSheetByName: () => null, insertSheet: () => { inserted++; } }) };
+  check("後端：讀取路徑沒有 Training 分頁時當成沒資料、不建分頁", be.activeTrainingProgram_() === null && be.trainingRows_("TrainingSessions").length === 0 && be.trainingActiveOn_("2026-12-08") === false && inserted === 0);
+  be.SpreadsheetApp = realSS;
+
+  const realRows = be.trainingRows_, realTests = be.trainingTestsSheet_;
+  let touched = 0;
+  be.trainingRows_ = name => name === "TrainingPrograms" ? [{ id: "p1", startDate: "2026-12-07", weeks: 8, pickleDays: "2,5", status: "active" }] : [];
+  be.trainingTestsSheet_ = () => { touched++; throw new Error("不該碰到分頁"); };
+  const item = v => JSON.stringify(v);
+  check("成果測試：日期不在這一期 → 丟錯、沒碰分頁", throws(() => be.saveTrainingTests({ programId: "p1", weekIndex: 1, date: "2026-12-01", items: item([{ testKey: "chairStand", side: "", value: "12" }]) })) && touched === 0);
+  check("成果測試：同一請求重複項目 → 丟錯、沒碰分頁", throws(() => be.saveTrainingTests({ programId: "p1", weekIndex: 1, date: "2026-12-08", items: item([{ testKey: "chairStand", side: "", value: "12" }, { testKey: "chairStand", side: "", value: "13" }]) })) && touched === 0);
+  be.trainingRows_ = realRows; be.trainingTestsSheet_ = realTests;
+  check("ExerciseLog：只認得訓練頁寫的列（手動記的同類型不會被當成訓練列刪掉）", be.isTrainingExerciseRow_("strength", "居家訓練 A") && be.isTrainingExerciseRow_("lowimpact", "居家訓練 E") && be.isTrainingExerciseRow_("pickleball", "訓練頁記錄")
+    && !be.isTrainingExerciseRow_("pickleball", "") && !be.isTrainingExerciseRow_("lowimpact", "散步") && !be.isTrainingExerciseRow_("walk", "居家訓練"));
 }
 
 console.log(failed ? `\n${failed} 項失敗` : "\n全部通過");

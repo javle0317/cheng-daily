@@ -114,7 +114,8 @@ function buildDayPlan(templateId, choice) {
   (t.stations || []).forEach(id => {
     const e = EXERCISES[id];
     if (reduced && e.lateral) { items.push({ id, part: "main", removed: true, note: "降量：避免側向動作" }); return; }
-    items.push({ id, part: "main", perRound: true, dose: reduced ? halveDose(e.dose) : e.dose, note: reduced ? "降量：次數約減半、阻力放輕" : "" });
+    // 劑量一律複製一份：菜單快照不能跟動作庫共用同一個物件（改了快照不能連動動作庫或別的快照）
+    items.push({ id, part: "main", perRound: true, dose: reduced ? halveDose(e.dose) : JSON.parse(JSON.stringify(e.dose)), note: reduced ? "降量：次數約減半、阻力放輕" : "" });
   });
   (t.blocks || []).forEach(b => {
     const e = EXERCISES[b.id];
@@ -129,7 +130,7 @@ function buildDayPlan(templateId, choice) {
 
 function halveDose(d) {
   const h = v => Array.isArray(v) ? Math.max(1, Math.floor(v[0] / 2)) : Math.max(1, Math.floor(v / 2));
-  const out = { ...d };
+  const out = JSON.parse(JSON.stringify(d));
   if (d.reps != null) out.reps = h(d.reps);
   if (d.steps != null) out.steps = h(d.steps);
   if (d.seconds != null) out.seconds = Math.max(10, Math.round(d.seconds / 2));
@@ -149,6 +150,24 @@ function doseText(dose) {
   const t = dose.reps != null ? `${r(dose.reps)} 下` : dose.steps != null ? `${r(dose.steps)} 步`
     : dose.seconds >= 120 ? `${Math.round(dose.seconds / 60 * 10) / 10} 分鐘` : `${dose.seconds} 秒`;
   return (dose.perSide ? "左右各 " : "") + t;
+}
+
+// 這天可以選的方案（依安排與評估）：[值, 文字]
+function dayChoiceOptions(day, decision) {
+  if (decision === "STOP") return [["stop", "停止，今天不練"]];
+  if (day.templateId) {
+    const o = [["normal", "照原計畫"], ["reduced", "降量版"]];
+    if (day.templateId !== "E") o.push(["recovery", "改做 E 恢復"]);
+    o.push(["rest", "今天休息"]);
+    return o;
+  }
+  if (day.pickle) return [["normal", "照常打球"], ["reduced", "打輕一點、縮短時間"], ["rest", "今天休息不打"]];
+  return [["recovery", "選做 E 恢復"], ["rest", "休息"]]; // 打球取消的空白日
+}
+// 實際採用的方案：空白日只有「選做 E」或「休息」
+function effectiveChoice(day, choice) {
+  if (day && !day.templateId && !day.pickle && !["rest", "stop"].includes(choice)) return "recovery";
+  return choice || "normal";
 }
 
 // 評估建議 → 預設選項

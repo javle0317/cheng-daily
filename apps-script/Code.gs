@@ -383,7 +383,7 @@ function dispatch_(p) {
 
 // 後端版本：每次改 Code.gs 並且前端需要新行為時加一（前端 shared.js 的 BACKEND_MIN_VERSION 要跟著改），
 // 每個回應都帶 v，前端發現後端比它需要的舊就會提醒「還沒部署到新版本」。
-var BACKEND_VERSION = "2026-11-30.1";
+var BACKEND_VERSION = "2026-11-30.2";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -486,7 +486,7 @@ function getData(keys) {
   if (!keys || keys.indexOf("training") >= 0) {
     var tp = activeTrainingProgram_();
     out.trainingProgram = tp;
-    out.trainingOverrides = tp ? sheetToObjects(trainingOverridesSheet_()).filter(function (o) { return o.programId === tp.id; }) : [];
+    out.trainingOverrides = tp ? trainingRows_("TrainingOverrides").filter(function (o) { return o.programId === tp.id; }) : [];
   }
   if (!keys || keys.indexOf("holidays") >= 0) out.holidays = getHolidaysSafe_();
   return out;
@@ -3238,15 +3238,21 @@ function trainingDay_(program, overrides, ds) {
   return { date: ds, week: Math.floor(diff / 7) + 1, templateId: templateId, pickle: pickle, active: !!(templateId || pickle) };
 }
 
+// 讀取路徑用：分頁還不存在就當成沒有資料（不建分頁；分頁只在寫入動作裡、持有全域鎖時才由 ensureSheet 建立）
+function trainingRows_(name) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  return sheet ? sheetToObjects(sheet) : [];
+}
+
 function activeTrainingProgram_() {
-  return sheetToObjects(trainingProgramsSheet_()).filter(function (p) { return p.status === "active"; })[0] || null;
+  return trainingRows_("TrainingPrograms").filter(function (p) { return p.status === "active"; })[0] || null;
 }
 
 // 今天「今日訓練」習慣要不要出現（桌布頁用；首頁在前端算）
 function trainingActiveOn_(ds) {
   var program = activeTrainingProgram_();
   if (!program) return false;
-  var day = trainingDay_(program, sheetToObjects(trainingOverridesSheet_()), ds);
+  var day = trainingDay_(program, trainingRows_("TrainingOverrides"), ds);
   return !!(day && day.active);
 }
 
@@ -3274,10 +3280,10 @@ function getTraining() {
   var since = calAddDays_(todayStr_(), -45);
   var recent = function (rows) { return rows.filter(function (r) { return String(r.date) >= since; }); };
   return {
-    programs: sheetToObjects(trainingProgramsSheet_()),
-    overrides: sheetToObjects(trainingOverridesSheet_()),
-    sessions: sheetToObjects(trainingSessionsSheet_()),
-    tests: sheetToObjects(trainingTestsSheet_()),
+    programs: trainingRows_("TrainingPrograms"),
+    overrides: trainingRows_("TrainingOverrides"),
+    sessions: trainingRows_("TrainingSessions"),
+    tests: trainingRows_("TrainingTests"),
     sleep: recent(getSleepData()),
     exercise: recent(getExerciseData()),
     bp: recent(getBloodPressureData()),
@@ -3313,7 +3319,7 @@ function endTrainingProgram(id, status) {
 }
 
 function trainingProgramById_(id) {
-  var program = sheetToObjects(trainingProgramsSheet_()).filter(function (x) { return x.id === id; })[0];
+  var program = trainingRows_("TrainingPrograms").filter(function (x) { return x.id === id; })[0];
   if (!program) throw new Error("找不到這個計畫");
   return program;
 }
@@ -3377,10 +3383,10 @@ function saveTrainingDay(p) {
   var ex = [];
   if (f.minutes && ["completed", "reduced", "recovery"].indexOf(f.status) >= 0) {
     var low = f.status === "recovery" || f.templateId === "C" || f.templateId === "E";
-    ex.push(exerciseFields_({ type: low ? "lowimpact" : "strength", minutes: f.minutes, rpe: f.rpe || "", note: "居家訓練 " + (f.templateId || "") }, date));
+    ex.push(exerciseFields_({ type: low ? "lowimpact" : "strength", minutes: f.minutes, rpe: f.rpe || "", note: TRAINING_EXERCISE_NOTE_HOME + " " + (f.templateId || "") }, date));
   }
   var pk = f.pickleJson ? JSON.parse(f.pickleJson) : null;
-  if (pk && pk.minutes) ex.push(exerciseFields_({ type: "pickleball", minutes: pk.minutes, rpe: pk.rpe || "", note: "訓練頁記錄" }, date));
+  if (pk && pk.minutes) ex.push(exerciseFields_({ type: "pickleball", minutes: pk.minutes, rpe: pk.rpe || "", note: TRAINING_EXERCISE_NOTE_PICKLE }, date));
 
   var sheet = trainingSessionsSheet_();
   var values = sheet.getDataRange().getValues();
@@ -3391,11 +3397,41 @@ function saveTrainingDay(p) {
   }
   if (!rowIndex) { f.id = Utilities.getUuid(); f.createdAt = new Date(); }
   trainingWriteRow_(sheet, rowIndex, f);
+  // 先清掉這天之前由訓練頁寫進 ExerciseLog 的列（改成休息／略過、A 改 E、拿掉打球時不殘留），再寫這次的
+  removeTrainingExercise_(date);
   if (ex.length) writeExercise_(date, ex);
   if (f.status !== "skipped") {
     try { markHabitProgress_(TRAINING_HABIT_ID, date); } catch (e) { Logger.log("今日訓練打卡失敗：" + e.message); }
+  } else {
+    try { clearDailyHabitLog_(TRAINING_HABIT_ID, date); } catch (e) { Logger.log("今日訓練取消打卡失敗：" + e.message); }
   }
   return getTraining();
+}
+
+// 訓練頁寫進 ExerciseLog 的列：note 是「居家訓練 …」（strength／lowimpact）或「訓練頁記錄」（pickleball）
+var TRAINING_EXERCISE_NOTE_HOME = "居家訓練";
+var TRAINING_EXERCISE_NOTE_PICKLE = "訓練頁記錄";
+function isTrainingExerciseRow_(type, note) {
+  note = String(note || "");
+  if (type === "pickleball") return note === TRAINING_EXERCISE_NOTE_PICKLE;
+  return (type === "strength" || type === "lowimpact") && note.indexOf(TRAINING_EXERCISE_NOTE_HOME) === 0;
+}
+function removeTrainingExercise_(date) {
+  var sheet = exerciseSheet_();
+  var values = sheet.getDataRange().getValues();
+  var h = values[0], dc = h.indexOf("date"), tc = h.indexOf("type"), nc = h.indexOf("note");
+  for (var i = values.length - 1; i >= 1; i--) {
+    if (normalizeDateCell_(values[i][dc]) === date && isTrainingExerciseRow_(String(values[i][tc]), values[i][nc])) sheet.deleteRow(i + 1);
+  }
+}
+
+// 每日習慣取消某一天的打卡（刪掉那一列）；習慣不存在或沒打卡就什麼都不做
+function clearDailyHabitLog_(habitId, dateStr) {
+  var sheet = getSheet("HabitLog");
+  var values = sheet.getDataRange().getValues();
+  for (var i = values.length - 1; i >= 1; i--) {
+    if (values[i][1] === habitId && normalizeDateCell_(values[i][2]) === dateStr) sheet.deleteRow(i + 1);
+  }
 }
 
 // 成果測試：items = [{ testKey, side("L"/"R"/""), value }]；value 空白＝刪掉那一筆（沒測就沒有紀錄，不會變成 0）
@@ -3404,6 +3440,7 @@ function saveTrainingTests(p) {
   var weekIndex = numArg_(p.weekIndex, "週次", { int: true, min: 1, max: Number(program.weeks) || 8 });
   var date = dateArg_(p.date, "測試日期");
   if (date > todayStr_()) throw new Error("還沒到的日期不能記錄");
+  if (!trainingDay_(program, [], date)) throw new Error("測試日期不在這一期的期間");
   var conditionsJson = trainingJsonArg_(p.conditionsJson, "測量條件", 2000);
   var note = textArg_(p.note, "備註", { max: 300 });
   var items = parseJsonArg_(p.items, "測試項目");
@@ -3415,6 +3452,12 @@ function saveTrainingTests(p) {
     if (key === "singleLeg" && !side) throw new Error("單腳站要分左右");
     var value = numArg_(it.value, "測試數值", { emptyValue: "", min: 0, max: key === "singleLeg" ? 60 : key === "lateralStick" ? 10 : 200 });
     return { testKey: key, side: side, value: value };
+  });
+  var seen = {};
+  clean.forEach(function (c) {
+    var k = c.testKey + "|" + c.side;
+    if (seen[k]) throw new Error("同一個測試項目重複了：" + c.testKey + (c.side ? "（" + c.side + "）" : ""));
+    seen[k] = true;
   });
   var sheet = trainingTestsSheet_();
   var values = sheet.getDataRange().getValues();

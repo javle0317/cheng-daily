@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261130231205">
+<link rel="stylesheet" href="style.css?v=20261130235337">
 </head>
 <body data-page="training">
 
@@ -146,12 +146,14 @@
       <section id="trRecordCard" class="card hidden" data-tab="day">
         <h2>記錄結果</h2>
         <form id="trRecordForm" class="entry-form entry-form-rows modal-form">
+          <div class="form-row">
+            <label class="mf"><span id="trStatusLabel">結果</span>
+              <select id="trStatus"></select>
+            </label>
+          </div>
           <div id="trHomeFields">
             <div class="form-row">
-              <label class="mf">居家訓練
-                <select id="trStatus"></select>
-              </label>
-              <label class="mf">實際分鐘
+              <label class="mf">居家實際分鐘
                 <input id="trMinutes" type="number" inputmode="numeric" min="0" max="300">
               </label>
               <label class="mf">自覺強度 RPE（0–10）
@@ -236,7 +238,7 @@
               <select id="trCondSupport"><option value="">—</option><option value="none">不扶</option><option value="finger">指尖輕扶</option><option value="hand">扶椅</option></select>
             </label>
           </div>
-          <p class="progress-line">空白＝這次沒測（不會被當成 0）。測試取代當天部分訓練，不額外加量。</p>
+          <p class="progress-line">空白＝沒測（不會被當成 0）。已經存過的值清空再送出，會刪掉那一筆（會先問你）。測試取代當天部分訓練，不額外加量。</p>
           <p id="trTestMsg" class="import-msg" role="status"></p>
           <div class="dialog-actions modal-actions">
             <span class="spacer"></span>
@@ -273,10 +275,10 @@
     </div>
   </div>
 
-  <script src="shared.js?v=20261130231205"></script>
-  <script src="training-library.js?v=20261130231205"></script>
-  <script src="training-logic.js?v=20261130231205"></script>
-  <script src="training-svg.js?v=20261130231205"></script>
-  <script src="training.js?v=20261130231205"></script>
+  <script src="shared.js?v=20261130235337"></script>
+  <script src="training-library.js?v=20261130235337"></script>
+  <script src="training-logic.js?v=20261130235337"></script>
+  <script src="training-svg.js?v=20261130235337"></script>
+  <script src="training.js?v=20261130235337"></script>
 </body>
 </html>

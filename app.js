@@ -91,13 +91,16 @@ function habitSkipsOnTrip(habit) {
 // 不要做的日子不顯示、不計入、也不斷連續。Code.gs 的 habitActiveToday_ 是同一條規則。
 function habitActiveOn(habit, dateStr) {
   // 「今日訓練」只在訓練計畫裡有安排的日子出現（Code.gs 的 habitActiveToday_ 同一條規則）
-  if (habit.id === TRAINING_HABIT_ID && !trainingDayOn(dateStr)?.active) return false;
+  if (habit.id === TRAINING_ID && !trainingDayOn(dateStr)?.active) return false;
   if (isTruthy(habit.workdaysOnly) && !isWorkday(dateStr)) return false;
   if (habitSkipsOnTrip(habit) && isTripDay(dateStr)) return false;
   return true;
 }
 
+// training-logic.js（首頁也載入）萬一沒載到：一般習慣照常，今日訓練不顯示，首頁不能因此整個壞掉
+const TRAINING_ID = typeof TRAINING_HABIT_ID === "string" ? TRAINING_HABIT_ID : "training";
 function trainingDayOn(dateStr) {
+  if (typeof trainingDay !== "function") return null;
   return trainingDay(state.trainingProgram, state.trainingOverrides, dateStr);
 }
 
@@ -674,9 +677,9 @@ function renderDailyHabits() {
     const isChallenge = habit.id === CHALLENGE_HABIT_ID;
     const challengeLog = isChallenge ? getChallengeLog(periodKey) : null;
     // 運動挑戰：抽卡前標題是習慣名稱，抽卡後換成抽到的內容
-    const isTraining = habit.id === TRAINING_HABIT_ID;
+    const isTraining = habit.id === TRAINING_ID;
     li.querySelector(".item-text").textContent = (challengeLog && challengeLog.exercise) ? challengeLog.exercise
-      : isTraining ? (trainingHabitLabel(trainingDayOn(periodKey)) || habitName) : habitName;
+      : isTraining && typeof trainingHabitLabel === "function" ? (trainingHabitLabel(trainingDayOn(periodKey)) || habitName) : habitName;
     li.querySelector(".habit-edit-btn").addEventListener("click", () => openHabitEdit(habit));
     setupHabitInfoBtn(li, habit);
     const streak = computeStreak(habit);
