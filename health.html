@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261201000358">
+<link rel="stylesheet" href="style.css?v=20261201001409">
 </head>
 <body data-page="health">
 
@@ -332,6 +332,40 @@
               <input id="bodyWhr" type="number" step="any" min="0" inputmode="decimal" placeholder="腰臀比">
             </div>
           </details>
+          <details class="more-fields" id="bodySegDetails">
+            <summary>四肢分段（選填）</summary>
+            <p class="progress-line">每區填：肌肉量 kg、儀器的相對參考值 %、脂肪（照儀器）。要先在 Sheet 的 InBody 補 15 個表頭才存得進去；有填任何一格就會檢查。</p>
+            <div class="form-row seg-row">
+              <span class="seg-name">左手</span>
+              <input id="bodySegMuscleArmL" type="number" step="any" min="0" inputmode="decimal" placeholder="肌肉 kg" aria-label="左手肌肉量 kg">
+              <input id="bodySegRefArmL" type="number" step="any" min="0" inputmode="decimal" placeholder="參考 %" aria-label="左手相對參考值 %">
+              <input id="bodySegFatArmL" type="number" step="any" min="0" inputmode="decimal" placeholder="脂肪" aria-label="左手脂肪">
+            </div>
+            <div class="form-row seg-row">
+              <span class="seg-name">右手</span>
+              <input id="bodySegMuscleArmR" type="number" step="any" min="0" inputmode="decimal" placeholder="肌肉 kg" aria-label="右手肌肉量 kg">
+              <input id="bodySegRefArmR" type="number" step="any" min="0" inputmode="decimal" placeholder="參考 %" aria-label="右手相對參考值 %">
+              <input id="bodySegFatArmR" type="number" step="any" min="0" inputmode="decimal" placeholder="脂肪" aria-label="右手脂肪">
+            </div>
+            <div class="form-row seg-row">
+              <span class="seg-name">軀幹</span>
+              <input id="bodySegMuscleTrunk" type="number" step="any" min="0" inputmode="decimal" placeholder="肌肉 kg" aria-label="軀幹肌肉量 kg">
+              <input id="bodySegRefTrunk" type="number" step="any" min="0" inputmode="decimal" placeholder="參考 %" aria-label="軀幹相對參考值 %">
+              <input id="bodySegFatTrunk" type="number" step="any" min="0" inputmode="decimal" placeholder="脂肪" aria-label="軀幹脂肪">
+            </div>
+            <div class="form-row seg-row">
+              <span class="seg-name">左腿</span>
+              <input id="bodySegMuscleLegL" type="number" step="any" min="0" inputmode="decimal" placeholder="肌肉 kg" aria-label="左腿肌肉量 kg">
+              <input id="bodySegRefLegL" type="number" step="any" min="0" inputmode="decimal" placeholder="參考 %" aria-label="左腿相對參考值 %">
+              <input id="bodySegFatLegL" type="number" step="any" min="0" inputmode="decimal" placeholder="脂肪" aria-label="左腿脂肪">
+            </div>
+            <div class="form-row seg-row">
+              <span class="seg-name">右腿</span>
+              <input id="bodySegMuscleLegR" type="number" step="any" min="0" inputmode="decimal" placeholder="肌肉 kg" aria-label="右腿肌肉量 kg">
+              <input id="bodySegRefLegR" type="number" step="any" min="0" inputmode="decimal" placeholder="參考 %" aria-label="右腿相對參考值 %">
+              <input id="bodySegFatLegR" type="number" step="any" min="0" inputmode="decimal" placeholder="脂肪" aria-label="右腿脂肪">
+            </div>
+          </details>
           <details class="more-fields">
             <summary>貼上匯入（從體脂計報告）</summary>
             <textarea id="bodyImportText" rows="4" placeholder="貼上對話裡給你的體組成資料（JSON）…"></textarea>
@@ -388,13 +422,13 @@
     </div>
   </div>
 
-  <script src="shared.js?v=20261201000358"></script>
-  <script src="health-charts.js?v=20261201000358"></script>
-  <script src="health.js?v=20261201000358"></script>
-  <script src="health-today.js?v=20261201000358"></script>
-  <script src="health-weekly.js?v=20261201000358"></script>
-  <script src="health-body.js?v=20261201000358"></script>
-  <script src="health-labs.js?v=20261201000358"></script>
+  <script src="shared.js?v=20261201001409"></script>
+  <script src="health-charts.js?v=20261201001409"></script>
+  <script src="health.js?v=20261201001409"></script>
+  <script src="health-today.js?v=20261201001409"></script>
+  <script src="health-weekly.js?v=20261201001409"></script>
+  <script src="health-body.js?v=20261201001409"></script>
+  <script src="health-labs.js?v=20261201001409"></script>
   <script>initAuth();</script>
 </body>
 </html>

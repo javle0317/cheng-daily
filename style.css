@@ -1533,3 +1533,30 @@ body.tr-player-open { overflow: hidden; }
 .tp-sum-name { font-size: 15px; }
 .tp-skip { color: var(--text-dim); font-size: 13px; margin-left: 4px; }
 .tp-sum-q { display: flex; gap: 4px; }
+
+/* 訓練：圖表（儀表板、成果比較、身體）；只用主題變數，日夜都可讀 */
+.tr-chart { margin: 4px 0 10px; }
+.tr-svg text, .tr-svg-text { font-family: inherit; }
+.tr-svg-text { font-size: 11px; fill: var(--text); }
+.tr-svg-dim { font-size: 10px; fill: var(--text-dim); }
+.tr-svg-big { font-size: 13px; font-weight: 700; fill: var(--text); }
+.tr-svg-bar { font-size: 10px; fill: var(--on-accent); font-weight: 700; paint-order: stroke; stroke: rgba(0, 0, 0, 0.45); stroke-width: 2px; }
+.tr-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-dim); margin: 4px 0; }
+.tr-lg { display: inline-flex; align-items: center; gap: 5px; }
+.tr-cat-list { list-style: none; margin: 6px 0; padding: 0; font-size: 13px; line-height: 1.8; }
+.tr-cat-list li { display: flex; align-items: center; gap: 6px; }
+.tr-test-figs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0; }
+.tr-test-fig { margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.tr-fig-title { font-size: 14px; font-weight: 700; }
+.tr-cond-warn { font-size: 12px; color: var(--text); background: var(--accent-soft); border-left: 3px solid var(--brass); padding: 4px 6px; margin-top: 4px; }
+.tr-figure { max-width: 360px; margin-left: auto; margin-right: auto; }
+.tr-donut { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tr-donut > svg { width: 120px; flex: none; }
+.tr-body-pick { margin-bottom: 6px; }
+.tr-body-notes { font-size: 13px; color: var(--text-dim); line-height: 1.7; padding-left: 18px; margin: 12px 0 0; border-top: 1px solid var(--border); padding-top: 8px; }
+@media (max-width: 480px) {
+  .tr-test-figs { grid-template-columns: 1fr; }
+}
+.seg-row { align-items: center; }
+.seg-name { flex: 0 0 44px; font-size: 14px; color: var(--text-dim); }
+.seg-row input { min-width: 0; flex: 1 1 0; }

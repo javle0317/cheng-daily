@@ -451,7 +451,12 @@ console.log("匯入 skill（.claude/skills/cheng-daily-import）：每個參考�
   check("每個參考檔都有一個 ```json 範例，且都是合法 JSON", refs.every(n => { try { JSON.parse(ex[n]); return true; } catch (e) { return false; } }), refs.filter(n => !ex[n]));
   const bodyKeys = new Set([...read("health-body.js").matchAll(/:\s*"(weight|height|bodyFat|fatMass|skeletalMuscle|muscleMass|bodyWater|protein|bmr|visceralFat|bodyAge|whr)"/g)].map(m => m[1]));
   const body = JSON.parse(ex.body);
-  check("體組成範例：日期格式、weight 必填、每個鍵都是 health-body.js 認得的欄位", /^\d{4}-\d{2}-\d{2}$/.test(body.date) && typeof body.values.weight === "number" && Object.keys(body.values).every(k => bodyKeys.has(k)) && bodyKeys.size === 12, [...bodyKeys]);
+  const segKeys = [...(/var INBODY_SEGMENT_FIELDS = \[([^\]]*)\]/.exec(read("apps-script/Code.gs")) || [, ""])[1].matchAll(/"(\w+)"/g)].map(m => m[1]);
+  const bodyDoc = fs.readFileSync(path.join(dir, "references", "body.md"), "utf8");
+  const healthHtml = read("health.html");
+  check("體組成範例：日期格式、weight 必填、每個鍵都是 health-body.js 認得的欄位（含四肢分段 15 鍵）", /^\d{4}-\d{2}-\d{2}$/.test(body.date) && typeof body.values.weight === "number" && Object.keys(body.values).every(k => bodyKeys.has(k) || segKeys.includes(k)) && bodyKeys.size === 12, [...bodyKeys]);
+  check("體組成四肢分段：Code.gs 15 欄、skill 文件逐一列出、範例全部帶到、表單每格都有輸入框、不再寫「各部位脂肪不要放」",
+    segKeys.length === 15 && segKeys.every(k => bodyDoc.includes("`" + k + "`") && k in body.values && healthHtml.includes(`id="bodySeg${k[0].toUpperCase() + k.slice(1)}"`) && read("health-body.js").includes("bodySeg")) && !/各部位脂肪、/.test(bodyDoc), segKeys);
   const labKeys = new Set([...read("health-labs.js").matchAll(/\{ key: "([a-zA-Z0-9]+)", label:/g)].map(m => m[1]));
   const labs = JSON.parse(ex.labs);
   const labDoc = fs.readFileSync(path.join(dir, "references", "labs.md"), "utf8");
@@ -1362,6 +1367,113 @@ console.log("訓練 P2：改期／取消、逐步模式");
     && throws(() => be.setTrainingMove({ programId: "p1", date: "2026-12-10", mode: "cancel" }))
     && throws(() => be.setTrainingMove({ programId: "p1", date: "2026-12-08", mode: "cancel" })) && touched === 0);
   be.trainingRows_ = realRows; be.trainingOverridesSheet_ = realOv; be.todayStr_ = realToday;
+}
+
+console.log("訓練 P3：儀表板統計、成果比較、InBody 四肢分段");
+{
+  const ts = loadFrontend(["shared.js", "training-library.js", "training-logic.js", "training-stats.js"], "// ====== Auth flow");
+  const P = new Proxy(ts, { get: (c, k) => (k in c ? c[k] : vm.runInContext(String(k), c)) });
+  const prog = { id: "p1", startDate: "2026-12-07", weeks: 8, pickleDays: "2,5", status: "active" };
+  // 合成資料（不是任何人的真實數值）
+  const sessions = [
+    { programId: "p1", date: "2026-12-07", status: "completed", templateId: "A", minutes: 20, rpe: 3, painMorning: 1, painBefore: 2, painAfter: "" },
+    { programId: "p1", date: "2026-12-08", status: "pickleball", templateId: "", minutes: "", rpe: "", pickleJson: JSON.stringify({ minutes: 120, rpe: 6 }), painMorning: "", painBefore: "", painAfter: 3 },
+    { programId: "p1", date: "2026-12-09", status: "completed", templateId: "B", minutes: 25, rpe: 6, painMorning: 2, painBefore: 2, painAfter: 2 },
+    { programId: "p1", date: "2026-12-10", status: "rest", templateId: "C", minutes: "", rpe: "" },
+    { programId: "p1", date: "2026-12-11", status: "skipped", templateId: "", minutes: 99, rpe: 9 },
+    { programId: "p1", date: "2026-12-14", status: "reduced", templateId: "A", minutes: 12, rpe: "", painMorning: 0 },
+    { programId: "p2", date: "2026-12-14", status: "completed", templateId: "A", minutes: 500, rpe: 10 },
+    { programId: "p1", date: "2027-03-01", status: "completed", templateId: "A", minutes: 500, rpe: 10 },
+  ];
+  const ws = P.trainingWeekStats(prog, sessions);
+  check("每週分鐘：居家只算完成類、打球另計、略過／別的計畫／期間外不算；沒紀錄的週 recorded=0", ws.length === 8 && ws[0].home === 45 && ws[0].pickle === 120 && ws[0].recorded === 4 && ws[1].home === 12 && ws[1].pickle === 0 && ws[2].recorded === 0, ws.slice(0, 3));
+  const pts = P.trainingRpePoints(prog, sessions);
+  check("RPE 點：居家與打球分開；空白 RPE 不畫（不是 0）；略過不算；W2 以前的 B 日 RPE 6 > 上限 4 → over", pts.length === 3 && pts.filter(p => p.kind === "home").length === 2 && pts.filter(p => p.kind === "pickle").length === 1
+    && pts.find(p => p.date === "2026-12-09" && p.kind === "home").over === true && pts.find(p => p.date === "2026-12-07").over === false && !pts.some(p => p.date === "2026-12-14"), pts);
+  const pain = P.trainingPainSeries(prog, sessions);
+  check("疼痛：空白＝null（不是 0）；0 是真的 0；沒有紀錄的日子全是 null", pain.length === 56 && pain[0].morning === 1 && pain[0].after === null && pain[7].morning === 0 && pain[1].morning === null && pain[1].after === 3 && pain[20].before === null);
+  const segs = P.trSegments([1, 2, null, 3, null, null, 4, 5]);
+  check("疼痛折線：缺值處斷開（不連過去）", segs.length === 3 && segs[0].length === 2 && segs[1].length === 1 && segs[2].length === 2 && segs[2][0].i === 6);
+  const painChart = P.trainingPainChart(prog, pain), rpeChart = P.trainingRpeChart(prog, pts), minChart = P.trainingMinutesChart(ws);
+  check("圖：都是 SVG、有替代文字、沒有外部資源；RPE 圖有居家（圓）與打球（菱形）兩種形狀、超標有外圈；疼痛圖三條線形狀不同", [painChart.svg, rpeChart.svg, minChart.svg].every(x => x.startsWith("<svg") && /aria-label="[^"]+"/.test(x) && !/https?:|<image/.test(x.replace('xmlns="http://www.w3.org/2000/svg"', "")))
+    && /<circle[^>]+fill="var\(--series-systolic\)"/.test(rpeChart.svg) && rpeChart.svg.includes("<polygon") && rpeChart.over === 1 && rpeChart.svg.includes('stroke="var(--danger)"')
+    && /<rect[^>]+width="7.2"/.test(painChart.svg) && painChart.svg.includes("<polygon") && painChart.legend.includes("stroke-dasharray=\"6 3\"") && painChart.counts.morning === 3 && painChart.counts.after === 2, painChart.counts);
+  check("每週分鐘圖：沒紀錄的週標「—」", (minChart.svg.match(/>—</g) || []).length === 6);
+
+  const dist = P.trainingCategorySeconds(), T = P.WORKOUT_TEMPLATES;
+  check("菜單時間分布：每套菜單各類別秒數加總＝菜單時間（planSeconds＝1200）、每週合計＝5 套相加", Object.keys(T).every(id => Object.values(dist.byTemplate[id]).reduce((a, b) => a + b, 0) === P.planSeconds(P.buildDayPlan(id, "normal"))) && Object.values(dist.weekly).reduce((a, b) => a + b, 0) === 6000, dist.weekly);
+  check("菜單時間分布：類別都是 TRAINING_CATEGORIES 裡的；圖與清單的文字有類別名稱和分鐘（不靠顏色）、不出現 35/25/20/15/5 設計權重", Object.keys(dist.weekly).every(k => k in P.TRAINING_CATEGORIES) && (c => c.list.includes("下肢肌力與穩定") && c.list.includes("分鐘／週") && !/35|設計權重/.test(c.list))(P.trainingCategoryChart(dist)));
+
+  // 成果比較：缺值不畫、不算進步；條件不同要標示
+  const cond = o => JSON.stringify(o);
+  const tests = [
+    { programId: "p1", weekIndex: 1, testKey: "chairStand", side: "", value: 12, conditionsJson: cond({ shoes: "A", chair: "45" }) },
+    { programId: "p1", weekIndex: 8, testKey: "chairStand", side: "", value: 15, conditionsJson: cond({ shoes: "B", chair: "45" }) },
+    { programId: "p1", weekIndex: 1, testKey: "singleLeg", side: "L", value: 10, conditionsJson: cond({ support: "finger" }) },
+    { programId: "p1", weekIndex: 1, testKey: "singleLeg", side: "R", value: 14, conditionsJson: cond({ support: "finger" }) },
+    { programId: "p1", weekIndex: 4, testKey: "singleLeg", side: "L", value: 18, conditionsJson: cond({}) },
+    { programId: "p1", weekIndex: 4, testKey: "wallCatch", side: "", value: "", conditionsJson: "" },
+    { programId: "p1", weekIndex: 4, testKey: "twoBall", side: "", value: 9, conditionsJson: "" },
+    { programId: "p2", weekIndex: 1, testKey: "lateralStick", side: "", value: 7, conditionsJson: "" },
+  ];
+  const cmp = P.trainingTestComparison(tests, "p1", [1, 4, 8]);
+  const by = k => cmp.find(c => c.key === k);
+  check("成果比較：W1 與 W8 都有值才有變化（+3）；鞋子不同要標示、椅高相同不標", by("chairStand").series[0].diff === 3 && by("chairStand").series[0].toWeek === 8 && by("chairStand").differs.join() === "鞋子", by("chairStand"));
+  check("成果比較：單腳站左右分開；右腳只有 W1 → 變化 null（缺值不算進步）、左腳 W1→W4 +8；沒填的 W8 是 null 不是 0", by("singleLeg").series.length === 2 && by("singleLeg").series[1].diff === null && by("singleLeg").series[0].diff === 8 && by("singleLeg").series[0].toWeek === 4 && by("singleLeg").series[0].values[2] === null);
+  check("成果比較：支撐條件有的週沒記 → 標「沒記」不是「不同」；空白值（wallCatch）= null；W1 缺值的項目沒有變化；別的計畫不混進來", by("singleLeg").missing.join() === "單腳站支撐" && by("singleLeg").differs.length === 0 && by("wallCatch").series[0].values.every(v => v === null) && by("twoBall").series[0].diff === null && by("lateralStick").series[0].values.every(v => v === null));
+  const figs = P.trainingTestCharts(cmp, [1, 4, 8]);
+  check("成果比較圖：每項一張；沒測的週標「—」；條件不同有文字警示；單腳站有左腳／右腳文字", (figs.match(/<figure/g) || []).length === 5 && figs.includes("測量條件不同（鞋子）") && figs.includes("左腳") && figs.includes("右腳") && /W1 沒測|W8 沒測/.test(figs) && figs.includes(">—<"));
+
+  // 四肢分段
+  const row = { date: "2026-12-14", muscleArmL: 3.0, muscleArmR: 3.3, muscleTrunk: 24, muscleLegL: 9, muscleLegR: 9, refArmL: 95, refArmR: "", fatArmL: 1.5, fatArmR: 1.5, fatTrunk: 10, fatLegL: 3, fatLegR: 4 };
+  const sg = P.inbodySegments(row);
+  check("分段：空白＝null（不是 0）、有值轉數字", sg.muscle.ArmL === 3 && sg.ref.ArmR === null && sg.ref.Trunk === null && sg.fat.LegR === 4);
+  check("分段：沒有任何分段數值的紀錄（舊資料、只有體重）不算有分段；列表只取有分段的、新的在前", !P.hasInbodySegments({ date: "2026-11-01", weight: 110 }) && !P.hasInbodySegments(null) && P.hasInbodySegments(row)
+    && P.inbodySegmentRows([{ date: "2026-12-01", weight: 1 }, row, { date: "2026-12-20", fatLegL: 2 }]).map(r => r.date).join() === "2026-12-20,2026-12-14");
+  const sym = P.segmentSymmetry(3, 3.3);
+  check("左右比較：差距與百分比；缺一邊不比較", sym.diff === -0.3 && sym.pct === 9.1 && P.segmentSymmetry(3, null) === null && P.segmentSymmetry(0, 0).pct === 0, sym);
+  const sh = P.segmentFatShares(sg.fat);
+  check("分區脂肪：五區加總與比例（加總 20）；缺任何一區就不算比例", sh.sum === 20 && Math.abs(sh.shares.reduce((a, b) => a + b, 0) - 1) < 1e-9 && P.segmentFatShares(Object.assign({}, sg.fat, { LegL: null })) === null);
+  const bf = P.bodyFigureSvg(sg), bp = P.bodyPairsSvg(sg), br = P.bodyRefSvg(sg), bfat = P.bodyFatSvg(sg);
+  check("身體圖：全是 SVG、有替代文字、數值寫在圖上（不只靠顏色）；沒填的區塊標「—」或「未填」；五區沒填滿不畫環", [bf, bp.svg, br, bfat.bars, bfat.donut].every(x => x.startsWith("<svg") && /aria-label="[^"]+"/.test(x)) && bf.includes("3 kg") && bf.includes("參考 95%") && br.includes("未填")
+    && bp.text[0].includes("右邊多 0.3 kg") && bfat.complete && !P.bodyFatSvg(Object.assign({}, sg, { fat: Object.assign({}, sg.fat, { Trunk: null }) })).complete);
+
+  // 後端：分段欄位另立，沒補表頭時一般記體重照常成功
+  const hdrBase = ["id", "date", "weight", "height", "bmi", "bodyFat", "fatMass", "skeletalMuscle", "muscleMass", "bodyWater", "protein", "bmr", "visceralFat", "bodyAge", "whr", "createdAt"];
+  check("後端分段欄位：15 個、名稱與前端一致；INBODY_FIELDS 不含它們", be.INBODY_SEGMENT_FIELDS.length === 15 && be.INBODY_SEGMENT_FIELDS.join() === P.INBODY_SEGMENT_KEYS.join() && !be.INBODY_SEGMENT_FIELDS.some(f => be.INBODY_FIELDS.includes(f)));
+  check("後端：沒填分段 → 只檢查基本欄位；填了（含無效文字）才加上 15 欄", be.inbodyFieldsFor_({ date: "d", weight: 1 }).length === be.INBODY_FIELDS.length && be.inbodyFieldsFor_({ weight: 1, muscleArmL: "" }).length === be.INBODY_FIELDS.length
+    && be.inbodyFieldsFor_({ weight: 1, fatLegR: 1.5 }).length === be.INBODY_FIELDS.length + 15 && be.inbodyFieldsFor_({ weight: 1, refTrunk: "abc" }).length === be.INBODY_FIELDS.length + 15);
+  const mkSheet = (headers, rows) => ({
+    getLastColumn: () => headers.length, getLastRow: () => rows.length + 1,
+    getDataRange: () => ({ getValues: () => [headers.slice()].concat(rows.map(r => r.slice())) }),
+    getRange: (r, c, nr, nc) => ({ getValues: () => [headers.slice(0, nc || headers.length)], setNumberFormat() {}, setValues: v => { if (r - 2 < rows.length && r > 1) rows[r - 2] = v[0]; else rows.push(v[0]); }, setValue() {} }),
+  });
+  const realGet2 = be.getSheet, realMark = be.markHabitProgress_, realGid = be.getInBodyData;
+  const writes = []; be.markHabitProgress_ = () => {}; be.getInBodyData = () => "ok";
+  let rows = [], hdr = hdrBase.slice();
+  be.getSheet = n => { if (n !== "InBody") throw new Error("unexpected sheet " + n); const sh = mkSheet(hdr, rows); const gr = sh.getRange; sh.getRange = (...a) => { const o = gr(...a); const sv = o.setValues; o.setValues = v => { writes.push(v[0]); sv(v); }; return o; }; return sh; };
+  let r1 = null; try { r1 = be.addInBodyReading({ date: "2026-12-14", weight: 108.5, height: 175 }); } catch (e) { r1 = e.message; }
+  check("後端：InBody 沒補分段表頭時，記體重（addInBodyReading 沒填分段）照常成功", r1 === "ok" && rows.length === 1, r1);
+  let r2 = null; try { r2 = be.upsertHealthRow_("InBody", be.INBODY_FIELDS, { date: "2026-12-15", weight: 108 }); } catch (e) { r2 = e.message; }
+  check("後端：今日健康記體重走的 upsertHealthRow_(INBODY_FIELDS) 沒補表頭照常成功（新增一列）", r2 === true && rows.length === 2, r2);
+  check("後端：addDailyHealth 寫體重的路徑不碰分段欄位", !/SEGMENT/.test((() => { const t = read("apps-script/Code.gs"); const i = t.indexOf("function addDailyHealth("); return t.slice(i, t.indexOf("\n}\n", i)); })()));
+  const before = rows.length, wBefore = writes.length;
+  let r3 = null; try { r3 = be.addInBodyReading({ date: "2026-12-16", weight: 108, muscleArmL: 3.1 }); } catch (e) { r3 = e.message; }
+  check("後端：填了分段但沒補 15 個表頭 → 丟錯（點名缺哪欄）、沒寫入任何列", typeof r3 === "string" && r3.includes("muscleArmL") && rows.length === before && writes.length === wBefore, r3);
+  hdr = hdrBase.concat(be.INBODY_SEGMENT_FIELDS);
+  rows = rows.map(r => r.concat(be.INBODY_SEGMENT_FIELDS.map(() => "")));
+  let r4 = null; try { r4 = be.addInBodyReading({ date: "2026-12-16", weight: 108, muscleArmL: 3.1, refLegR: "96", fatTrunk: "" }); } catch (e) { r4 = e.message; }
+  const newRow = rows[rows.length - 1];
+  check("後端：補了表頭後分段照存（沒填的欄位留空白、不是 0）", r4 === "ok" && newRow[hdr.indexOf("muscleArmL")] === 3.1 && newRow[hdr.indexOf("refLegR")] === 96 && newRow[hdr.indexOf("fatTrunk")] === "" && newRow[hdr.indexOf("muscleArmR")] === "", newRow);
+  const bad = [{ muscleArmL: "abc" }, { refTrunk: "-5" }, { fatLegL: "1,0" }].map(o => { const n = rows.length; let ok = false; try { be.addInBodyReading(Object.assign({ date: "2026-12-17", weight: 108 }, o)); } catch (e) { ok = true; } return ok && rows.length === n; });
+  check("後端：分段數值無效（文字、負數、錯誤千分位）→ 丟錯且不寫入", bad.every(Boolean), bad);
+  be.getSheet = realGet2; be.markHabitProgress_ = realMark; be.getInBodyData = realGid;
+
+  // 頁面
+  const html = read("training.html");
+  check("訓練頁：身體分頁、儀表板、成果比較圖的容器與固定三條注意事項都在；training-stats.js 有載入", ["trDashCard", "trTestCharts", "trBodyCard", 'data-tab="body"'].every(x => html.includes(x)) && html.includes("training-stats.js")
+    && ["不等於肌肉占體重的百分比", "不等於正式的全身脂肪量", "肌肉量不能代表肌力，也不是醫療判斷"].every(x => html.includes(x)));
+  check("訓練頁不顯示 35/25/20/15/5 設計權重", !/35\s*[\/／]\s*25/.test(html + read("training.js") + read("training-stats.js")));
 }
 
 console.log(failed ? `\n${failed} 項失敗` : "\n全部通過");

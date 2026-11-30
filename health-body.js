@@ -320,6 +320,10 @@
     bodySkeletal: "skeletalMuscle", bodyMuscle: "muscleMass", bodyWater: "bodyWater",
     bodyProtein: "protein", bodyBmr: "bmr", bodyVisceral: "visceralFat", bodyAge: "bodyAge", bodyWhr: "whr",
   };
+  // 四肢分段（選填）：muscleArmL、refArmL、fatArmL…，輸入框 id 是 bodySegMuscleArmL 這種（跟 Code.gs 的 INBODY_SEGMENT_FIELDS 一致）
+  ["muscle", "ref", "fat"].forEach(kind => ["ArmL", "ArmR", "Trunk", "LegL", "LegR"].forEach(part => {
+    FIELD_MAP["bodySeg" + kind[0].toUpperCase() + kind.slice(1) + part] = kind + part;
+  }));
 
   function computeBmi() {
     const w = toNum(document.getElementById("bodyWeight").value);
@@ -380,6 +384,7 @@
       if (n === null) { problems.push(`${key}「${raw}」不是有效數字`); return; }
       document.getElementById(id).value = n;
       filled++;
+      if (/^(muscle|ref|fat)[A-Z]/.test(key)) document.getElementById("bodySegDetails").open = true; // 有分段數值就展開，核對時看得到
     });
     prefillForm();
     updateForm();

@@ -28,7 +28,7 @@ function readHash() {
   const h = location.hash.replace(/^#/, "");
   const m = /^day=(\d{4}-\d{2}-\d{2})$/.exec(h);
   if (m) { tr.date = m[1]; tr.tab = "day"; }
-  else if (h === "week" || h === "tests") tr.tab = h;
+  else if (h === "week" || h === "tests" || h === "body") tr.tab = h;
 }
 window.addEventListener("hashchange", () => { readHash(); tr.editing = false; render(); });
 
@@ -55,6 +55,7 @@ function render() {
   if (tr.tab === "day") renderDay();
   if (tr.tab === "week") renderWeek();
   if (tr.tab === "tests") renderTests();
+  if (tr.tab === "body") renderBody();
 }
 
 document.querySelectorAll("#trTabs .health-tab-btn").forEach(b => b.addEventListener("click", () => {
@@ -659,8 +660,63 @@ function renderWeek() {
     html += `</div>`;
   }
   $t("trGrid").innerHTML = html;
+  renderDashboard();
   $t("trPhases").innerHTML = TRAINING_PHASES.map(p => `<li class="${cur && cur.week === p.week ? "on" : ""}"><b>W${p.week} ${p.theme}</b>（RPE ≤ ${p.rpeCap}）${escapeHtml(p.focus)}</li>`).join("");
 }
+// ---- 計畫儀表板 ----
+function renderDashboard() {
+  $t("trDashCard").classList.remove("hidden");
+  const p = tr.program;
+  const rpe = trainingRpeChart(p, trainingRpePoints(p, tr.sessions));
+  $t("trChartRpe").innerHTML = rpe.svg + rpe.legend
+    + `<p class="tr-info-line">居家 ${rpe.nHome} 筆、打球 ${rpe.nPk} 筆${rpe.over ? `；<b>有 ${rpe.over} 次居家肌力日超過當週上限</b>（圓點外圈）` : ""}。上限是「不要超過」的天花板，不是每天都要做到。沒填 RPE 的不畫。</p>`;
+  const mins = trainingMinutesChart(trainingWeekStats(p, tr.sessions));
+  $t("trChartMinutes").innerHTML = mins.svg + mins.legend + `<p class="tr-info-line">居家只算「完成／降量完成／改做恢復」；沒有紀錄的週顯示「—」。</p>`;
+  const pain = trainingPainChart(p, trainingPainSeries(p, tr.sessions));
+  $t("trChartPain").innerHTML = pain.svg + pain.legend
+    + `<p class="tr-info-line">晨起 ${pain.counts.morning}・練前 ${pain.counts.before}・練後 ${pain.counts.after} 筆。沒填的日子是斷點，不當 0。虛線 3、5 是每日評估的降量、休息門檻。</p>`;
+  const cat = trainingCategoryChart(trainingCategorySeconds());
+  $t("trChartCat").innerHTML = cat.svg + cat.list + `<p class="tr-info-line">標準週＝A–E 各做一次、原定菜單（不含降量），依各站秒數與動作類別算出來。</p>`;
+}
+
+// ====== 身體（InBody 四肢分段）======
+const trBody = { readings: null, loading: false, error: "", date: "" };
+async function renderBody() {
+  $t("trBodyCard").classList.remove("hidden");
+  if (trBody.readings === null && !trBody.loading) {
+    trBody.loading = true;
+    try { trBody.readings = await api("getInBodyData"); trBody.error = ""; }
+    catch (err) { trBody.error = err.message; }
+    finally { trBody.loading = false; }
+    if (tr.tab !== "body") return;
+  }
+  const rows = trBody.readings ? inbodySegmentRows(trBody.readings) : [];
+  const empty = $t("trBodyEmpty"), view = $t("trBodyView"), pick = $t("trBodyPick");
+  if (trBody.error) {
+    empty.classList.remove("hidden"); view.classList.add("hidden"); pick.innerHTML = "";
+    empty.innerHTML = `<p class="tr-info-line">讀不到體組成資料：${escapeHtml(trBody.error)}</p><button type="button" class="ghost-btn" id="trBodyRetry">重新讀取</button>`;
+    $t("trBodyRetry").addEventListener("click", () => { trBody.readings = null; trBody.error = ""; renderBody(); });
+    return;
+  }
+  if (!rows.length) {
+    view.classList.add("hidden"); pick.innerHTML = ""; empty.classList.remove("hidden");
+    empty.innerHTML = `<p class="tr-info-line">還沒有四肢分段資料。到 <a href="health.html">健康頁 → 體組成 → 新增</a>，展開「四肢分段（選填）」填入（要有日期；舊的紀錄不會回補）。Sheet 的 InBody 分頁要先在表頭最後面補 15 欄（見 README）。</p>`;
+    return;
+  }
+  empty.classList.add("hidden"); view.classList.remove("hidden");
+  if (!rows.some(r => String(r.date) === trBody.date)) trBody.date = String(rows[0].date);
+  pick.innerHTML = `<label class="mf">量測日期<select id="trBodyDate">${rows.map(r => `<option value="${escapeHtml(String(r.date))}">${escapeHtml(String(r.date).replace(/-/g, "/"))}</option>`).join("")}</select></label>`;
+  $t("trBodyDate").value = trBody.date;
+  $t("trBodyDate").addEventListener("change", e => { trBody.date = e.target.value; renderBody(); });
+  const seg = inbodySegments(rows.find(r => String(r.date) === trBody.date));
+  $t("trBodyFigure").innerHTML = bodyFigureSvg(seg);
+  const pairs = bodyPairsSvg(seg);
+  $t("trBodyPairs").innerHTML = pairs.svg + `<ul class="tr-cat-list">${pairs.text.map(t => `<li>${escapeHtml(t)}</li>`).join("")}</ul>`;
+  $t("trBodyRef").innerHTML = bodyRefSvg(seg) + `<p class="tr-info-line">虛線 100＝儀器的參考基準；數字是儀器給的相對百分比。</p>`;
+  const fat = bodyFatSvg(seg);
+  $t("trBodyFat").innerHTML = fat.bars + (fat.complete ? `<div class="tr-donut">${fat.donut}${fat.legend}</div>` : `<p class="tr-info-line">五區沒有填滿，不畫比例環（加總不完整會誤導）。</p>`);
+}
+
 $t("trGrid").addEventListener("click", e => {
   const b = e.target.closest("[data-day]"); if (!b) return;
   tr.date = b.dataset.day; tr.tab = "day"; tr.editing = false;
@@ -703,6 +759,8 @@ function renderTests() {
   });
   html += `</tbody></table><p class="tr-info-line">「—」＝沒測。變化只在 W1 和之後某一次都有值時才算。</p>`;
   $t("trTestTable").innerHTML = html;
+  $t("trTestCharts").innerHTML = trainingTestCharts(trainingTestComparison(tr.tests, tr.program.id, weeks), weeks)
+    + `<p class="tr-info-line">柱子只畫有測的週，「—」＝沒測（不是 0，也不算進步）。變化只比 W1 和之後最近一次；鞋子、椅高、球種、單腳站支撐不一樣時會標示。</p>`;
 
   const wsel = $t("trTestWeek");
   if (!wsel.options.length) {

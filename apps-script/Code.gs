@@ -35,6 +35,11 @@
  *   BloodPressure   欄位: id | date | period | systolic | diastolic | pulse | createdAt | note（選填，懷疑偏高的原因；note 欄要手動加在最後面）
  *   InBody          欄位: id | date | weight | height | bmi | bodyFat | fatMass | skeletalMuscle | muscleMass |
  *                         bodyWater | protein | bmr | visceralFat | bodyAge | whr | createdAt
+ *                         ＋（選填，手動補在表頭最後面，舊資料不回補）四肢分段 15 欄：
+ *                         muscleArmL | muscleArmR | muscleTrunk | muscleLegL | muscleLegR（肌肉量 kg）|
+ *                         refArmL | refArmR | refTrunk | refLegL | refLegR（儀器相對參考值 %）|
+ *                         fatArmL | fatArmR | fatTrunk | fatLegL | fatLegR（分區脂肪，照儀器）
+ *                         沒補這 15 欄時，記體重與一般體組成照常；只有這次真的填了分段才會檢查這 15 欄表頭
  *   LabResults      欄位: id | date | glucose | hba1c | cholesterol | ldl | hdl | triglyceride | ast | alt |
  *                         creatinine | egfr | uricAcid | tsh | ck | bun | sodium | potassium | createdAt（除 date 外都可留空）
  *   LabExtra        欄位: id | date | name | value | unit | refLow | refHigh | createdAt
@@ -386,7 +391,7 @@ function dispatch_(p) {
 
 // 後端版本：每次改 Code.gs 並且前端需要新行為時加一（前端 shared.js 的 BACKEND_MIN_VERSION 要跟著改），
 // 每個回應都帶 v，前端發現後端比它需要的舊就會提醒「還沒部署到新版本」。
-var BACKEND_VERSION = "2026-12-01.1";
+var BACKEND_VERSION = "2026-12-01.2";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -886,6 +891,20 @@ function deleteBloodPressureReading(id) {
 // 數值欄位都可以留空（InBody 只有 date、weight 必填；驗血只有 date 必填、至少一項數值）。
 var INBODY_FIELDS = ["weight", "height", "bmi", "bodyFat", "fatMass", "skeletalMuscle", "muscleMass",
   "bodyWater", "protein", "bmr", "visceralFat", "bodyAge", "whr"];
+// 四肢分段（選填）：手、軀幹、腿五區的肌肉量、儀器相對參考值、脂肪。表頭是後來才手動補在 InBody 最後面的，
+// 所以不放進 INBODY_FIELDS（它每次寫入都會檢查全部表頭）：只有這次真的有填分段數值才檢查這 15 個表頭，
+// 沒補表頭時記體重（含今日健康）和一般體組成照常成功。
+var INBODY_SEGMENT_FIELDS = ["muscleArmL", "muscleArmR", "muscleTrunk", "muscleLegL", "muscleLegR",
+  "refArmL", "refArmR", "refTrunk", "refLegL", "refLegR", "fatArmL", "fatArmR", "fatTrunk", "fatLegL", "fatLegR"];
+
+// 這次請求有沒有填任何分段數值（無效文字也算「有填」，讓它被驗證擋下，而不是悄悄略過）
+function inbodyHasSegment_(p) {
+  return INBODY_SEGMENT_FIELDS.some(function (f) { return parseNumStrict_(p[f]) !== null; });
+}
+// 這次要寫／檢查的欄位：基本欄位，有填分段才加上那 15 個
+function inbodyFieldsFor_(p) {
+  return inbodyHasSegment_(p) ? INBODY_FIELDS.concat(INBODY_SEGMENT_FIELDS) : INBODY_FIELDS;
+}
 var LAB_FIELDS = ["glucose", "hba1c", "cholesterol", "ldl", "hdl", "triglyceride", "ast", "alt",
   "creatinine", "egfr", "uricAcid", "tsh", "ck", "bun", "sodium", "potassium"];
 
@@ -1073,7 +1092,11 @@ var BODY_HABIT_ID = "b11a50b5-d7b5-44a5-b00e-674c2e832491";
 
 function addInBodyReading(p) {
   if (!p.weight) throw new Error("請填體重");
-  var created = upsertHealthRow_("InBody", INBODY_FIELDS, p);
+  if (inbodyHasSegment_(p)) {
+    // 分段數值不能是負的（沒填的欄位保留空白，不是 0）
+    INBODY_SEGMENT_FIELDS.forEach(function (f) { numArg_(p[f], f, { emptyValue: "", min: 0 }); });
+  }
+  var created = upsertHealthRow_("InBody", inbodyFieldsFor_(p), p);
   // 只有「新的一天」才打卡：同一天補填、修改不重複計次。打卡失敗不能讓登記本身失敗
   if (created) {
     try { markHabitProgress_(BODY_HABIT_ID, p.date); } catch (e) { Logger.log("週活動打卡失敗：" + e.message); }

@@ -3,7 +3,10 @@
 使用者的體脂計是 Tokuyo，App 的「測量結果」截圖會分好幾張，數字都在上面。
 
 ```json
-{ "date": "2026-10-07", "values": { "weight": 113.3, "height": 175, "bodyFat": 39.0, "fatMass": 44.2, "skeletalMuscle": 35.1, "muscleMass": 66.0, "bodyWater": 45.0, "protein": 14.2, "bmr": 1900, "visceralFat": 18, "bodyAge": 50, "whr": 0.98 } }
+{ "date": "2026-10-07", "values": { "weight": 113.3, "height": 175, "bodyFat": 39.0, "fatMass": 44.2, "skeletalMuscle": 35.1, "muscleMass": 66.0, "bodyWater": 45.0, "protein": 14.2, "bmr": 1900, "visceralFat": 18, "bodyAge": 50, "whr": 0.98,
+  "muscleArmL": 3.2, "muscleArmR": 3.4, "muscleTrunk": 24.5, "muscleLegL": 9.1, "muscleLegR": 9.3,
+  "refArmL": 96, "refArmR": 101, "refTrunk": 98, "refLegL": 92, "refLegR": 94,
+  "fatArmL": 2.1, "fatArmR": 2.2, "fatTrunk": 20.4, "fatLegL": 6.3, "fatLegR": 6.5 } }
 ```
 
 ## 欄位對照（截圖上的名稱 → 鍵）
@@ -22,7 +25,21 @@
 | `bodyAge` | 身體年齡 | |
 | `whr` | 推測腰臀比 | 截圖精度可能只有一位小數，照給 |
 
-沒有對應欄位、**不要放進去**：骨量、去脂體重、BMI（App 用體重和身高自己算）、心率、皮下脂肪、各部位脂肪、肥胖程度、健康評分、建議攝取熱量等。
+## 四肢分段（選填：截圖有「節段分析／各部位」才放，沒有就整組省略）
+五個部位：`ArmL` 左手、`ArmR` 右手、`Trunk` 軀幹、`LegL` 左腿、`LegR` 右腿；每個部位三個數值，共 15 個鍵（鍵名＝類別＋部位，例如 `muscleArmL`）：
+
+| 類別 | 鍵 | 截圖上的項目 | 備註 |
+|---|---|---|---|
+| 肌肉量 | `muscleArmL` `muscleArmR` `muscleTrunk` `muscleLegL` `muscleLegR` | 各部位肌肉量（kg） | 不是占體重的 % |
+| 儀器相對參考值 | `refArmL` `refArmR` `refTrunk` `refLegL` `refLegR` | 各部位肌肉的「標準比／評估」百分比 | 儀器自己的比較基準，**不是肌肉占體重的百分比** |
+| 脂肪 | `fatArmL` `fatArmR` `fatTrunk` `fatLegL` `fatLegR` | 各部位脂肪（照儀器的單位，通常 kg） | 五區加總**不等於**全身體脂肪量，不要幫忙加總或當成全身脂肪 |
+
+- 左右要看清楚：截圖的人形是**正面**，畫面左邊通常是被量者的**右**側；標示「左手」「右手」的以文字為準，沒標示清楚就問使用者。
+- 缺的格子**省略**那個鍵，不要填 0。同一個部位只看得到其中一種數值也可以只給那幾個鍵。
+- **有填分段數值，Sheet 的 InBody 分頁要先補好這 15 個表頭**（`muscleArmL`…`fatLegR`），否則新增會失敗並提示缺哪個欄位；沒有分段數值就不影響。舊紀錄不會回補。
+- 分段欄位沒有日期不能存：本來就要有 `date`（見下面「日期」）。
+
+沒有對應欄位、**不要放進去**：骨量、去脂體重、BMI（App 用體重和身高自己算）、心率、皮下脂肪、肥胖程度、健康評分、建議攝取熱量等。（「各部位脂肪」現在改放上面的 `fatXxx` 分段欄位。）
 
 ## 日期：先問，不要自己填（為什麼：記錯日期會多出一天的紀錄，還會讓「週活動」自動多打一次卡）
 - 體脂計截圖**只有手機時間、沒有測量日期**。使用者沒有明確說是哪一天，**先問一句「這是哪一天量的？」再給 JSON**，不要直接填今天。也不要因為使用者丟的是截圖就假設是今天量的，可能是舊的截圖。

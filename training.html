@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261201000358">
+<link rel="stylesheet" href="style.css?v=20261201001409">
 </head>
 <body data-page="training">
 
@@ -67,6 +67,7 @@
         <button type="button" class="health-tab-btn active" data-tab="day">今日</button>
         <button type="button" class="health-tab-btn" data-tab="week">週曆</button>
         <button type="button" class="health-tab-btn" data-tab="tests">成果測試</button>
+        <button type="button" class="health-tab-btn" data-tab="body">身體</button>
       </div>
 
       <!-- 今日 -->
@@ -217,10 +218,25 @@
         <button id="trEndProgram" class="ghost-btn tr-end" type="button">結束這一期</button>
       </section>
 
+      <!-- 計畫儀表板（週曆分頁，在週曆下面） -->
+      <section id="trDashCard" class="card hidden" data-tab="week">
+        <h2>計畫儀表板</h2>
+        <div class="tr-sub">八週 RPE（自覺強度）</div>
+        <div id="trChartRpe" class="tr-chart"></div>
+        <div class="tr-sub">每週運動分鐘</div>
+        <div id="trChartMinutes" class="tr-chart"></div>
+        <div class="tr-sub">足底疼痛趨勢</div>
+        <div id="trChartPain" class="tr-chart"></div>
+        <div class="tr-sub">菜單時間分布（依動作類別）</div>
+        <div id="trChartCat" class="tr-chart"></div>
+      </section>
+
       <!-- 成果測試 -->
       <section id="trTestsCard" class="card hidden" data-tab="tests">
         <h2>成果測試（W1・W4・W8）</h2>
         <div id="trTestTable"></div>
+        <div class="tr-sub">W1／W4／W8 比較</div>
+        <div id="trTestCharts" class="tr-test-figs"></div>
         <form id="trTestForm" class="entry-form entry-form-rows modal-form">
           <div class="tr-sub">記錄一次測試</div>
           <div class="form-row">
@@ -250,6 +266,28 @@
             <button id="trTestBtn" type="submit">存下測試</button>
           </div>
         </form>
+      </section>
+
+      <!-- 身體（InBody 四肢分段） -->
+      <section id="trBodyCard" class="card hidden" data-tab="body">
+        <h2>身體：四肢分段</h2>
+        <div id="trBodyPick" class="tr-body-pick"></div>
+        <div id="trBodyEmpty" class="hidden"></div>
+        <div id="trBodyView" class="hidden">
+          <div class="tr-sub">分區肌肉量</div>
+          <div id="trBodyFigure" class="tr-chart tr-figure"></div>
+          <div class="tr-sub">左右肌肉量比較</div>
+          <div id="trBodyPairs" class="tr-chart"></div>
+          <div class="tr-sub">分區相對參考值（儀器）</div>
+          <div id="trBodyRef" class="tr-chart"></div>
+          <div class="tr-sub">分區脂肪</div>
+          <div id="trBodyFat" class="tr-chart"></div>
+        </div>
+        <ul class="tr-body-notes">
+          <li>儀器的「相對參考值」是儀器自己的比較基準，不等於肌肉占體重的百分比。</li>
+          <li>分區脂肪加起來不等於正式的全身脂肪量，只用來看分布。</li>
+          <li>肌肉量不能代表肌力，也不是醫療判斷。</li>
+        </ul>
       </section>
     </main>
 
@@ -308,11 +346,12 @@
     </div>
   </div>
 
-  <script src="shared.js?v=20261201000358"></script>
-  <script src="training-library.js?v=20261201000358"></script>
-  <script src="training-logic.js?v=20261201000358"></script>
-  <script src="training-svg.js?v=20261201000358"></script>
-  <script src="training-player.js?v=20261201000358"></script>
-  <script src="training.js?v=20261201000358"></script>
+  <script src="shared.js?v=20261201001409"></script>
+  <script src="training-library.js?v=20261201001409"></script>
+  <script src="training-logic.js?v=20261201001409"></script>
+  <script src="training-stats.js?v=20261201001409"></script>
+  <script src="training-svg.js?v=20261201001409"></script>
+  <script src="training-player.js?v=20261201001409"></script>
+  <script src="training.js?v=20261201001409"></script>
 </body>
 </html>

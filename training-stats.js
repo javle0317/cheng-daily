@@ -1,0 +1,416 @@
+// ====== 訓練：統計與圖表（純函式＋手寫 SVG 字串）======
+// 只在訓練頁載入（在 training-library.js、training-logic.js 之後）。統計函式不碰 DOM，回歸檢查直接呼叫。
+// 圖表只用 SVG、顏色吃 style.css 的主題變數；狀態不能只靠顏色：每個序列有不同形狀／線型，數字直接標在圖上，圖下方有文字說明。
+// 空白＝未記錄，不是 0：缺值不畫、折線在缺值處斷開。真實個人數值只在 Sheet，這裡沒有任何個人資料。
+
+const TR_HOME_DONE = ["completed", "reduced", "recovery"];
+const TR_STRENGTH_DAYS = ["A", "B", "D"]; // 「主要肌力日」：RPE 上限只拿這幾天比
+
+function trNum(v) {
+  if (v === "" || v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+function trParseJson(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+function trWeekOf(program, ds) {
+  const w = Math.floor(trDaysBetween(String(program.startDate), String(ds)) / 7);
+  const weeks = Number(program.weeks) || 8;
+  return w >= 0 && w < weeks ? w : -1;
+}
+function trProgramSessions(program, sessions) {
+  return program ? (sessions || []).filter(s => s.programId === program.id && trWeekOf(program, s.date) >= 0) : [];
+}
+
+// ---- 每週分鐘：居家（有完成才算）＋打球 ----
+// recorded＝這週有幾天有紀錄（略過不算）；recorded 為 0 的週畫「—」，不是 0 分鐘。
+function trainingWeekStats(program, sessions) {
+  const weeks = Number(program && program.weeks) || 8;
+  const out = Array.from({ length: weeks }, (_, i) => ({ week: i + 1, home: 0, pickle: 0, recorded: 0 }));
+  trProgramSessions(program, sessions).forEach(s => {
+    if (s.status === "skipped") return;
+    const o = out[trWeekOf(program, s.date)];
+    o.recorded++;
+    const m = trNum(s.minutes);
+    if (TR_HOME_DONE.includes(s.status) && m !== null && m >= 0) o.home += m;
+    const pk = trParseJson(s.pickleJson), pm = pk ? trNum(pk.minutes) : null;
+    if (pm !== null && pm > 0) o.pickle += pm;
+  });
+  return out;
+}
+
+// ---- RPE 點：居家（TrainingSessions.rpe）與打球（pickleJson.rpe）；空白不畫 ----
+function trainingRpePoints(program, sessions) {
+  const pts = [];
+  trProgramSessions(program, sessions).forEach(s => {
+    if (s.status === "skipped") return;
+    const wi = trWeekOf(program, s.date), idx = trDaysBetween(String(program.startDate), String(s.date));
+    const cap = TRAINING_PHASES[wi] ? TRAINING_PHASES[wi].rpeCap : null;
+    const rpe = trNum(s.rpe);
+    if (rpe !== null && rpe >= 0 && rpe <= 10) {
+      pts.push({ date: String(s.date), idx, week: wi + 1, kind: "home", rpe, templateId: s.templateId || "", over: cap !== null && TR_STRENGTH_DAYS.includes(s.templateId) && rpe > cap });
+    }
+    const pk = trParseJson(s.pickleJson), prpe = pk ? trNum(pk.rpe) : null;
+    if (prpe !== null && prpe >= 0 && prpe <= 10) pts.push({ date: String(s.date), idx, week: wi + 1, kind: "pickle", rpe: prpe, templateId: "", over: false });
+  });
+  return pts;
+}
+
+// ---- 足底疼痛：每天一格 { morning, before, after }，沒填＝null ----
+function trainingPainSeries(program, sessions) {
+  const n = (Number(program && program.weeks) || 8) * 7;
+  const out = Array.from({ length: n }, () => ({ morning: null, before: null, after: null }));
+  trProgramSessions(program, sessions).forEach(s => {
+    const i = trDaysBetween(String(program.startDate), String(s.date));
+    if (i < 0 || i >= n) return;
+    out[i] = { morning: trNum(s.painMorning), before: trNum(s.painBefore), after: trNum(s.painAfter) };
+  });
+  return out;
+}
+// 把一條序列切成連續的段（缺值處斷開）：[[{i,v},…], …]
+function trSegments(values) {
+  const segs = [];
+  let cur = [];
+  values.forEach((v, i) => {
+    if (v === null) { if (cur.length) segs.push(cur); cur = []; } else cur.push({ i, v });
+  });
+  if (cur.length) segs.push(cur);
+  return segs;
+}
+
+// ---- 菜單時間分布：依各站秒數 × 動作類別。標準週＝A–E 各一次、原定菜單（不含降量）----
+function trainingCategorySeconds() {
+  const byTemplate = {}, weekly = {};
+  Object.keys(WORKOUT_TEMPLATES).forEach(id => {
+    const plan = buildDayPlan(id, "normal"), cat = {};
+    plan.items.forEach(it => {
+      if (it.removed) return;
+      const c = EXERCISES[it.id].category;
+      cat[c] = (cat[c] || 0) + (it.perRound ? (plan.stationSec || 0) * plan.rounds : (it.seconds || 0));
+    });
+    byTemplate[id] = cat;
+    Object.entries(cat).forEach(([k, v]) => { weekly[k] = (weekly[k] || 0) + v; });
+  });
+  return { byTemplate, weekly };
+}
+
+// ---- 成果測試比較 ----
+// 每個測試項目一個欄位組；單腳站拆左右。conditions 只比對跟該測試有關的欄位。
+const TR_TEST_COND = {
+  chairStand: ["shoes", "chair"], singleLeg: ["shoes", "support"], twoBall: ["ball"], wallCatch: ["ball"], lateralStick: ["shoes"],
+};
+const TR_COND_LABEL = { shoes: "鞋子", chair: "椅高", ball: "球種", support: "單腳站支撐" };
+const TR_SUPPORT_LABEL = { none: "不扶", finger: "指尖輕扶", hand: "扶椅" };
+
+function trainingTestComparison(tests, programId, weeks) {
+  const rows = (tests || []).filter(r => r.programId === programId);
+  return PERFORMANCE_TESTS.map(t => {
+    const sides = t.perSide ? ["L", "R"] : [""];
+    const valueOf = (w, side) => {
+      const r = rows.find(x => Number(x.weekIndex) === w && x.testKey === t.key && String(x.side || "") === side);
+      return r ? trNum(r.value) : null;
+    };
+    const series = sides.map(side => {
+      const vals = weeks.map(w => valueOf(w, side));
+      const first = vals[0];
+      let lastIdx = -1;
+      vals.forEach((v, i) => { if (v !== null) lastIdx = i; });
+      // 只有 W1 與之後某一次都有值才算變化；缺值不是進步
+      const diff = first !== null && lastIdx > 0 ? Math.round((vals[lastIdx] - first) * 10) / 10 : null;
+      return { side, label: side === "L" ? "左腳" : side === "R" ? "右腳" : "", values: vals, diff, toWeek: diff === null ? null : weeks[lastIdx] };
+    });
+    // 測量條件：只看「有測到值的週」
+    const measured = weeks.filter(w => sides.some(s => valueOf(w, s) !== null));
+    const condOf = w => {
+      const r = rows.find(x => Number(x.weekIndex) === w && x.testKey === t.key);
+      return (r ? trParseJson(r.conditionsJson) : null) || {};
+    };
+    const differs = [], missing = [];
+    (TR_TEST_COND[t.key] || []).forEach(f => {
+      const vs = measured.map(w => String(condOf(w)[f] || ""));
+      const filled = vs.filter(Boolean);
+      if (new Set(filled).size > 1) differs.push(TR_COND_LABEL[f]);
+      else if (filled.length && filled.length < vs.length) missing.push(TR_COND_LABEL[f]);
+    });
+    return { key: t.key, label: t.label, unit: t.unit, max: t.max || null, series, differs, missing, measuredWeeks: measured };
+  });
+}
+
+// ---- InBody 四肢分段 ----
+const INBODY_SEG_PARTS = [["ArmL", "左手"], ["ArmR", "右手"], ["Trunk", "軀幹"], ["LegL", "左腿"], ["LegR", "右腿"]];
+const INBODY_SEG_KINDS = ["muscle", "ref", "fat"]; // 欄位：muscleArmL、refArmL、fatArmL…
+const INBODY_SEGMENT_KEYS = INBODY_SEG_KINDS.flatMap(k => INBODY_SEG_PARTS.map(([p]) => k + p));
+
+function inbodySegments(row) {
+  const out = { muscle: {}, ref: {}, fat: {} };
+  INBODY_SEG_KINDS.forEach(k => INBODY_SEG_PARTS.forEach(([p]) => { out[k][p] = row ? trNum(row[k + p]) : null; }));
+  return out;
+}
+function hasInbodySegments(row) {
+  return !!row && INBODY_SEGMENT_KEYS.some(k => trNum(row[k]) !== null);
+}
+// 有分段資料的紀錄，日期新的在前（同一天只會有一列）
+function inbodySegmentRows(readings) {
+  return (readings || []).filter(hasInbodySegments).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+// 左右比較：{ left, right, diff（左−右）, pct（差距占較大那邊的 %）}；缺一邊 → null
+function segmentSymmetry(left, right) {
+  if (left === null || right === null || left === undefined || right === undefined) return null;
+  const big = Math.max(left, right);
+  return { left, right, diff: Math.round((left - right) * 100) / 100, pct: big > 0 ? Math.round(Math.abs(left - right) / big * 1000) / 10 : 0 };
+}
+// 分區脂肪占五區加總的比例；五區沒填滿就不算（加總不完整，比例會誤導）
+function segmentFatShares(fat) {
+  const vals = INBODY_SEG_PARTS.map(([p]) => fat[p]);
+  if (vals.some(v => v === null || v === undefined)) return null;
+  const sum = vals.reduce((a, b) => a + b, 0);
+  return { sum: Math.round(sum * 100) / 100, shares: vals.map(v => (sum > 0 ? v / sum : 0)) };
+}
+
+// ====== SVG ======
+const TRS_NS = 'xmlns="http://www.w3.org/2000/svg"';
+function trsNiceMax(v, steps) { return steps.find(s => s >= v) || Math.ceil(v / steps[steps.length - 1]) * steps[steps.length - 1]; }
+function trsSvg(w, h, label, inner) {
+  return `<svg ${TRS_NS} viewBox="0 0 ${w} ${h}" class="bp-svg tr-svg" role="img" aria-label="${escapeHtml(label)}">${inner}</svg>`;
+}
+function trsLegend(items) {
+  return `<div class="tr-chart-legend">${items.map(([icon, text]) => `<span class="tr-lg"><svg ${TRS_NS} viewBox="0 0 20 14" width="20" height="14" aria-hidden="true">${icon}</svg>${escapeHtml(text)}</span>`).join("")}</div>`;
+}
+// 共用：以天為 x 軸（program 全期）、0–10 的 y 軸＋週分隔與標籤
+function trsDayAxes(weeks, W, H, ml, mr, mt, mb, ymax) {
+  const days = weeks * 7, pw = W - ml - mr, ph = H - mt - mb;
+  const x = d => ml + (d + 0.5) / days * pw, xEdge = d => ml + d / days * pw;
+  const y = v => mt + ph - v / ymax * ph;
+  let s = "";
+  for (let v = 0; v <= ymax; v += 2) s += `<line x1="${ml}" y1="${y(v)}" x2="${W - mr}" y2="${y(v)}" class="bp-grid"></line><text x="${ml - 6}" y="${y(v)}" class="bp-axis-label" text-anchor="end" dominant-baseline="middle">${v}</text>`;
+  for (let w = 0; w < weeks; w++) {
+    if (w > 0) s += `<line x1="${xEdge(w * 7)}" y1="${mt}" x2="${xEdge(w * 7)}" y2="${mt + ph}" class="bp-grid" stroke-dasharray="2 3"></line>`;
+    s += `<text x="${xEdge(w * 7 + 3.5)}" y="${H - 10}" class="bp-axis-label" text-anchor="middle">W${w + 1}</text>`;
+  }
+  return { s, x, y, xEdge, days, pw, ph };
+}
+const TRS_DIAMOND = (cx, cy, r) => `${cx},${cy - r} ${cx + r},${cy} ${cx},${cy + r} ${cx - r},${cy}`;
+
+// 八週 RPE：每週計畫上限（階梯線）＋實際 RPE（居家＝圓點、打球＝菱形）；超過上限的居家點外面多一圈
+function trainingRpeChart(program, points) {
+  const weeks = Number(program.weeks) || 8, W = 400, H = 220;
+  const a = trsDayAxes(weeks, W, H, 30, 10, 12, 28, 10);
+  let s = a.s;
+  // 上限階梯
+  let d = "";
+  for (let w = 0; w < weeks; w++) {
+    const cap = TRAINING_PHASES[w] ? TRAINING_PHASES[w].rpeCap : null;
+    if (cap === null) continue;
+    d += `${d ? "L" : "M"}${a.xEdge(w * 7)},${a.y(cap)} L${a.xEdge(w * 7 + 7)},${a.y(cap)} `;
+    s += `<text x="${a.xEdge(w * 7 + 3.5)}" y="${a.y(cap) - 5}" class="tr-svg-dim" text-anchor="middle">≤${cap}</text>`;
+  }
+  s += `<path d="${d}" fill="none" stroke="var(--text)" stroke-width="2" stroke-linejoin="round"><title>每週計畫 RPE 上限</title></path>`;
+  points.forEach(p => {
+    const cx = a.x(p.idx), cy = a.y(p.rpe), kind = p.kind === "home" ? "居家" : "打球";
+    const tip = `<title>${fmtDayShort(p.date)} ${kind} RPE ${p.rpe}${p.over ? "（超過當週上限）" : ""}</title>`;
+    if (p.kind === "home") {
+      s += `<circle cx="${cx}" cy="${cy}" r="4.5" fill="var(--series-systolic)" stroke="var(--card-bg)" stroke-width="1.5">${tip}</circle>`;
+      if (p.over) s += `<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="var(--danger)" stroke-width="2"></circle>`;
+    } else s += `<polygon points="${TRS_DIAMOND(cx, cy, 6.5)}" fill="var(--brass)" stroke="var(--card-bg)" stroke-width="1.5">${tip}</polygon>`;
+  });
+  const nHome = points.filter(p => p.kind === "home").length, nPk = points.length - nHome, over = points.filter(p => p.over).length;
+  return { svg: trsSvg(W, H, `八週 RPE：居家 ${nHome} 筆、打球 ${nPk} 筆，每週計畫上限為階梯線`, s), nHome, nPk, over,
+    legend: trsLegend([
+      [`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--text)" stroke-width="2"/>`, "計畫上限（主要肌力日）"],
+      [`<circle cx="10" cy="7" r="4.5" fill="var(--series-systolic)"/>`, "居家 RPE"],
+      [`<polygon points="${TRS_DIAMOND(10, 7, 6.5)}" fill="var(--brass)"/>`, "打球 RPE"],
+      [`<circle cx="10" cy="7" r="4" fill="none" stroke="var(--danger)" stroke-width="2"/>`, "居家超過上限"],
+    ]) };
+}
+
+// 每週分鐘：居家（實心）＋打球（斜線）堆疊；沒有紀錄的週標「—」
+function trainingMinutesChart(stats) {
+  const W = 400, H = 220, ml = 36, mr = 10, mt = 20, mb = 28, pw = W - ml - mr, ph = H - mt - mb;
+  const max = trsNiceMax(Math.max(0, ...stats.map(w => w.home + w.pickle)), [60, 120, 180, 240, 300, 360, 480, 600]);
+  const y = v => mt + ph - v / max * ph, slot = pw / stats.length, bw = slot * 0.56;
+  let s = `<defs><pattern id="trsHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--brass)" opacity="0.25"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--brass)" stroke-width="3"/></pattern></defs>`;
+  const step = max / 4;
+  for (let i = 0; i <= 4; i++) s += `<line x1="${ml}" y1="${y(step * i)}" x2="${W - mr}" y2="${y(step * i)}" class="bp-grid"></line><text x="${ml - 6}" y="${y(step * i)}" class="bp-axis-label" text-anchor="end" dominant-baseline="middle">${Math.round(step * i)}</text>`;
+  stats.forEach((w, i) => {
+    const x0 = ml + i * slot + (slot - bw) / 2, cx = x0 + bw / 2;
+    s += `<text x="${cx}" y="${H - 10}" class="bp-axis-label" text-anchor="middle">W${w.week}</text>`;
+    if (!w.recorded) { s += `<text x="${cx}" y="${y(0) - 5}" class="tr-svg-dim" text-anchor="middle">—</text>`; return; }
+    const total = w.home + w.pickle;
+    if (w.home > 0) s += `<rect x="${x0}" y="${y(w.home)}" width="${bw}" height="${y(0) - y(w.home)}" fill="var(--series-systolic)"><title>W${w.week} 居家 ${w.home} 分鐘</title></rect>`;
+    if (w.pickle > 0) s += `<rect x="${x0}" y="${y(total)}" width="${bw}" height="${y(w.home) - y(total)}" fill="url(#trsHatch)" stroke="var(--brass)" stroke-width="1"><title>W${w.week} 打球 ${w.pickle} 分鐘</title></rect>`;
+    s += `<text x="${cx}" y="${y(total) - 5}" class="tr-svg-text" text-anchor="middle">${total}</text>`;
+  });
+  return { svg: trsSvg(W, H, "每週運動分鐘：居家與打球堆疊", s),
+    legend: trsLegend([[`<rect x="2" y="2" width="16" height="10" fill="var(--series-systolic)"/>`, "居家"], [`<rect x="2" y="2" width="16" height="10" fill="url(#trsHatch)" stroke="var(--brass)"/>`, "打球"]]) };
+}
+
+// 足底疼痛：晨起（圓、實線）／練前（方、虛線）／練後（三角、點線）；空白＝斷點；3、5 兩條線對應評估門檻
+function trainingPainChart(program, series) {
+  const weeks = Number(program.weeks) || 8, W = 400, H = 220;
+  const a = trsDayAxes(weeks, W, H, 30, 10, 12, 28, 10);
+  let s = a.s;
+  [[3, "3 降量"], [5, "5 休息"]].forEach(([v, t]) => {
+    s += `<line x1="30" y1="${a.y(v)}" x2="${W - 10}" y2="${a.y(v)}" stroke="var(--status-serious)" stroke-width="1" stroke-dasharray="5 3" opacity="0.8"></line><text x="${W - 12}" y="${a.y(v) - 3}" class="tr-svg-dim" text-anchor="end">${t}</text>`;
+  });
+  const defs = [
+    ["morning", "晨起", "var(--series-diastolic)", "", (cx, cy, c, t) => `<circle cx="${cx}" cy="${cy}" r="3.8" fill="${c}" stroke="var(--card-bg)" stroke-width="1">${t}</circle>`],
+    ["before", "練前", "var(--brass)", "6 3", (cx, cy, c, t) => `<rect x="${cx - 3.6}" y="${cy - 3.6}" width="7.2" height="7.2" fill="${c}" stroke="var(--card-bg)" stroke-width="1">${t}</rect>`],
+    ["after", "練後", "var(--series-systolic)", "1.5 3", (cx, cy, c, t) => `<polygon points="${cx},${cy - 4.8} ${cx + 4.4},${cy + 3.4} ${cx - 4.4},${cy + 3.4}" fill="${c}" stroke="var(--card-bg)" stroke-width="1">${t}</polygon>`],
+  ];
+  const counts = {};
+  defs.forEach(([key, name, color, dash, mark]) => {
+    const vals = series.map(d => d[key]);
+    counts[key] = vals.filter(v => v !== null).length;
+    trSegments(vals).forEach(seg => {
+      if (seg.length > 1) s += `<path d="${seg.map((p, i) => `${i ? "L" : "M"}${a.x(p.i)},${a.y(p.v)}`).join(" ")}" fill="none" stroke="${color}" stroke-width="1.8" ${dash ? `stroke-dasharray="${dash}"` : ""}></path>`;
+    });
+    vals.forEach((v, i) => { if (v !== null) s += mark(a.x(i), a.y(v), color, `<title>${fmtDayShort(trDateAdd(String(program.startDate), i))} ${name}疼痛 ${v}</title>`); });
+  });
+  return { svg: trsSvg(W, H, `足底疼痛趨勢：晨起 ${counts.morning} 筆、練前 ${counts.before} 筆、練後 ${counts.after} 筆；空白不畫`, s), counts,
+    legend: trsLegend([
+      [`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--series-diastolic)" stroke-width="2"/><circle cx="10" cy="7" r="3.8" fill="var(--series-diastolic)"/>`, "晨起"],
+      [`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--brass)" stroke-width="2" stroke-dasharray="6 3"/><rect x="6.4" y="3.4" width="7.2" height="7.2" fill="var(--brass)"/>`, "練前"],
+      [`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--series-systolic)" stroke-width="2" stroke-dasharray="1.5 3"/><polygon points="10,2.2 14.4,10.4 5.6,10.4" fill="var(--series-systolic)"/>`, "練後"],
+    ]) };
+}
+
+// 菜單時間分布：每套菜單一條橫向堆疊長條＋標準週合計；類別名稱與分鐘列在下面（不靠顏色分辨）
+const TRS_CAT_FILL = {
+  lower: "var(--series-systolic)", hipCore: "var(--series-pulse)", reaction: "var(--pop)", upper: "var(--brass)", mobility: "var(--text-dim)", warmup: "url(#trsCatHatch)",
+};
+function trainingCategoryChart(dist) {
+  const ids = Object.keys(dist.byTemplate), W = 400, rowH = 30, ml = 64, mr = 12, mt = 6;
+  const rows = ids.map(id => [id, dist.byTemplate[id]]).concat([["週", dist.weekly]]);
+  const pw = W - ml - mr, H = mt + rows.length * rowH + 4;
+  let s = `<defs><pattern id="trsCatHatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--card-bg)"/><line x1="0" y1="0" x2="0" y2="5" stroke="var(--text-dim)" stroke-width="2"/></pattern></defs>`;
+  rows.forEach(([id, cat], r) => {
+    const y0 = mt + r * rowH;
+    s += `<text x="${ml - 8}" y="${y0 + 11}" class="tr-svg-text" text-anchor="end" dominant-baseline="middle">${id === "週" ? "每週合計" : id + " 菜單"}</text>`;
+    let x = ml;
+    const rowSec = Object.values(cat).reduce((a, b) => a + b, 0); // 每一列都拉滿：看的是各類別占這套菜單的比例
+    Object.keys(TRAINING_CATEGORIES).forEach(k => {
+      const sec = cat[k] || 0;
+      if (!sec) return;
+      const w = sec / rowSec * pw;
+      s += `<rect x="${x}" y="${y0}" width="${w}" height="22" fill="${TRS_CAT_FILL[k]}" stroke="var(--card-bg)" stroke-width="1"><title>${escapeHtml(TRAINING_CATEGORIES[k])} ${Math.round(sec / 60 * 10) / 10} 分鐘</title></rect>`;
+      if (w > 26) s += `<text x="${x + w / 2}" y="${y0 + 11}" class="tr-svg-bar" text-anchor="middle" dominant-baseline="middle">${Math.round(sec / 60 * 10) / 10}</text>`;
+      x += w;
+    });
+  });
+  const total = Object.values(dist.weekly).reduce((a, b) => a + b, 0);
+  const list = Object.keys(TRAINING_CATEGORIES).filter(k => dist.weekly[k]).map(k => {
+    const sec = dist.weekly[k];
+    return `<li><svg ${TRS_NS} viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><rect x="1" y="1" width="12" height="12" fill="${TRS_CAT_FILL[k]}" stroke="var(--border)"/></svg>${escapeHtml(TRAINING_CATEGORIES[k])}：${Math.round(sec / 60 * 10) / 10} 分鐘／週（${Math.round(sec / total * 100)}%）</li>`;
+  }).join("");
+  return { svg: trsSvg(W, H, "各套菜單依動作類別的時間分布（分鐘）", s), list: `<ul class="tr-cat-list">${list}</ul>`, total };
+}
+
+// 成果測試：每項一張小圖，W1／W4／W8 並排；單腳站左右各一組；沒測的週不畫柱、標「—」
+function trainingTestCharts(comparison, weeks) {
+  return comparison.map(c => {
+    const W = 300, H = 150, ml = 8, mr = 8, mt = 18, mb = 34, pw = W - ml - mr, ph = H - mt - mb;
+    const all = c.series.flatMap(sr => sr.values).filter(v => v !== null);
+    const max = c.max || trsNiceMax(Math.max(1, ...all), [5, 10, 15, 20, 30, 40, 50, 60]);
+    const y = v => mt + ph - v / max * ph;
+    const groups = c.series.length, gw = pw / groups, bw = Math.min(30, gw / (weeks.length + 1));
+    let s = `<line x1="${ml}" y1="${y(0)}" x2="${W - mr}" y2="${y(0)}" stroke="var(--border)"></line>`;
+    if (c.max) s += `<line x1="${ml}" y1="${y(c.max)}" x2="${W - mr}" y2="${y(c.max)}" class="bp-grid" stroke-dasharray="3 3"></line><text x="${W - mr}" y="${y(c.max) - 3}" class="tr-svg-dim" text-anchor="end">上限 ${c.max}</text>`;
+    c.series.forEach((sr, g) => {
+      const gx = ml + g * gw, total = bw * weeks.length + 6 * (weeks.length - 1), start = gx + (gw - total) / 2;
+      sr.values.forEach((v, i) => {
+        const x0 = start + i * (bw + 6), cx = x0 + bw / 2, op = [0.35, 0.65, 1][i] || 1;
+        s += `<text x="${cx}" y="${H - mb + 12}" class="bp-axis-label" text-anchor="middle">W${weeks[i]}</text>`;
+        if (v === null) { s += `<text x="${cx}" y="${y(0) - 4}" class="tr-svg-dim" text-anchor="middle">—</text>`; return; }
+        s += `<rect x="${x0}" y="${y(v)}" width="${bw}" height="${Math.max(1, y(0) - y(v))}" fill="var(--series-systolic)" opacity="${op}" stroke="var(--series-systolic)"><title>${escapeHtml(c.label)}${sr.label ? " " + sr.label : ""} W${weeks[i]}：${v} ${escapeHtml(c.unit)}</title></rect><text x="${cx}" y="${y(v) - 4}" class="tr-svg-text" text-anchor="middle">${v}</text>`;
+      });
+      if (sr.label) s += `<text x="${gx + gw / 2}" y="${H - 6}" class="tr-svg-text" text-anchor="middle">${sr.label}</text>`;
+    });
+    const changes = c.series.map(sr => sr.diff === null ? `${sr.label}變化：—` : `${sr.label}W${weeks[0]}→W${sr.toWeek}：${sr.diff > 0 ? "+" : ""}${sr.diff}${sr.diff === 0 ? "（持平）" : sr.diff > 0 ? "（較高）" : "（較低）"}`).join("　");
+    const warn = (c.differs.length ? `⚠ 測量條件不同（${c.differs.join("、")}），變化僅供參考。` : "") + (c.missing.length ? ` 有幾週沒記${c.missing.join("、")}。` : "");
+    return `<figure class="tr-test-fig"><figcaption class="tr-fig-title">${escapeHtml(c.label)}<span class="tr-unit">${escapeHtml(c.unit)}</span></figcaption>${trsSvg(W, H, `${c.label}：${c.series.map(sr => `${sr.label}${sr.values.map((v, i) => `W${weeks[i]} ${v === null ? "沒測" : v}`).join("、")}`).join("；")}`, s)}<div class="tr-info-line">${escapeHtml(changes)}</div>${warn ? `<div class="tr-cond-warn">${escapeHtml(warn)}</div>` : ""}</figure>`;
+  }).join("");
+}
+
+// ====== 身體（四肢分段）======
+const TRS_PART_COLOR = { ArmL: "var(--series-systolic)", ArmR: "var(--series-diastolic)", Trunk: "var(--series-pulse)", LegL: "var(--brass)", LegR: "var(--text-dim)" };
+const TRS_PART_NAME = Object.fromEntries(INBODY_SEG_PARTS);
+const trsFmt = v => (v === null || v === undefined ? "—" : String(Math.round(v * 100) / 100));
+
+// 人形分區圖（正面：畫面左側是被量者的右側）。每區標出肌肉量與（有的話）儀器參考值
+function bodyFigureSvg(seg) {
+  const box = (p, x, y, w, h, rx) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="var(--accent-soft)" stroke="var(--text)" stroke-width="1.6"><title>${TRS_PART_NAME[p]}：肌肉量 ${trsFmt(seg.muscle[p])} kg</title></rect>`;
+  const lbl = (p, x, y, anchor) => `<text x="${x}" y="${y}" class="tr-svg-text" text-anchor="${anchor}">${TRS_PART_NAME[p]}</text><text x="${x}" y="${y + 15}" class="tr-svg-big" text-anchor="${anchor}">${seg.muscle[p] === null ? "—" : trsFmt(seg.muscle[p]) + " kg"}</text>${seg.ref[p] !== null ? `<text x="${x}" y="${y + 29}" class="tr-svg-dim" text-anchor="${anchor}">參考 ${trsFmt(seg.ref[p])}%</text>` : ""}`;
+  let s = `<circle cx="160" cy="34" r="22" fill="var(--accent-soft)" stroke="var(--text)" stroke-width="1.6"></circle>`;
+  s += box("Trunk", 120, 66, 80, 118, 18) + box("ArmR", 84, 70, 28, 114, 13) + box("ArmL", 208, 70, 28, 114, 13);
+  s += box("LegR", 122, 192, 36, 140, 14) + box("LegL", 162, 192, 36, 140, 14);
+  s += lbl("Trunk", 160, 104, "middle");
+  s += lbl("ArmR", 76, 96, "end") + lbl("ArmL", 244, 96, "start");
+  s += lbl("LegR", 114, 244, "end") + lbl("LegL", 206, 244, "start");
+  s += `<text x="160" y="352" class="tr-svg-dim" text-anchor="middle">正面圖：畫面左側＝右側身體</text>`;
+  return trsSvg(320, 360, "四肢分段肌肉量人形圖：" + INBODY_SEG_PARTS.map(([p, n]) => `${n} ${seg.muscle[p] === null ? "未填" : trsFmt(seg.muscle[p]) + " 公斤"}`).join("、"), s);
+}
+
+// 左右肌肉量比較（手、腿各一組）
+function bodyPairsSvg(seg) {
+  const pairs = [["手", "ArmL", "ArmR"], ["腿", "LegL", "LegR"]];
+  const W = 420, ml = 44, pw = W - ml - 80, rowH = 26;
+  let s = "", y = 6, text = [];
+  pairs.forEach(([name, l, r]) => {
+    // 手和腿的量級差很多：各組用自己的比例尺（組內左右同尺，才比得出差異）
+    const max = Math.max(1, ...[seg.muscle[l], seg.muscle[r]].filter(v => v !== null)) * 1.15;
+    s += `<text x="${ml - 8}" y="${y + 24}" class="tr-svg-text" text-anchor="end" dominant-baseline="middle">${name}</text>`;
+    [[l, "左"], [r, "右"]].forEach(([p, side], i) => {
+      const v = seg.muscle[p], yy = y + i * rowH;
+      if (v === null) s += `<text x="${ml}" y="${yy + 11}" class="tr-svg-dim" dominant-baseline="middle">${side} 未填</text>`;
+      else s += `<rect x="${ml}" y="${yy}" width="${v / max * pw}" height="22" fill="${TRS_PART_COLOR[p]}" opacity="${i ? 0.6 : 1}" stroke="${TRS_PART_COLOR[p]}"><title>${TRS_PART_NAME[p]} ${trsFmt(v)} kg</title></rect><text x="${ml + v / max * pw + 6}" y="${yy + 11}" class="tr-svg-text" dominant-baseline="middle">${side} ${trsFmt(v)} kg</text>`;
+    });
+    const sym = segmentSymmetry(seg.muscle[l], seg.muscle[r]);
+    text.push(sym ? `${name}：左 ${sym.left} kg、右 ${sym.right} kg，${sym.diff === 0 ? "左右一樣" : `${sym.diff > 0 ? "左" : "右"}邊多 ${Math.abs(sym.diff)} kg（差 ${sym.pct}%）`}` : `${name}：缺一邊數值，不比較`);
+    y += rowH * 2 + 10;
+  });
+  return { svg: trsSvg(W, y, "左右肌肉量比較：" + text.join("；"), s), text };
+}
+
+// 分區相對參考值：儀器給的百分比（不是肌肉占體重 %）；100 的虛線＝儀器的參考基準
+function bodyRefSvg(seg) {
+  const vals = INBODY_SEG_PARTS.map(([p]) => seg.ref[p]).filter(v => v !== null);
+  const max = Math.max(130, ...vals) * 1.05, W = 420, ml = 52, pw = W - ml - 56, rowH = 28, H = 14 + rowH * 5;
+  let s = "";
+  INBODY_SEG_PARTS.forEach(([p, name], i) => {
+    const y = 8 + i * rowH, v = seg.ref[p];
+    s += `<text x="${ml - 6}" y="${y + 11}" class="tr-svg-text" text-anchor="end" dominant-baseline="middle">${name}</text>`;
+    if (v === null) s += `<text x="${ml}" y="${y + 11}" class="tr-svg-dim" dominant-baseline="middle">未填</text>`;
+    else s += `<rect x="${ml}" y="${y}" width="${v / max * pw}" height="22" fill="${TRS_PART_COLOR[p]}" stroke="${TRS_PART_COLOR[p]}" opacity="0.85"><title>${name} 相對參考值 ${trsFmt(v)}%</title></rect><text x="${ml + v / max * pw - 5}" y="${y + 11}" class="tr-svg-bar" text-anchor="end" dominant-baseline="middle">${trsFmt(v)}%</text>`;
+  });
+  const x100 = ml + 100 / max * pw;
+  s += `<line x1="${x100}" y1="2" x2="${x100}" y2="${H - 4}" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="4 3"></line><text x="${x100}" y="${H}" class="tr-svg-dim" text-anchor="middle">100</text>`;
+  return trsSvg(W, H + 6, "分區相對參考值（儀器百分比）：" + INBODY_SEG_PARTS.map(([p, n]) => `${n} ${seg.ref[p] === null ? "未填" : trsFmt(seg.ref[p]) + "%"}`).join("、"), s);
+}
+
+// 分區脂肪：長條＋環形（占五區加總的比例）
+function bodyFatSvg(seg) {
+  const vals = INBODY_SEG_PARTS.map(([p]) => seg.fat[p]).filter(v => v !== null);
+  const max = Math.max(1, ...vals) * 1.15, W = 420, ml = 52, pw = W - ml - 70, rowH = 28, H = 8 + rowH * 5;
+  let bars = "";
+  INBODY_SEG_PARTS.forEach(([p, name], i) => {
+    const y = 4 + i * rowH, v = seg.fat[p];
+    bars += `<text x="${ml - 6}" y="${y + 11}" class="tr-svg-text" text-anchor="end" dominant-baseline="middle">${name}</text>`;
+    if (v === null) bars += `<text x="${ml}" y="${y + 11}" class="tr-svg-dim" dominant-baseline="middle">未填</text>`;
+    else bars += `<rect x="${ml}" y="${y}" width="${v / max * pw}" height="22" fill="${TRS_PART_COLOR[p]}" stroke="${TRS_PART_COLOR[p]}" opacity="0.85"><title>${name} 脂肪 ${trsFmt(v)}</title></rect><text x="${ml + v / max * pw + 5}" y="${y + 11}" class="tr-svg-text" dominant-baseline="middle">${trsFmt(v)}</text>`;
+  });
+  const fs = segmentFatShares(seg.fat);
+  let donut = "", legend = "";
+  if (fs) {
+    const R = 46, C = 2 * Math.PI * R;
+    let off = 0, ring = "";
+    INBODY_SEG_PARTS.forEach(([p, name], i) => {
+      const len = fs.shares[i] * C;
+      if (len > 0) ring += `<circle cx="60" cy="60" r="${R}" fill="none" stroke="${TRS_PART_COLOR[p]}" stroke-width="22" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 60 60)"><title>${name} ${Math.round(fs.shares[i] * 100)}%</title></circle>`;
+      off += len;
+    });
+    donut = trsSvg(120, 120, "分區脂肪占五區加總的比例：" + INBODY_SEG_PARTS.map(([, n], i) => `${n} ${Math.round(fs.shares[i] * 100)}%`).join("、"), ring + `<text x="60" y="57" class="tr-svg-dim" text-anchor="middle">五區加總</text><text x="60" y="73" class="tr-svg-text" text-anchor="middle">${fs.sum}</text>`);
+    legend = `<ul class="tr-cat-list">${INBODY_SEG_PARTS.map(([p, n], i) => `<li><svg ${TRS_NS} viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><rect x="1" y="1" width="12" height="12" fill="${TRS_PART_COLOR[p]}"/></svg>${n}：${Math.round(fs.shares[i] * 100)}%</li>`).join("")}</ul>`;
+  }
+  return { bars: trsSvg(W, H, "分區脂肪長條：" + INBODY_SEG_PARTS.map(([p, n]) => `${n} ${seg.fat[p] === null ? "未填" : trsFmt(seg.fat[p])}`).join("、"), bars), donut, legend, complete: !!fs };
+}
+
+function fmtDayShort(ds) { return `${Number(ds.slice(5, 7))}/${Number(ds.slice(8, 10))}`; }
