@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="承日常">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f2eee4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10141f" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>訓練 · 承日常</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=20261130231205">
+</head>
+<body data-page="training">
+
+  <div id="lockScreen" class="lock-screen">
+    <div id="lockLoading" class="lock-card hidden">
+      <h1>承日常</h1>
+      <p>登入中…</p>
+    </div>
+    <form id="lockForm" class="lock-card">
+      <h1>承日常</h1>
+      <input id="passwordInput" type="password" placeholder="輸入密碼" autocomplete="off" required>
+      <button type="submit">解鎖</button>
+      <p id="lockError" class="error-text"></p>
+    </form>
+  </div>
+
+  <div id="app" class="app hidden">
+    <header class="app-header">
+      <div>
+        <h1>訓練</h1>
+      </div>
+      <div class="header-actions">
+        <button id="logoutBtn" class="ghost-btn">登出</button>
+      </div>
+    </header>
+
+    <main class="tr-main">
+      <!-- 還沒有進行中的計畫 -->
+      <section id="trSetup" class="card hidden">
+        <h2>開始一期訓練</h2>
+        <form id="trSetupForm" class="entry-form entry-form-rows modal-form">
+          <p class="progress-line">8 週居家訓練：一 A 下肢穩定、三 B Drive 動力鏈、四 C 反應協調、六 D 下肢與煞車、日 E 恢復；每次 20 分鐘。</p>
+          <label class="mf">開始日（建議週一）
+            <input id="trStartDate" type="date" required>
+          </label>
+          <div class="mf">每週固定打球的日子（之後每一天都還能單獨改）
+            <div id="trPickleDays" class="tr-weekday-checks"></div>
+          </div>
+          <p id="trSetupMsg" class="import-msg" role="status"></p>
+          <div class="dialog-actions modal-actions">
+            <span class="spacer"></span>
+            <button id="trSetupBtn" type="submit">建立計畫</button>
+          </div>
+        </form>
+      </section>
+
+      <div id="trTabs" class="health-tabs hidden" role="tablist">
+        <button type="button" class="health-tab-btn active" data-tab="day">今日</button>
+        <button type="button" class="health-tab-btn" data-tab="week">週曆</button>
+        <button type="button" class="health-tab-btn" data-tab="tests">成果測試</button>
+      </div>
+
+      <!-- 今日 -->
+      <section id="trDayCard" class="card hidden" data-tab="day">
+        <div class="tr-day-nav">
+          <button id="trPrevDay" class="ghost-btn" type="button" aria-label="前一天">‹</button>
+          <div class="tr-day-title">
+            <div id="trDayDate" class="tr-day-date"></div>
+            <div id="trDayPhase" class="tr-day-phase"></div>
+          </div>
+          <button id="trNextDay" class="ghost-btn" type="button" aria-label="後一天">›</button>
+        </div>
+        <div id="trDaySummary" class="tr-day-summary"></div>
+        <div class="tr-day-actions">
+          <button id="trTodayBtn" class="ghost-btn hidden" type="button">回今天</button>
+          <button id="trPickleToggle" class="ghost-btn hidden" type="button"></button>
+        </div>
+      </section>
+
+      <section id="trSavedCard" class="card hidden" data-tab="day">
+        <h2>這天的紀錄</h2>
+        <div id="trSaved"></div>
+        <button id="trEditSaved" class="ghost-btn" type="button">修改紀錄</button>
+      </section>
+
+      <section id="trReadyCard" class="card hidden" data-tab="day">
+        <h2>今天的身體狀況</h2>
+        <form id="trReadyForm" class="tr-ready">
+          <p id="trSleepLine" class="tr-info-line"></p>
+          <div class="tr-field">
+            <div class="tr-label">疲勞</div>
+            <div id="trFatigue" class="seg-switch seg-small" role="radiogroup" aria-label="疲勞">
+              <button type="button" class="seg-btn" data-v="normal">正常</button>
+              <button type="button" class="seg-btn" data-v="tired">有點累</button>
+              <button type="button" class="seg-btn" data-v="exhausted">非常累</button>
+            </div>
+          </div>
+          <div class="tr-field">
+            <div class="tr-label">足底疼痛（現在，0＝不痛、10＝最痛）</div>
+            <div id="trPain" class="tr-scale" role="radiogroup" aria-label="現在足底疼痛"></div>
+          </div>
+          <div class="tr-field">
+            <div class="tr-label">起床第一步</div>
+            <div id="trMorning" class="seg-switch seg-small" role="radiogroup" aria-label="起床第一步">
+              <button type="button" class="seg-btn" data-v="same">跟平常一樣</button>
+              <button type="button" class="seg-btn" data-v="worse">明顯比較痛</button>
+              <button type="button" class="seg-btn" data-v="better">比較好</button>
+            </div>
+            <label class="tr-inline">晨起疼痛
+              <select id="trPainMorning"></select>
+            </label>
+          </div>
+          <label class="tr-check"><input id="trPoorSleep" type="checkbox"> 昨晚睡不好</label>
+          <div class="tr-field">
+            <div class="tr-label">警訊（有任何一項就勾）</div>
+            <div class="tr-warn-checks">
+              <label class="tr-check"><input type="checkbox" data-warn="chest"> 胸痛</label>
+              <label class="tr-check"><input type="checkbox" data-warn="dizzy"> 暈眩</label>
+              <label class="tr-check"><input type="checkbox" data-warn="breath"> 異常喘促</label>
+              <label class="tr-check"><input type="checkbox" data-warn="other"> 其他明顯不適</label>
+            </div>
+          </div>
+          <p id="trLoadLine" class="tr-info-line"></p>
+          <div id="trSuggest" class="tr-suggest" role="status"></div>
+          <div id="trChoices" class="tr-choices"></div>
+          <p class="tr-disclaimer">保守的負荷建議，不是醫療診斷或運動安全許可。</p>
+        </form>
+      </section>
+
+      <section id="trPlanCard" class="card hidden" data-tab="day">
+        <h2 id="trPlanTitle">今日菜單</h2>
+        <p id="trPlanMeta" class="tr-info-line"></p>
+        <div id="trConcept"></div>
+        <div id="trPlan"></div>
+      </section>
+
+      <section id="trRecordCard" class="card hidden" data-tab="day">
+        <h2>記錄結果</h2>
+        <form id="trRecordForm" class="entry-form entry-form-rows modal-form">
+          <div id="trHomeFields">
+            <div class="form-row">
+              <label class="mf">居家訓練
+                <select id="trStatus"></select>
+              </label>
+              <label class="mf">實際分鐘
+                <input id="trMinutes" type="number" inputmode="numeric" min="0" max="300">
+              </label>
+              <label class="mf">自覺強度 RPE（0–10）
+                <select id="trRpe"></select>
+              </label>
+            </div>
+          </div>
+          <div id="trPickleFields">
+            <div class="tr-sub">打球</div>
+            <div class="form-row">
+              <label class="mf">打了幾分鐘
+                <input id="trPkMinutes" type="number" inputmode="numeric" min="0" max="600">
+              </label>
+              <label class="mf">RPE（0–10）
+                <select id="trPkRpe"></select>
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="mf">Drive 穩定度
+                <select id="trPkDrive"></select>
+              </label>
+              <label class="mf">腳步煞停
+                <select id="trPkBrake"></select>
+              </label>
+              <label class="mf">Hands Battle
+                <select id="trPkHands"></select>
+              </label>
+            </div>
+          </div>
+          <div class="form-row">
+            <label class="mf">練完／球後足底疼痛
+              <select id="trPainAfter"></select>
+            </label>
+          </div>
+          <label class="mf">備註（選填）
+            <input id="trNote" type="text" maxlength="500" autocomplete="off">
+          </label>
+          <p id="trRecordMsg" class="import-msg" role="status"></p>
+          <div class="dialog-actions modal-actions">
+            <span class="spacer"></span>
+            <button id="trRecordBtn" type="submit">存下這天</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 週曆 -->
+      <section id="trWeekCard" class="card hidden" data-tab="week">
+        <h2>8 週週曆</h2>
+        <div id="trProgress" class="tr-progress"></div>
+        <div id="trGrid" class="tr-grid"></div>
+        <div class="tr-legend">
+          <span><b>A–E</b> 居家菜單</span><span><b>球</b> 打球</span><span><b>✓</b> 完成</span><span><b>↓</b> 降量</span>
+          <span><b>恢</b> 改做恢復</span><span><b>休</b> 依評估休息</span><span><b>略</b> 略過</span><span><b>✕</b> 打球取消</span><span>空白：還沒到／未記錄</span>
+        </div>
+        <ul id="trPhases" class="tr-phases"></ul>
+        <button id="trEndProgram" class="ghost-btn tr-end" type="button">結束這一期</button>
+      </section>
+
+      <!-- 成果測試 -->
+      <section id="trTestsCard" class="card hidden" data-tab="tests">
+        <h2>成果測試（W1・W4・W8）</h2>
+        <div id="trTestTable"></div>
+        <form id="trTestForm" class="entry-form entry-form-rows modal-form">
+          <div class="tr-sub">記錄一次測試</div>
+          <div class="form-row">
+            <label class="mf">週次
+              <select id="trTestWeek"></select>
+            </label>
+            <label class="mf">日期
+              <input id="trTestDate" type="date">
+            </label>
+          </div>
+          <div id="trTestInputs" class="tr-test-inputs"></div>
+          <div class="tr-sub">測量條件（盡量每次一樣）</div>
+          <div class="form-row">
+            <label class="mf">鞋子<input id="trCondShoes" type="text" maxlength="40" autocomplete="off"></label>
+            <label class="mf">椅高<input id="trCondChair" type="text" maxlength="40" autocomplete="off"></label>
+          </div>
+          <div class="form-row">
+            <label class="mf">球種<input id="trCondBall" type="text" maxlength="40" autocomplete="off"></label>
+            <label class="mf">單腳站
+              <select id="trCondSupport"><option value="">—</option><option value="none">不扶</option><option value="finger">指尖輕扶</option><option value="hand">扶椅</option></select>
+            </label>
+          </div>
+          <p class="progress-line">空白＝這次沒測（不會被當成 0）。測試取代當天部分訓練，不額外加量。</p>
+          <p id="trTestMsg" class="import-msg" role="status"></p>
+          <div class="dialog-actions modal-actions">
+            <span class="spacer"></span>
+            <button id="trTestBtn" type="submit">存下測試</button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <p id="statusLine" class="status-line"></p>
+  </div>
+
+  <!-- 圖解放大 -->
+  <div id="trArtModal" class="modal-overlay hidden">
+    <div class="modal-card tr-art-card">
+      <div class="modal-header">
+        <h2 id="trArtTitle"></h2>
+        <button id="trArtClose" class="ghost-btn" type="button" aria-label="關閉">✕</button>
+      </div>
+      <div id="trArtBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <div id="dialogModal" class="modal-overlay hidden">
+    <div class="modal-card dialog-card">
+      <p id="dialogMessage"></p>
+      <input id="dialogInput" type="text" class="hidden">
+      <div class="dialog-actions">
+        <button id="dialogCancelBtn" class="ghost-btn" type="button">取消</button>
+        <button id="dialogOkBtn" type="button">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="shared.js?v=20261130231205"></script>
+  <script src="training-library.js?v=20261130231205"></script>
+  <script src="training-logic.js?v=20261130231205"></script>
+  <script src="training-svg.js?v=20261130231205"></script>
+  <script src="training.js?v=20261130231205"></script>
+</body>
+</html>

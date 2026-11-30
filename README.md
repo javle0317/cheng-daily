@@ -360,8 +360,8 @@ Repo 的 Settings → Pages → Source 選 `main` 分支 `/ (root)`，存檔後�
 
 幾個習慣的 id 寫死在程式裡，要跟**你自己 Sheet 的 Habits 那一列**一致才會有特殊行為（運動挑戰、練字連結、語言連結、週活動自動打卡）：
 
-- [app.js](app.js)：`CHALLENGE_HABIT_ID`、`LANG_HABIT_ID`、`PRACTICE_HABIT_ID`、`HEALTH_HABIT_ID`
-- [apps-script/Code.gs](apps-script/Code.gs)：`CHALLENGE_HABIT_ID`、`BODY_HABIT_ID`、`HEALTH_HABIT_ID`（`app.js` 與 `Code.gs` 的 `HEALTH_HABIT_ID` 要相同）（`app.js` 與 `Code.gs` 的 `CHALLENGE_HABIT_ID` 要相同）
+- [app.js](app.js)：`CHALLENGE_HABIT_ID`、`LANG_HABIT_ID`、`PRACTICE_HABIT_ID`、`HEALTH_HABIT_ID`；[training-logic.js](training-logic.js)：`TRAINING_HABIT_ID`（要跟 `Code.gs` 同名常數一致）
+- [apps-script/Code.gs](apps-script/Code.gs)：`CHALLENGE_HABIT_ID`、`BODY_HABIT_ID`、`HEALTH_HABIT_ID`、`TRAINING_HABIT_ID`（`app.js` 與 `Code.gs` 的 `HEALTH_HABIT_ID` 要相同）（`app.js` 與 `Code.gs` 的 `CHALLENGE_HABIT_ID` 要相同）
 
 不需要這些功能就**不用改**：新 Sheet 裡沒有這些 id，它們就不會觸發，習慣都當一般習慣用。要的話：先在 Habits 分頁建好那個習慣，把它的 `id` 貼進對應常數。運動挑戰需要另一個朋友的挑戰站（`CHALLENGE_*`），沒有就別設。
 
@@ -545,8 +545,8 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 
 ## 全站功能導覽
 
-- 定義只有一份：`shared.js` 的 `APP_NAV`（首頁、健康、帳單、寵物、食譜）；每個頁面的 `<body data-page="…">` 告訴它現在在哪一頁。**首頁**的表頭是只有圖示的一排（清單、健康、帳單、寵物、食譜、登出，`#navIcons` 由 `initAppNav` 填入）；**其他頁面**在表頭下面多一列「圖示＋文字」的導覽（`.app-nav`，貼在畫面上方不隨頁面捲走），目前這一頁反白。取代了以前每頁的「← 返回」。
-- **新增頁面**：在 `APP_NAV` 加一筆（key、href、label、圖示 svg）、該頁 `<body>` 加 `data-page`，所有頁面就同步多一個入口。回歸檢查會確認 5 個頁面都有 `data-page`、`APP_NAV` 的每個連結都指到存在的檔案。
+- 定義只有一份：`shared.js` 的 `APP_NAV`（首頁、健康、帳單、寵物、訓練、裝潢、食譜）；每個頁面的 `<body data-page="…">` 告訴它現在在哪一頁。**首頁**的表頭是只有圖示的一排（清單、健康、帳單、寵物、食譜、登出，`#navIcons` 由 `initAppNav` 填入）；**其他頁面**在表頭下面多一列「圖示＋文字」的導覽（`.app-nav`，貼在畫面上方不隨頁面捲走），目前這一頁反白。取代了以前每頁的「← 返回」。
+- **新增頁面**：在 `APP_NAV` 加一筆（key、href、label、圖示 svg）、該頁 `<body>` 加 `data-page`，所有頁面就同步多一個入口。回歸檢查會確認 6 個頁面都有 `data-page`、`APP_NAV` 的每個連結都指到存在的檔案。
 - 首頁寵物圖示上的「待登記」紅點（`petPendingDot`）也是由導覽產生，件數由 `app.js` 的 `refreshPetPending` 更新（只有首頁會算）。
 
 ## 水電瓦斯卡片的版面（帳單頁）
@@ -650,7 +650,17 @@ node scripts/regression-check.js
 4. **寫入衝突**：兩個分頁／裝置同時快速新增、勾選、刪除 → 沒有重複列、沒有勾錯列；輸入以 `=1+1` 開頭的
    文字（待辦、清單、驗血其他項目名稱）→ Sheet 裡原樣顯示成文字，不是 2。
 
-## 訓練（匹克球 8 週居家訓練，建置中）
+## 訓練（匹克球 8 週居家訓練，`training.html`）
+
+- **頁面**：`training.html`（導覽「訓練」），三個分頁：**今日**（‹ › 換日；每日評估 → 建議與原因 → 選擇照原計畫／降量／改做 E／休息 → 當天菜單含小圖，點小圖放大看完整圖解與要領 → 記錄結果）、**週曆**（8×7 格，每格是那天的菜單字母或「球」加結果記號 ✓ ↓ 恢 休 略 停 ✕，點格子進那天；居家完成率與打球分開算，依評估休息不算缺課）、**成果測試**（W1／W4／W8，空白＝沒測、不當 0；變化只在 W1 和之後某次都有值才顯示；記測量條件）。網址 `#day=yyyy-MM-dd`、`#week`、`#tests` 直接開對應畫面。
+- **一期 8 週內容固定**，要換內容就結束這一期、開新的一期（週曆最下面「結束這一期」）。同時只有一個進行中的計畫。
+- **排程不預先存**：開始日＋每週固定（一 A、三 B、四 C、六 D、日 E）＋預設打球星期（建立時勾，預設二、五）即時算（`training-logic.js` 的 `trainingDay`，後端 `trainingDay_` 同一條規則、回歸檢查逐日比對）。**打球日可單日切換**：今日畫面「這天沒打球／這天有打球」，存在 `TrainingOverrides`（pickleOff／pickleOn；切回預設＝刪掉那一列）。取消的打球日＝空白日（不出現今日訓練、不算缺課，可選做 E 或 C）；加開的打球日跟居家菜單同一天時，菜單標「選做」。
+- **每日評估**（`decideReadiness`）：STOP（任一警訊）＞ REST（足底 ≥ 5、非常累）＞ REDUCED（足底 3–4、有點累、睡不好或睡眠品質 ≤ 2、起床第一步比平常痛）＞ NORMAL；原因全部列出。睡眠從「今日健康」的 SleepLog 帶入；昨天的運動與最近血壓只顯示不觸發。起床比平常痛連續 3 天會提醒就醫。這是保守的負荷建議，不是醫療判斷。
+- **降量**（`buildDayPlan`）：降量＝側向動作拿掉、2 輪改 1 輪、次數約減半（C／E 分段時間減半）；休息＝只留不用腳的坐姿協調（選做）；改做恢復＝E 菜單。原定菜單與調整後菜單都存快照（`plannedJson`／`adjustedJson`），調整不會改到原定。
+- **存一天**（`saveTrainingDay`）：每天一列（同一天重送＝更新）。同時把居家訓練（A／B／D＝strength、C／E／恢復＝lowimpact）和打球分鐘寫進 `ExerciseLog`（每週回顧會算到），並幫「今日訓練」習慣打卡（略過不打卡）。還沒到的日子不能記錄。
+- **首頁「今日訓練」習慣**（`TRAINING_HABIT_ID = "training"`，`training-logic.js` 與 `Code.gs` 各一份）：**要自己在 Sheet 的 Habits 分頁加一列**：`id` = `training`、名稱「今日訓練」、`frequency` = daily、`target` = 1。只在計畫裡有安排的日子出現（前端 `habitActiveOn`、後端桌布 `habitActiveToday_` 第 4 個參數），列上顯示當天菜單與週次（例如「今日訓練・A 下肢穩定（W2）」），不能直接勾（點勾選框或「練」帶去訓練頁那一天），存結果後自動打勾。沒加那一列就沒有習慣列，訓練頁照常可用。
+- **Sheet 分頁**（都 `ensureSheet`，欄位見 `Code.gs` 開頭）：`TrainingPrograms`、`TrainingOverrides`、`TrainingSessions`（評估、建議、選擇、菜單快照、結果；足底疼痛晨起／練前／練後各一欄，空白＝未記錄）、`TrainingTests`。後端動作：`getTraining`（含近 45 天的睡眠、運動、血壓）、`createTrainingProgram`、`endTrainingProgram`、`setTrainingPickle`、`saveTrainingDay`、`saveTrainingTests`（BACKEND 2026-11-30.1）。
+- 還沒做（之後的階段）：逐步訓練模式＋計時、各動作穩不穩的紀錄、居家菜單改期／取消、圖表儀表板、四肢分段體組成、反應工具、進階建議。
 
 - **通用內容**在 [training-library.js](training-library.js)：動作庫 `EXERCISES`（中英名稱、類別、劑量、節奏、要領、常見錯誤、安全、球場用途、降階／進階、替代動作、`footLoad` 足部負荷、`lateral` 側向）、菜單 `WORKOUT_TEMPLATES`（A–E，每套原定 20 分鐘）、每週固定 `TRAINING_WEEKDAY_TEMPLATE`（一 A、三 B、四 C、六 D、日 E；打球日由計畫設定）、8 週主題 `TRAINING_PHASES`（RPE 上限）、成果測試 `PERFORMANCE_TESTS`。改了內容要更新 `TRAINING_LIBRARY_VERSION`。**只放通用內容**：開始日、紀錄、評估、測試等個人資料一律只在 Sheet。
 - **動作圖解**在 [training-svg.js](training-svg.js)：原創 SVG，不引用外部圖片，顏色吃主題變數（日夜都可讀）。畫法約定：腿藍、手臂金、軀幹灰、深色外框＋關節圓點；遠側手腳淡色；紅色＝主要用力部位；金色數字＝姿勢重點（對應圖下說明）；金色虛線＝對齊參考線。`trainingSvg(key)` 是完整版（標題、數字、說明；放大與逐步模式用），`trainingSvg(key, { compact: true })` 是小圖（只留人形、紅色部位、箭頭，高 200；列表辨認用）；沒畫的回傳 `null`。動作的圖解 key 用 `exerciseArtKey(e)`（預設＝動作 id）。暖身／緩和以外的每個動作都有圖。

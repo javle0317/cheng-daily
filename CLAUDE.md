@@ -18,7 +18,7 @@
 
 - 裝潢報價頁 `renovation.html/js`：一次性專案，資料（商家、金額）要保密，只放 Sheet（`RenoItems`／`RenoQuoteLog`，`ensureSheet` 建立），不要把報價資料寫進 repo 的靜態檔。匯入格式在 skill 的 `references/renovation.md`；做完不需要時，整套（頁面、`APP_NAV` 一筆、後端 Reno 區塊、skill 參考檔）可以一起移除。
 
-- 訓練（建置中）：通用內容在 `training-library.js`、原創圖解在 `training-svg.js`（畫法約定見 README「訓練」）。repo 是公開的，個人訓練資料只放 Sheet。改動作或菜單要更新 `TRAINING_LIBRARY_VERSION`。
+- 訓練頁 `training.html/js`：通用內容 `training-library.js`、規則 `training-logic.js`（首頁也載入，判斷「今日訓練」哪天出現）、原創圖解 `training-svg.js`（畫法約定見 README「訓練」）。repo 是公開的，個人訓練資料只放 Sheet。改動作或菜單要更新 `TRAINING_LIBRARY_VERSION`；改排程規則時 `training-logic.js` 的 `trainingDay` 與 `Code.gs` 的 `trainingDay_` 要一起改（回歸檢查逐日比對）。
 
 ## 新增 Google Sheet 分頁的規則（已有 ensureSheet）
 - 新功能需要「全新的分頁」時，用 `ensureSheet(名稱, 表頭陣列)`（`apps-script/Code.gs`，在 `getSheet` 旁邊）：找不到分頁就自己建立、寫入表頭、凍結第一列，已存在的分頁完全不動。這樣不用請 Dean 手動建分頁與表頭（cheng-lingo 的 `sheet_` 是同樣做法）。
@@ -31,6 +31,7 @@
 - `PRACTICE_HABIT_ID`：練字，列上多「字」連結到 lingo 字帖頁（只在 `app.js`）。
 - `LANG_HABIT_ID`：語言練習，列上多「語」連結到 lingo，打卡是手動的（只在 `app.js`）。
 - `BODY_HABIT_ID`：週活動，登記「新的一天」的體組成會自動打卡，同天補填不重複計次（只在 `Code.gs`，`addInBodyReading`）。
+- `TRAINING_HABIT_ID`（`training`，要在 Habits 分頁手動加那一列）：今日訓練，只在訓練計畫有安排的日子出現、不能直接勾，列上「練」連到 `training.html#day=…`；存當天結果（`saveTrainingDay`）自動打卡（`training-logic.js` 與 `Code.gs` 兩邊都有）。
 - `HEALTH_HABIT_ID`（`daily-health`，要在 Habits 分頁手動加那一列）：今日健康，列上多「記」連結到 `health.html#today`；儲存今日健康（`addDailyHealth`）會自動打卡（`Code.gs` 與 `app.js` 兩邊都有）。
 
 ## 習慣暫停

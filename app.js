@@ -21,6 +21,8 @@ let state = {
   recurringEvents: [],
   recurringExceptions: [],
   trips: [],
+  trainingProgram: null, // 進行中的訓練計畫（training.html）；首頁只用來判斷「今日訓練」哪天要出現
+  trainingOverrides: [],
   shoppingList: [],
   shoppingLoaded: false,
   holidayDates: new Set(),
@@ -88,9 +90,15 @@ function habitSkipsOnTrip(habit) {
 // 這個每日習慣在這天要不要做：僅工作日 → 要是工作日；旅遊期間略過 → 不能在旅遊。
 // 不要做的日子不顯示、不計入、也不斷連續。Code.gs 的 habitActiveToday_ 是同一條規則。
 function habitActiveOn(habit, dateStr) {
+  // 「今日訓練」只在訓練計畫裡有安排的日子出現（Code.gs 的 habitActiveToday_ 同一條規則）
+  if (habit.id === TRAINING_HABIT_ID && !trainingDayOn(dateStr)?.active) return false;
   if (isTruthy(habit.workdaysOnly) && !isWorkday(dateStr)) return false;
   if (habitSkipsOnTrip(habit) && isTripDay(dateStr)) return false;
   return true;
+}
+
+function trainingDayOn(dateStr) {
+  return trainingDay(state.trainingProgram, state.trainingOverrides, dateStr);
 }
 
 function getWeekStart(dateStr) {
@@ -288,6 +296,8 @@ function applyData(data) {
   if (data.recurringEvents) state.recurringEvents = data.recurringEvents;
   if (data.recurringExceptions) state.recurringExceptions = data.recurringExceptions;
   if (data.trips) state.trips = data.trips;
+  if ("trainingProgram" in data) state.trainingProgram = data.trainingProgram;
+  if (data.trainingOverrides) state.trainingOverrides = data.trainingOverrides;
   if (data.shoppingList) { state.shoppingList = data.shoppingList; state.shoppingLoaded = true; }
   if (data.holidays) state.holidayDates = new Set(data.holidays.map(h => h.date));
 }
@@ -296,7 +306,7 @@ function applyData(data) {
 // 與 logoutBtn 監聽都在 shared.js，這裡只提供 shared.js 需要呼叫的進入點。
 window.loadPageData = async function () {
   // 清單（購物/想法）要打開 📝 才看得到，登入時先不讀，打開時再載入
-  applyData(await api("getData", { keys: "goals,events,habits,habitLogs,habitNotes,habitPaused,recurringEvents,recurringExceptions,trips,holidays" }));
+  applyData(await api("getData", { keys: "goals,events,habits,habitLogs,habitNotes,habitPaused,recurringEvents,recurringExceptions,trips,holidays,training" }));
   renderAll();
   refreshCalSync(); // Google 行事曆同步狀態（沒設定 CALENDAR_ID 就不顯示），不擋登入
   refreshPetPending(); // 寵物圖示上的「待登記」紅點，同樣不擋登入
@@ -664,7 +674,9 @@ function renderDailyHabits() {
     const isChallenge = habit.id === CHALLENGE_HABIT_ID;
     const challengeLog = isChallenge ? getChallengeLog(periodKey) : null;
     // 運動挑戰：抽卡前標題是習慣名稱，抽卡後換成抽到的內容
-    li.querySelector(".item-text").textContent = (challengeLog && challengeLog.exercise) ? challengeLog.exercise : habitName;
+    const isTraining = habit.id === TRAINING_HABIT_ID;
+    li.querySelector(".item-text").textContent = (challengeLog && challengeLog.exercise) ? challengeLog.exercise
+      : isTraining ? (trainingHabitLabel(trainingDayOn(periodKey)) || habitName) : habitName;
     li.querySelector(".habit-edit-btn").addEventListener("click", () => openHabitEdit(habit));
     setupHabitInfoBtn(li, habit);
     const streak = computeStreak(habit);
@@ -694,6 +706,20 @@ function renderDailyHabits() {
       a.textContent = "記";
       li.insertBefore(a, editBtn);
     }
+    if (isTraining) {
+      // 不能直接勾：在訓練頁存當天結果才會打勾（後端 saveTrainingDay）；點勾選框或「練」都帶去訓練頁那一天
+      const editBtn = li.querySelector(".habit-edit-btn");
+      const a = document.createElement("a");
+      a.className = "practice-link";
+      a.href = `training.html#day=${periodKey}`;
+      a.title = "開啟訓練頁（評估、菜單、紀錄）";
+      a.textContent = "練";
+      li.insertBefore(a, editBtn);
+      const box = li.querySelector('input[type="checkbox"]');
+      box.addEventListener("click", (e) => { e.preventDefault(); location.href = a.href; });
+      box.title = "在訓練頁記錄後會自動打勾";
+      li.querySelector(".delete-btn").remove();
+    }
     if (habit.id === LANG_HABIT_ID) {
       const editBtn = li.querySelector(".habit-edit-btn");
       const a = document.createElement("a");
@@ -717,7 +743,7 @@ function renderDailyHabits() {
       link.textContent = "🔗";
       li.insertBefore(link, li.querySelector(".delete-btn"));
     }
-    if (!isChallenge) li.querySelector('input[type="checkbox"]').addEventListener("change", async () => {
+    if (!isChallenge && !isTraining) li.querySelector('input[type="checkbox"]').addEventListener("change", async () => {
       await withRowLock(li, async () => {
         const box = li.querySelector('input[type="checkbox"]');
         li.classList.toggle("done", box.checked);

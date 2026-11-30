@@ -401,8 +401,7 @@ const WORKOUT_TEMPLATES = {
   },
 };
 
-// 每週固定：一 A、三 B、四 C、六 D、日 E（JS 的 getDay：0＝日）；打球日由計畫設定（預設二、五），可單日調整。
-const TRAINING_WEEKDAY_TEMPLATE = { 1: "A", 3: "B", 4: "C", 6: "D", 0: "E" };
+// 每週哪天做哪套在 training-logic.js 的 TRAINING_WEEKDAY_TEMPLATE（首頁也要用）。
 
 // 8 週主題與主要肌力日的 RPE 上限（是上限，不是每天都要做到）
 const TRAINING_PHASES = [

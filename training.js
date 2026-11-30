@@ -1,0 +1,597 @@
+// ====== 訓練頁（匹克球 8 週居家訓練）======
+// 內容在 training-library.js、規則在 training-logic.js、圖解在 training-svg.js；api／登入／彈窗在 shared.js。
+// 個人資料（計畫、評估、紀錄、測試）只在 Sheet：後端 getTraining／createTrainingProgram／setTrainingPickle／saveTrainingDay／saveTrainingTests。
+// 網址 #day=yyyy-MM-dd 直接開那一天（首頁「今日訓練」習慣列的「練」連到這裡）；#week、#tests 開對應分頁。
+
+const tr = {
+  programs: [], overrides: [], sessions: [], tests: [], sleep: [], exercise: [], bp: [],
+  program: null, date: toDateStr(new Date()), tab: "day",
+  ready: {}, // 還沒存的評估輸入：{ [date]: { fatigue, pain, morningChange, painMorning, poorSleep, warnings:Set, choice } }
+  editing: false, // 已有紀錄的那天按了「修改紀錄」
+};
+const $t = id => document.getElementById(id);
+const WEEKDAY_ZH = ["日", "一", "二", "三", "四", "五", "六"];
+
+function applyTraining(data) {
+  ["programs", "overrides", "sessions", "tests", "sleep", "exercise", "bp"].forEach(k => { if (data && data[k]) tr[k] = data[k]; });
+  tr.program = activeTrainingProgram(tr.programs);
+}
+
+window.loadPageData = async function () {
+  applyTraining(await api("getTraining"));
+  readHash();
+  render();
+};
+
+function readHash() {
+  const h = location.hash.replace(/^#/, "");
+  const m = /^day=(\d{4}-\d{2}-\d{2})$/.exec(h);
+  if (m) { tr.date = m[1]; tr.tab = "day"; }
+  else if (h === "week" || h === "tests") tr.tab = h;
+}
+window.addEventListener("hashchange", () => { readHash(); tr.editing = false; render(); });
+
+// ---- 共用小工具 ----
+function fillSelect(sel, from, to, opts = {}) {
+  const cur = sel.value;
+  sel.innerHTML = (opts.blank !== false ? `<option value="">${opts.blankText || "—"}</option>` : "") +
+    Array.from({ length: to - from + 1 }, (_, i) => `<option value="${from + i}">${from + i}${opts.suffix || ""}</option>`).join("");
+  if (cur) sel.value = cur;
+}
+function fmtDay(ds) { return `${Number(ds.slice(5, 7))}/${Number(ds.slice(8, 10))}（${WEEKDAY_ZH[trWeekday(ds)]}）`; }
+function sessionOn(ds) { return tr.program ? tr.sessions.find(s => s.programId === tr.program.id && String(s.date) === ds) : null; }
+function parseJson(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+function todayStr() { return toDateStr(new Date()); }
+
+// ====== 畫面 ======
+function render() {
+  const has = !!tr.program;
+  $t("trSetup").classList.toggle("hidden", has);
+  $t("trTabs").classList.toggle("hidden", !has);
+  document.querySelectorAll("#trTabs .health-tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tr.tab));
+  document.querySelectorAll(".tr-main > section[data-tab]").forEach(s => s.classList.add("hidden"));
+  if (!has) { renderSetup(); return; }
+  if (tr.tab === "day") renderDay();
+  if (tr.tab === "week") renderWeek();
+  if (tr.tab === "tests") renderTests();
+}
+
+document.querySelectorAll("#trTabs .health-tab-btn").forEach(b => b.addEventListener("click", () => {
+  tr.tab = b.dataset.tab;
+  history.replaceState(null, "", tr.tab === "day" ? `#day=${tr.date}` : `#${tr.tab}`);
+  render();
+}));
+
+// ---- 建立計畫 ----
+function renderSetup() {
+  const box = $t("trPickleDays");
+  if (!box.children.length) {
+    box.innerHTML = [1, 2, 3, 4, 5, 6, 0].map(d =>
+      `<label class="tr-check"><input type="checkbox" value="${d}" ${d === 2 || d === 5 ? "checked" : ""}> ${WEEKDAY_ZH[d]}</label>`).join("");
+  }
+}
+
+$t("trSetupForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const startDate = $t("trStartDate").value;
+  const pickleDays = [...$t("trPickleDays").querySelectorAll("input:checked")].map(i => i.value).join(",");
+  if (!startDate) { $t("trSetupMsg").textContent = "請選開始日"; return; }
+  const day = { date: startDate };
+  const ok = await showConfirm(`從 ${fmtDay(day.date)} 開始 8 週（到 ${fmtDay(trDateAdd(startDate, 55))}）？`);
+  if (!ok) return;
+  setFormBusy(form, true);
+  try {
+    applyTraining(await api("createTrainingProgram", { startDate, weeks: 8, pickleDays, libraryVersion: TRAINING_LIBRARY_VERSION }));
+    tr.date = todayStr() < startDate ? startDate : todayStr();
+    tr.tab = "day";
+    render();
+    showToast("計畫建立好了");
+  } catch (err) {
+    $t("trSetupMsg").textContent = err.message;
+  } finally {
+    setFormBusy(form, false);
+  }
+});
+
+// ---- 今日 ----
+function renderDay() {
+  const ds = tr.date;
+  const day = trainingDay(tr.program, tr.overrides, ds);
+  const phase = day ? TRAINING_PHASES[day.week - 1] : null;
+  const saved = sessionOn(ds);
+  const isFuture = ds > todayStr();
+  $t("trDayCard").classList.remove("hidden");
+  $t("trDayDate").textContent = fmtDay(ds) + (ds === todayStr() ? "・今天" : "");
+  $t("trDayPhase").textContent = phase ? `第 ${day.week} 週・${phase.theme}・主要肌力日 RPE ≤ ${phase.rpeCap}` : "不在這一期的期間";
+  $t("trTodayBtn").classList.toggle("hidden", ds === todayStr());
+
+  let summary = "";
+  if (!day) summary = `<p class="tr-info-line">這一期：${fmtDay(tr.program.startDate)}～${fmtDay(trDateAdd(tr.program.startDate, (Number(tr.program.weeks) || 8) * 7 - 1))}</p>`;
+  else {
+    const parts = [];
+    if (day.templateId) {
+      const t = WORKOUT_TEMPLATES[day.templateId];
+      parts.push(`<div class="tr-plan-chip"><b>${day.templateId}</b> ${escapeHtml(t.title)}・20 分${day.homeOptional ? "（打球日，選做）" : ""}</div>`);
+    }
+    if (day.pickle) parts.push(`<div class="tr-plan-chip tr-chip-pickle"><b>球</b> 打球日${day.pickleChanged ? "（這天另外加的）" : ""}</div>`);
+    if (!day.pickle && day.pickleDefault) parts.push(`<div class="tr-plan-chip tr-chip-off"><b>✕</b> 原本是打球日，這天不打${day.templateId ? "" : "：休息，想動可以選做 E 恢復或 C 協調"}</div>`);
+    if (!day.active && !day.pickleDefault) parts.push(`<div class="tr-plan-chip tr-chip-off">這天沒有安排</div>`);
+    if (phase) parts.push(`<p class="tr-info-line">${escapeHtml(phase.focus)}</p>`);
+    summary = parts.join("");
+  }
+  $t("trDaySummary").innerHTML = summary;
+  const pk = $t("trPickleToggle");
+  pk.classList.toggle("hidden", !day);
+  if (day) pk.textContent = day.pickle ? "這天沒打球" : "這天有打球";
+
+  // 已存的紀錄
+  const showSaved = !!saved && !tr.editing;
+  $t("trSavedCard").classList.toggle("hidden", !showSaved);
+  if (showSaved) renderSaved(saved, day);
+
+  // 評估、菜單、紀錄：有安排、不是未來、（沒紀錄或在修改）才顯示；未來的日子只看菜單
+  const canRecord = !!day && !isFuture && (!saved || tr.editing);
+  const restOffDay = !!day && !day.active; // 打球取消的空白日：可選做 E／C
+  $t("trReadyCard").classList.toggle("hidden", !canRecord);
+  if (canRecord) renderReadiness(day, saved);
+  renderPlan(day, isFuture, saved);
+  $t("trRecordCard").classList.toggle("hidden", !canRecord);
+  if (canRecord) renderRecordForm(day, saved);
+}
+
+$t("trPrevDay").addEventListener("click", () => moveDay(-1));
+$t("trNextDay").addEventListener("click", () => moveDay(1));
+$t("trTodayBtn").addEventListener("click", () => { tr.date = todayStr(); tr.editing = false; history.replaceState(null, "", `#day=${tr.date}`); render(); });
+function moveDay(n) {
+  tr.date = trDateAdd(tr.date, n);
+  tr.editing = false;
+  history.replaceState(null, "", `#day=${tr.date}`);
+  render();
+}
+
+$t("trPickleToggle").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const day = trainingDay(tr.program, tr.overrides, tr.date);
+  if (!day) return;
+  const want = !day.pickle;
+  const mode = want === day.pickleDefault ? "default" : (want ? "on" : "off");
+  btn.disabled = true;
+  try {
+    applyTraining(await api("setTrainingPickle", { programId: tr.program.id, date: tr.date, mode }));
+    render();
+    showToast(want ? `${fmtDay(tr.date)} 改成有打球` : `${fmtDay(tr.date)} 改成沒打球`);
+  } catch (err) {
+    showToast("更新失敗：" + err.message, { error: true });
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function renderSaved(s, day) {
+  const pk = parseJson(s.pickleJson);
+  const rows = [];
+  rows.push(`<div class="tr-saved-status"><b>${escapeHtml(TRAINING_STATUS_LABEL[s.status] || s.status)}</b>${s.templateId ? `・${s.templateId} ${escapeHtml(WORKOUT_TEMPLATES[s.templateId]?.title || "")}` : ""}</div>`);
+  if (s.suggestion) rows.push(`<div>評估建議：${READINESS_LABEL[s.suggestion] || s.suggestion}${s.reasons ? `（${escapeHtml(s.reasons)}）` : ""}${s.choice ? `；選擇：${choiceLabel(s.choice)}` : ""}</div>`);
+  const home = [];
+  if (s.minutes !== "" && s.minutes != null) home.push(`${s.minutes} 分鐘`);
+  if (s.rpe !== "" && s.rpe != null) home.push(`RPE ${s.rpe}`);
+  if (home.length) rows.push(`<div>居家：${home.join("・")}</div>`);
+  if (pk && pk.minutes) rows.push(`<div>打球：${pk.minutes} 分鐘${pk.rpe ? `・RPE ${pk.rpe}` : ""}${pk.drive ? `・Drive ${pk.drive}/5` : ""}${pk.brake ? `・煞停 ${pk.brake}/5` : ""}${pk.hands ? `・Hands ${pk.hands}/5` : ""}</div>`);
+  const pains = [["晨起", s.painMorning], ["練前", s.painBefore], ["練後", s.painAfter]].filter(([, v]) => v !== "" && v != null);
+  if (pains.length) rows.push(`<div>足底疼痛：${pains.map(([k, v]) => `${k} ${v}`).join("・")}${s.morningChange === "worse" ? "（起床比平常痛）" : ""}</div>`);
+  if (s.note) rows.push(`<div class="tr-info-line">${escapeHtml(s.note)}</div>`);
+  $t("trSaved").innerHTML = rows.join("");
+}
+$t("trEditSaved").addEventListener("click", () => {
+  tr.editing = true;
+  const s = sessionOn(tr.date);
+  if (s) tr.ready[tr.date] = readyFromSession(s);
+  renderDay();
+});
+
+function choiceLabel(c) { return { normal: "照原計畫", reduced: "降量", recovery: "改做 E 恢復", rest: "休息", stop: "停止" }[c] || c; }
+
+// ---- 每日評估 ----
+function readyState(ds) {
+  if (!tr.ready[ds]) tr.ready[ds] = { fatigue: "", pain: "", morningChange: "", painMorning: "", poorSleep: null, warnings: new Set(), choice: "" };
+  return tr.ready[ds];
+}
+function readyFromSession(s) {
+  return {
+    fatigue: s.fatigue || "", pain: s.painBefore === "" ? "" : String(s.painBefore), morningChange: s.morningChange || "",
+    painMorning: s.painMorning === "" ? "" : String(s.painMorning), poorSleep: s.poorSleep === true || s.poorSleep === "TRUE" || s.poorSleep === "true",
+    warnings: new Set(String(s.warnings || "").split(",").filter(Boolean)), choice: s.choice || "",
+  };
+}
+function sleepFor(ds) { return tr.sleep.find(r => String(r.date) === ds) || null; }
+
+function readinessInput(ds) {
+  const r = readyState(ds);
+  const sl = sleepFor(ds);
+  const sleepQuality = sl && sl.quality !== "" ? Number(sl.quality) : null;
+  return {
+    warnings: [...r.warnings], pain: r.pain === "" ? null : Number(r.pain), fatigue: r.fatigue,
+    poorSleep: r.poorSleep === null ? false : r.poorSleep, sleepQuality: r.poorSleep === null ? sleepQuality : null, morningChange: r.morningChange,
+  };
+}
+
+function renderReadiness(day, saved) {
+  const ds = day.date, r = readyState(ds);
+  const sl = sleepFor(ds);
+  $t("trSleepLine").innerHTML = sl
+    ? `昨晚睡眠（來自今日健康）：${sl.hours !== "" ? `${sl.hours} 小時` : "時數未記錄"}${sl.quality !== "" ? `・品質 ${sl.quality}/5` : ""}${sl.cpap ? `・CPAP ${sl.cpap === "yes" ? "有戴" : "沒戴"}` : ""}`
+    : `這天還沒記睡眠（可以到 <a href="health.html#today">今日健康</a> 補；不影響評估）`;
+  document.querySelectorAll("#trFatigue .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.v === r.fatigue));
+  document.querySelectorAll("#trMorning .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.v === r.morningChange));
+  const scale = $t("trPain");
+  if (!scale.children.length) scale.innerHTML = Array.from({ length: 11 }, (_, i) => `<button type="button" class="tr-scale-btn" data-v="${i}">${i}</button>`).join("");
+  scale.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === String(r.pain)));
+  fillSelect($t("trPainMorning"), 0, 10, { blankText: "未記錄" });
+  $t("trPainMorning").value = r.painMorning;
+  const poor = r.poorSleep === null ? !!(sl && sl.quality !== "" && Number(sl.quality) <= 2) : r.poorSleep;
+  $t("trPoorSleep").checked = poor;
+  document.querySelectorAll("#trReadyForm [data-warn]").forEach(c => { c.checked = r.warnings.has(c.dataset.warn); });
+
+  // 昨天的負荷、最近血壓（只顯示，不觸發）
+  const y = trDateAdd(ds, -1);
+  const yEx = tr.exercise.filter(x => String(x.date) === y);
+  const yText = yEx.length ? yEx.map(x => `${x.type === "pickleball" ? "打球" : x.type === "strength" ? "肌力" : x.type === "lowimpact" ? "低衝擊" : "運動"} ${x.minutes} 分${x.rpe ? `・RPE ${x.rpe}` : ""}`).join("；") : "沒有運動紀錄";
+  const bps = tr.bp.filter(b => String(b.date) <= ds).sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.createdAt).localeCompare(String(b.createdAt)));
+  const lastBp = bps[bps.length - 1];
+  $t("trLoadLine").textContent = `昨天：${yText}${lastBp ? `　最近血壓 ${lastBp.systolic}/${lastBp.diastolic}（${fmtDay(String(lastBp.date))}，參考）` : ""}`;
+  renderSuggestion(day);
+}
+
+function renderSuggestion(day) {
+  const ds = day.date, r = readyState(ds);
+  const res = decideReadiness(readinessInput(ds));
+  const streak = morningWorseStreak([...tr.sessions.filter(s => String(s.date) !== ds), { date: ds, morningChange: r.morningChange }], ds);
+  const box = $t("trSuggest");
+  box.className = "tr-suggest tr-s-" + res.decision.toLowerCase();
+  let html = `<div class="tr-s-head">建議：${READINESS_LABEL[res.decision]}</div>`;
+  html += res.reasons.length ? `<div>原因：${res.reasons.map(escapeHtml).join("；")}</div>` : `<div>沒有需要降量的狀況，照原計畫。</div>`;
+  if (res.decision === "STOP") html += `<div class="tr-s-warn">停止今天的訓練，並尋求醫療評估。持續胸痛、嚴重呼吸困難或昏厥請立即就醫。</div>`;
+  if (streak >= 3) html += `<div class="tr-s-warn">起床第一步已經連續 ${streak} 天比平常痛：降低之後的負荷，持續惡化請就醫。</div>`;
+  box.innerHTML = html;
+
+  // 選擇：預設跟著建議，使用者可改
+  const options = [];
+  if (res.decision === "STOP") options.push(["stop", "停止，今天不練"]);
+  else {
+    if (day.templateId) options.push(["normal", "照原計畫"], ["reduced", "降量版"]);
+    if (day.templateId !== "E" || !day.templateId) options.push(["recovery", "改做 E 恢復"]);
+    options.push(["rest", "今天休息"]);
+  }
+  if (!r.choice || !options.some(([v]) => v === r.choice)) r.choice = defaultChoice(res.decision);
+  if (!options.some(([v]) => v === r.choice)) r.choice = options[0][0];
+  $t("trChoices").innerHTML = options.map(([v, t]) => `<button type="button" class="tr-choice${v === r.choice ? " on" : ""}" data-v="${v}">${t}${v === defaultChoice(res.decision) ? "（建議）" : ""}</button>`).join("");
+}
+
+function onReadyChange() {
+  const day = trainingDay(tr.program, tr.overrides, tr.date);
+  if (!day) return;
+  readyState(tr.date).choice = ""; // 輸入變了 → 回到建議的選項
+  renderSuggestion(day);
+  renderPlan(day, false, null);
+  renderRecordForm(day, null, true);
+}
+$t("trFatigue").addEventListener("click", e => { const b = e.target.closest(".seg-btn"); if (!b) return; const r = readyState(tr.date); r.fatigue = r.fatigue === b.dataset.v ? "" : b.dataset.v; document.querySelectorAll("#trFatigue .seg-btn").forEach(x => x.classList.toggle("on", x.dataset.v === r.fatigue)); onReadyChange(); });
+$t("trMorning").addEventListener("click", e => { const b = e.target.closest(".seg-btn"); if (!b) return; const r = readyState(tr.date); r.morningChange = r.morningChange === b.dataset.v ? "" : b.dataset.v; document.querySelectorAll("#trMorning .seg-btn").forEach(x => x.classList.toggle("on", x.dataset.v === r.morningChange)); onReadyChange(); });
+$t("trPain").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const r = readyState(tr.date); r.pain = r.pain === b.dataset.v ? "" : b.dataset.v; $t("trPain").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.v === r.pain)); onReadyChange(); });
+$t("trPainMorning").addEventListener("change", e => { readyState(tr.date).painMorning = e.target.value; });
+$t("trPoorSleep").addEventListener("change", e => { readyState(tr.date).poorSleep = e.target.checked; onReadyChange(); });
+document.querySelectorAll("#trReadyForm [data-warn]").forEach(c => c.addEventListener("change", () => {
+  const w = readyState(tr.date).warnings;
+  if (c.checked) w.add(c.dataset.warn); else w.delete(c.dataset.warn);
+  onReadyChange();
+}));
+$t("trChoices").addEventListener("click", e => {
+  const b = e.target.closest(".tr-choice"); if (!b) return;
+  readyState(tr.date).choice = b.dataset.v;
+  const day = trainingDay(tr.program, tr.overrides, tr.date);
+  $t("trChoices").querySelectorAll(".tr-choice").forEach(x => x.classList.toggle("on", x === b));
+  renderPlan(day, false, null);
+  renderRecordForm(day, null, true);
+});
+$t("trReadyForm").addEventListener("submit", e => e.preventDefault());
+
+// ---- 菜單 ----
+function currentChoice(day, saved) {
+  if (saved && !tr.editing) return saved.choice || "normal";
+  return readyState(day.date).choice || "normal";
+}
+
+function renderPlan(day, isFuture, saved) {
+  const card = $t("trPlanCard");
+  if (!day || (!day.templateId && day.active)) { card.classList.add("hidden"); return; }
+  // 打球取消的空白日：顯示 E 讓人選做
+  const offDay = !day.active;
+  const choice = offDay ? "recovery" : currentChoice(day, saved);
+  if (choice === "stop") { card.classList.add("hidden"); return; }
+  const plan = buildDayPlan(offDay ? "E" : day.templateId, choice);
+  if (!plan) { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  const t = WORKOUT_TEMPLATES[plan.templateId];
+  const label = choice === "rest" ? "休息日（選做坐姿協調）" : `${plan.templateId} ${t.title}`;
+  $t("trPlanTitle").textContent = (offDay ? "選做：" : choice !== "normal" ? "調整後：" : "") + label;
+  const secs = planSeconds(plan);
+  const meta = [];
+  if (choice !== "rest") meta.push(`約 ${Math.round(secs / 60)} 分鐘`);
+  if (choice !== "normal" && !offDay && day.templateId) meta.push(`原定：${day.templateId} ${WORKOUT_TEMPLATES[day.templateId].title} 20 分`);
+  if (plan.note) meta.push(plan.note);
+  if (t && t.note && choice !== "rest") meta.push(t.note);
+  if (isFuture) meta.push("還沒到：先看看內容，當天再評估與記錄。");
+  $t("trPlanMeta").textContent = meta.join("　");
+  $t("trConcept").innerHTML = t && t.concept && choice !== "rest" ? `<button type="button" class="tr-concept" data-art="${t.concept}" aria-label="放大概念圖">${trainingSvg(t.concept, { compact: false })}</button>` : "";
+
+  const parts = { warmup: "暖身", main: plan.stationSec ? `主訓練：每站 ${plan.stationSec} 秒（含休息與換邊）× ${plan.rounds} 輪` : "主訓練", cooldown: "緩和" };
+  let html = "", lastPart = "";
+  plan.items.forEach(it => {
+    if (it.part !== lastPart) { html += `<div class="tr-part">${parts[it.part]}</div>`; lastPart = it.part; }
+    const e = EXERCISES[it.id];
+    const art = trainingSvg(exerciseArtKey(e), { compact: true });
+    const alts = (e.alternatives || []).filter(a => EXERCISES[a]);
+    html += `<div class="tr-ex${it.removed ? " tr-ex-removed" : ""}">
+      <button type="button" class="tr-thumb" data-ex="${e.id}" aria-label="放大 ${escapeHtml(e.nameZh)} 圖解">${art || `<span class="tr-noart">${escapeHtml(e.nameZh)}</span>`}</button>
+      <div class="tr-ex-body">
+        <div class="tr-ex-name">${/^[A-E]\d/.test(e.id) ? `<span class="tr-ex-id">${e.id}</span>` : ""}${escapeHtml(e.nameZh)} <span class="tr-ex-en">${escapeHtml(e.nameEn)}</span></div>
+        <div class="tr-ex-dose">${it.removed ? "今天拿掉" : escapeHtml(doseText(it.dose) + (it.perRound ? "／輪" : "") + (it.workSec ? `（練 ${it.workSec} 秒／休 ${it.restSec} 秒）` : ""))}${e.tempo && !it.removed ? `<span class="tr-ex-tempo">${escapeHtml(e.tempo)}</span>` : ""}</div>
+        ${it.part !== "main" ? "" : `<div class="tr-ex-meta">${escapeHtml(e.muscles.join("、"))}${e.resistance ? `・${escapeHtml(e.resistance)}` : ""}</div>`}
+        ${it.note ? `<div class="tr-ex-note">${escapeHtml(it.note)}</div>` : ""}
+        ${alts.length && !it.removed ? `<div class="tr-ex-alt">沒有固定點：${alts.map(a => `<button type="button" class="tr-link" data-ex="${a}">${escapeHtml(EXERCISES[a].nameZh)}</button>`).join("、")}</div>` : ""}
+      </div>
+    </div>`;
+  });
+  $t("trPlan").innerHTML = html;
+}
+
+// 圖解放大：點小圖、概念圖或替代動作連結
+document.addEventListener("click", e => {
+  const exBtn = e.target.closest("[data-ex]");
+  const conceptBtn = e.target.closest("[data-art]");
+  if (exBtn && (exBtn.closest("#trPlan") || exBtn.closest("#trArtBody"))) openArt(exBtn.dataset.ex);
+  else if (conceptBtn) openConcept(conceptBtn.dataset.art);
+});
+function openArt(id) {
+  const e = EXERCISES[id];
+  if (!e) return;
+  const art = trainingSvg(exerciseArtKey(e));
+  const list = (title, arr) => arr && arr.length ? `<div class="tr-art-sec"><div class="tr-art-h">${title}</div><ul>${arr.map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul></div>` : "";
+  const alts = (e.alternatives || []).filter(a => EXERCISES[a]);
+  $t("trArtTitle").textContent = e.nameZh;
+  $t("trArtBody").innerHTML = `<div class="tr-art-big">${art || "圖解待補"}</div>
+    <div class="tr-art-meta">${escapeHtml(e.nameEn)}・${escapeHtml(doseText(e.dose))}${e.tempo ? `・${escapeHtml(e.tempo)}` : ""}</div>
+    <div class="tr-art-meta">${escapeHtml(e.muscles.join("、"))}${e.resistance ? `・${escapeHtml(e.resistance)}` : ""}</div>
+    <p class="tr-art-pb">🏓 ${escapeHtml(e.pickleball)}</p>
+    ${list("要領", e.cues)}${list("常見錯誤", e.mistakes)}${list("安全", e.safety)}
+    ${e.regression || e.progression ? `<div class="tr-art-sec"><div class="tr-art-h">降階／進階</div><ul>${e.regression ? `<li>降階：${escapeHtml(e.regression)}</li>` : ""}${e.progression ? `<li>進階：${escapeHtml(e.progression)}</li>` : ""}</ul></div>` : ""}
+    ${e.note ? `<p class="tr-info-line">※ ${escapeHtml(e.note)}</p>` : ""}
+    ${alts.length ? `<div class="tr-art-sec"><div class="tr-art-h">替代動作</div>${alts.map(a => `<button type="button" class="tr-link" data-ex="${a}">${escapeHtml(EXERCISES[a].nameZh)}</button>`).join("　")}</div>` : ""}`;
+  $t("trArtModal").classList.remove("hidden");
+}
+function openConcept(key) {
+  $t("trArtTitle").textContent = "概念圖";
+  $t("trArtBody").innerHTML = `<div class="tr-art-big">${trainingSvg(key)}</div>`;
+  $t("trArtModal").classList.remove("hidden");
+}
+$t("trArtClose").addEventListener("click", () => $t("trArtModal").classList.add("hidden"));
+$t("trArtModal").addEventListener("click", e => { if (e.target.id === "trArtModal") $t("trArtModal").classList.add("hidden"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $t("trArtModal").classList.add("hidden"); });
+
+// ---- 記錄結果 ----
+function renderRecordForm(day, saved, keepValues) {
+  const homeOn = !!day.templateId || !day.active; // 空白日也能記選做的 E／C
+  $t("trHomeFields").classList.toggle("hidden", !homeOn);
+  $t("trPickleFields").classList.toggle("hidden", !day.pickle);
+  ["trRpe", "trPkRpe", "trPainAfter"].forEach(id => fillSelect($t(id), 0, 10));
+  ["trPkDrive", "trPkBrake", "trPkHands"].forEach(id => fillSelect($t(id), 1, 5, { suffix: " 分" }));
+  const choice = saved && !tr.editing ? saved.choice : readyState(day.date).choice || "normal";
+  const st = $t("trStatus");
+  const opts = choice === "stop" ? [["stopped", "停止（警訊）"]]
+    : [["completed", "完成"], ["reduced", "降量完成"], ["recovery", "改做恢復"], ["rest", "依評估休息"], ["skipped", "略過（沒做）"]];
+  const prev = st.value;
+  st.innerHTML = opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  const plan = day.templateId || !day.active ? buildDayPlan(day.templateId || "E", !day.active ? "recovery" : choice === "stop" ? "rest" : choice) : null;
+  if (saved && tr.editing && !keepValues) {
+    st.value = saved.status === "pickleball" ? "skipped" : saved.status;
+    $t("trMinutes").value = saved.minutes;
+    $t("trRpe").value = saved.rpe === "" ? "" : String(saved.rpe);
+    $t("trPainAfter").value = saved.painAfter === "" ? "" : String(saved.painAfter);
+    $t("trNote").value = saved.note || "";
+    const pk = parseJson(saved.pickleJson) || {};
+    $t("trPkMinutes").value = pk.minutes || "";
+    $t("trPkRpe").value = pk.rpe ? String(pk.rpe) : "";
+    $t("trPkDrive").value = pk.drive ? String(pk.drive) : "";
+    $t("trPkBrake").value = pk.brake ? String(pk.brake) : "";
+    $t("trPkHands").value = pk.hands ? String(pk.hands) : "";
+  } else {
+    st.value = !day.active ? "recovery" : statusForChoice(choice);
+    if (!st.value) st.value = prev || opts[0][0];
+    const mins = plan && ["completed", "reduced", "recovery"].includes(st.value) ? Math.round(planSeconds(plan) / 60) : "";
+    if (!keepValues || !$t("trMinutes").dataset.touched) $t("trMinutes").value = mins;
+    if (day.pickle && !$t("trPkMinutes").value) $t("trPkMinutes").value = 120;
+  }
+  $t("trRecordMsg").textContent = "";
+}
+$t("trMinutes").addEventListener("input", e => { e.target.dataset.touched = "1"; });
+$t("trStatus").addEventListener("change", e => {
+  if (["rest", "skipped", "stopped"].includes(e.target.value)) { $t("trMinutes").value = ""; $t("trRpe").value = ""; }
+});
+
+$t("trRecordForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const day = trainingDay(tr.program, tr.overrides, tr.date);
+  if (!day) return;
+  const r = readyState(tr.date);
+  const res = decideReadiness(readinessInput(tr.date));
+  const choice = r.choice || defaultChoice(res.decision);
+  const homeOn = !!day.templateId || !day.active;
+  let status = homeOn ? $t("trStatus").value : "pickleball";
+  const pk = day.pickle ? {
+    minutes: $t("trPkMinutes").value, rpe: $t("trPkRpe").value, drive: $t("trPkDrive").value, brake: $t("trPkBrake").value, hands: $t("trPkHands").value,
+  } : null;
+  if (pk && pk.minutes !== "" && !/^\d+$/.test(String(pk.minutes))) { $t("trRecordMsg").textContent = "打球分鐘要是整數"; return; }
+  if (homeOn && day.pickle && status === "skipped" && pk && pk.minutes) status = "pickleball"; // 打球日只打球、沒做選做菜單
+  const templateId = !day.active ? "E" : (choice === "recovery" ? "E" : day.templateId);
+  const planned = day.templateId ? buildDayPlan(day.templateId, "normal") : null;
+  const adjusted = homeOn && (choice !== "normal" || !day.active) ? buildDayPlan(day.templateId || "E", !day.active ? "recovery" : choice === "stop" ? "rest" : choice) : null;
+  const params = {
+    programId: tr.program.id, date: tr.date,
+    kind: day.templateId && day.pickle ? "both" : day.pickle ? "pickleball" : day.templateId ? "home" : "none",
+    templateId: homeOn && !["rest", "skipped", "stopped"].includes(status) ? templateId || "" : (day.templateId || ""),
+    libraryVersion: TRAINING_LIBRARY_VERSION,
+    painMorning: r.painMorning, morningChange: r.morningChange, painBefore: r.pain, painAfter: $t("trPainAfter").value,
+    fatigue: r.fatigue, poorSleep: $t("trPoorSleep").checked, warnings: [...r.warnings].join(","),
+    suggestion: res.decision, reasons: res.reasons.join("；"), choice,
+    plannedJson: planned ? JSON.stringify(planned) : "", adjustedJson: adjusted ? JSON.stringify(adjusted) : "", actualJson: "",
+    status, minutes: homeOn ? $t("trMinutes").value : "", rpe: homeOn ? $t("trRpe").value : "",
+    pickleJson: pk && pk.minutes ? JSON.stringify(pk) : "", note: $t("trNote").value.trim(),
+  };
+  if (res.decision === "STOP" && status !== "stopped") {
+    if (!(await showConfirm("評估有警訊（建議停止）。確定要記成有訓練嗎？"))) return;
+  }
+  setFormBusy(form, true);
+  try {
+    applyTraining(await api("saveTrainingDay", params));
+    tr.editing = false;
+    delete tr.ready[tr.date];
+    $t("trMinutes").dataset.touched = "";
+    render();
+    showToast(status === "skipped" ? "記下了（略過不打卡）" : "記下了，今日訓練已打卡");
+  } catch (err) {
+    $t("trRecordMsg").textContent = err.message;
+  } finally {
+    setFormBusy(form, false);
+  }
+});
+
+// ====== 週曆 ======
+function cellInfo(ds) {
+  const day = trainingDay(tr.program, tr.overrides, ds);
+  const s = sessionOn(ds);
+  const letters = [];
+  if (day.templateId) letters.push(day.templateId);
+  if (day.pickle) letters.push("球");
+  let mark = "", cls = "";
+  if (s) {
+    mark = { completed: "✓", reduced: "↓", recovery: "恢", rest: "休", skipped: "略", stopped: "停", pickleball: "✓" }[s.status] || "";
+    cls = { completed: "ok", pickleball: "ok", reduced: "reduced", recovery: "recovery", rest: "rest", skipped: "skip", stopped: "stop" }[s.status] || "";
+  } else if (!day.active) { mark = day.pickleDefault ? "✕" : ""; cls = "off"; }
+  return { day, letters: letters.join("＋") || "—", mark, cls };
+}
+
+function renderWeek() {
+  $t("trWeekCard").classList.remove("hidden");
+  const dates = trainingProgramDates(tr.program);
+  const today = todayStr();
+  const homeDays = dates.filter(d => trainingDay(tr.program, tr.overrides, d).templateId);
+  const pickleDays = dates.filter(d => trainingDay(tr.program, tr.overrides, d).pickle);
+  const done = st => ["completed", "reduced", "recovery"].includes(st);
+  const homeDone = homeDays.filter(d => { const s = sessionOn(d); return s && done(s.status); }).length;
+  const homeRest = homeDays.filter(d => { const s = sessionOn(d); return s && ["rest", "stopped"].includes(s.status); }).length;
+  const pickleDone = pickleDays.filter(d => { const s = sessionOn(d); return s && parseJson(s.pickleJson)?.minutes; }).length;
+  const cur = trainingDay(tr.program, tr.overrides, today);
+  const pct = homeDays.length ? Math.round(homeDone / homeDays.length * 100) : 0;
+  $t("trProgress").innerHTML = `
+    <div class="tr-prog-head">${cur ? `第 ${cur.week} 週 / ${tr.program.weeks}・${TRAINING_PHASES[cur.week - 1].theme}` : today < tr.program.startDate ? `${fmtDay(tr.program.startDate)} 開始` : "這一期已結束"}</div>
+    <div class="tr-bar" role="img" aria-label="居家完成 ${homeDone} / ${homeDays.length}"><span style="width:${pct}%"></span></div>
+    <div class="tr-info-line">居家完成 ${homeDone} / ${homeDays.length}（依評估休息 ${homeRest} 次，不算缺課）・打球記錄 ${pickleDone} / ${pickleDays.length}</div>`;
+
+  const start = String(tr.program.startDate);
+  let html = `<div class="tr-grid-row tr-grid-head"><span></span>${Array.from({ length: 7 }, (_, i) => `<span>${WEEKDAY_ZH[trWeekday(trDateAdd(start, i))]}</span>`).join("")}</div>`;
+  for (let w = 0; w < (Number(tr.program.weeks) || 8); w++) {
+    html += `<div class="tr-grid-row"><span class="tr-grid-w">W${w + 1}</span>`;
+    for (let i = 0; i < 7; i++) {
+      const ds = trDateAdd(start, w * 7 + i);
+      const c = cellInfo(ds);
+      const future = ds > today;
+      html += `<button type="button" class="tr-cell tr-c-${c.cls || (future ? "future" : "none")}${ds === today ? " tr-c-today" : ""}" data-day="${ds}" aria-label="${fmtDay(ds)} ${c.letters} ${c.mark}">
+        <span class="tr-c-date">${Number(ds.slice(5, 7))}/${Number(ds.slice(8, 10))}</span><span class="tr-c-l">${c.letters}</span><span class="tr-c-m">${c.mark}</span></button>`;
+    }
+    html += `</div>`;
+  }
+  $t("trGrid").innerHTML = html;
+  $t("trPhases").innerHTML = TRAINING_PHASES.map(p => `<li class="${cur && cur.week === p.week ? "on" : ""}"><b>W${p.week} ${p.theme}</b>（RPE ≤ ${p.rpeCap}）${escapeHtml(p.focus)}</li>`).join("");
+}
+$t("trGrid").addEventListener("click", e => {
+  const b = e.target.closest("[data-day]"); if (!b) return;
+  tr.date = b.dataset.day; tr.tab = "day"; tr.editing = false;
+  history.replaceState(null, "", `#day=${tr.date}`);
+  render();
+  window.scrollTo(0, 0);
+});
+$t("trEndProgram").addEventListener("click", async () => {
+  if (!(await showConfirm("結束這一期？紀錄都會保留，之後可以開新的一期。"))) return;
+  try {
+    applyTraining(await api("endTrainingProgram", { id: tr.program.id, status: "completed" }));
+    render();
+  } catch (err) { showToast("失敗：" + err.message, { error: true }); }
+});
+
+// ====== 成果測試 ======
+const TEST_FIELDS = PERFORMANCE_TESTS.flatMap(t => t.perSide ? [{ ...t, side: "L", label: t.label + "（左腳）" }, { ...t, side: "R", label: t.label + "（右腳）" }] : [{ ...t, side: "" }]);
+
+function testValue(week, key, side) {
+  const r = tr.tests.find(x => x.programId === tr.program.id && Number(x.weekIndex) === week && x.testKey === key && String(x.side || "") === side);
+  return r && r.value !== "" ? Number(r.value) : null;
+}
+
+function renderTests() {
+  $t("trTestsCard").classList.remove("hidden");
+  const weeks = PERFORMANCE_TEST_WEEKS;
+  let html = `<table class="tr-test-table"><thead><tr><th>項目</th>${weeks.map(w => `<th>W${w}</th>`).join("")}<th>變化</th></tr></thead><tbody>`;
+  TEST_FIELDS.forEach(f => {
+    const vals = weeks.map(w => testValue(w, f.key, f.side));
+    const known = vals.filter(v => v !== null);
+    // 只有第一次與最近一次都有值才算變化；缺值不顯示進步
+    const first = vals[0], last = [...vals].reverse().find(v => v !== null);
+    const lastIdx = vals.lastIndexOf(last);
+    const diff = first !== null && last != null && lastIdx > 0 ? Math.round((last - first) * 10) / 10 : null;
+    html += `<tr><td>${escapeHtml(f.label)}<span class="tr-unit">${escapeHtml(f.unit)}</span></td>${vals.map(v => `<td>${v === null ? "—" : v}</td>`).join("")}<td>${diff === null ? "—" : (diff > 0 ? "+" : "") + diff}</td></tr>`;
+    void known;
+  });
+  html += `</tbody></table><p class="tr-info-line">「—」＝沒測。變化只在 W1 和之後某一次都有值時才算。</p>`;
+  $t("trTestTable").innerHTML = html;
+
+  const wsel = $t("trTestWeek");
+  if (!wsel.options.length) {
+    wsel.innerHTML = weeks.map(w => `<option value="${w}">W${w}</option>`).join("");
+    const cur = trainingDay(tr.program, tr.overrides, todayStr());
+    wsel.value = String(weeks.filter(w => !cur || w <= cur.week).pop() || weeks[0]);
+    $t("trTestDate").value = todayStr();
+  }
+  renderTestInputs();
+}
+function renderTestInputs() {
+  const week = Number($t("trTestWeek").value);
+  $t("trTestInputs").innerHTML = TEST_FIELDS.map(f => {
+    const v = testValue(week, f.key, f.side);
+    return `<label class="mf">${escapeHtml(f.label)}（${escapeHtml(f.unit)}${f.max ? `，最多 ${f.max}` : ""}）
+      <input type="number" inputmode="decimal" min="0" ${f.max ? `max="${f.max}"` : ""} data-key="${f.key}" data-side="${f.side}" value="${v === null ? "" : v}"></label>`;
+  }).join("");
+  const any = tr.tests.find(x => x.programId === tr.program.id && Number(x.weekIndex) === week);
+  const cond = any ? parseJson(any.conditionsJson) || {} : {};
+  $t("trCondShoes").value = cond.shoes || ""; $t("trCondChair").value = cond.chair || ""; $t("trCondBall").value = cond.ball || ""; $t("trCondSupport").value = cond.support || "";
+}
+$t("trTestWeek").addEventListener("change", renderTestInputs);
+$t("trTestForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const items = [...$t("trTestInputs").querySelectorAll("input")].map(i => ({ testKey: i.dataset.key, side: i.dataset.side, value: i.value.trim() }));
+  const conditions = { shoes: $t("trCondShoes").value.trim(), chair: $t("trCondChair").value.trim(), ball: $t("trCondBall").value.trim(), support: $t("trCondSupport").value };
+  setFormBusy(form, true);
+  try {
+    applyTraining(await api("saveTrainingTests", { programId: tr.program.id, weekIndex: $t("trTestWeek").value, date: $t("trTestDate").value, items: JSON.stringify(items), conditionsJson: JSON.stringify(conditions) }));
+    render();
+    showToast("測試存好了");
+  } catch (err) {
+    $t("trTestMsg").textContent = err.message;
+  } finally {
+    setFormBusy(form, false);
+  }
+});
+
+// ====== Boot ======
+initAuth();

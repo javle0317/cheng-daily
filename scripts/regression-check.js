@@ -48,7 +48,7 @@ check('"1,0" → null', charts.parseStrictNumber("1,0") === null);
 check("escapeHtml 跳脫標籤與引號", charts.escapeHtml('<img onerror="x">&\'') === "&lt;img onerror=&quot;x&quot;&gt;&amp;&#39;");
 
 console.log("前端：習慣連續天數");
-const app = loadFrontend(["shared.js", "app.js"], "// ====== Boot ======");
+const app = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======");
 const day = off => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + off); return app.toDateStr(d); };
 // let/const 宣告的頂層變數不會變成 context 的屬性，要在 context 裡執行程式碼才讀得到
 app.__logs = [];
@@ -61,7 +61,7 @@ check("每日：今天沒做，昨天起連續 3 天 = 3", streakFor([-1, -2, -3
 check("每日：前天漏做就斷", streakFor([0, -2, -3], false) === 1);
 // 固定「今天」= 2026-10-04（週日）：週五 10/2 漏做，週四 10/1、週三 9/30 有做 → 連續天數必須是 0
 {
-  const sun = loadFrontend(["shared.js", "app.js"], "// ====== Boot ======", "2026-10-04T12:00:00");
+  const sun = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======", "2026-10-04T12:00:00");
   sun.__logs = [{ habitId: "h", periodKey: "2026-10-01", count: 1 }, { habitId: "h", periodKey: "2026-09-30", count: 1 }];
   vm.runInContext("state.holidayDates = new Set(); state.habitLogs = __logs;", sun);
   check("僅工作日、週日打開：週五漏做不能被當寬限（連續 0）", sun.computeStreak({ id: "h", target: 1, workdaysOnly: true }) === 0);
@@ -73,7 +73,7 @@ check("每日：前天漏做就斷", streakFor([0, -2, -3], false) === 1);
 
 console.log("前端：習慣暫停（HabitPaused）");
 {
-  const t = loadFrontend(["shared.js", "app.js"], "// ====== Boot ======", "2026-10-07T12:00:00");
+  const t = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======", "2026-10-07T12:00:00");
   const ev = code => vm.runInContext(code, t);
   ev("state.habits = [{ id: 'a', name: '手沖咖啡', frequency: 'daily', workdaysOnly: false, target: 1 }, { id: 'b', name: '週目標', frequency: 'weekly', workdaysOnly: false, target: 3 }]; state.habitPaused = [{ habitId: 'a', pausedAt: '2026-10-07' }];");
   check("isHabitPaused：只認暫停的那個 id", ev("isHabitPaused('a') && !isHabitPaused('b')") === true);
@@ -88,7 +88,7 @@ console.log("前端：習慣暫停（HabitPaused）");
 console.log("前端：旅遊／外宿（跨天行程，自己旅遊期間略過僅工作日的習慣）");
 {
   // 今天固定 2026-10-07（週三）；10/05(一)–10/07(三) 承承旅遊，10/06 君君旅遊不該影響
-  const t = loadFrontend(["shared.js", "app.js"], "// ====== Boot ======", "2026-10-07T12:00:00");
+  const t = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======", "2026-10-07T12:00:00");
   const ev = code => vm.runInContext(code, t);
   ev("state.holidayDates = new Set(); state.trips = [{ id: 't1', owner: 'me', title: '東京', date: '2026-10-05', endDate: '2026-10-07', notes: '' }, { id: 't2', owner: 'wife', title: '台南', date: '2026-10-09', endDate: '2026-10-09', notes: '' }, { id: 't3', owner: '咪嚕', title: '外宿', date: '2026-10-12', endDate: '2026-10-14', notes: '' }];");
   const W = "{ id: 'h', target: 1, workdaysOnly: true }", P = "{ id: 'h', target: 1, workdaysOnly: false }";
@@ -113,7 +113,7 @@ console.log("前端：旅遊／外宿（跨天行程，自己旅遊期間略過�
 console.log("前端：每週／每月連續統計");
 {
   // 固定「今天」= 2026-10-05（週一）。本週 key = 2026-10-05，上週 = 2026-09-28，以此類推
-  const mon = loadFrontend(["shared.js", "app.js"], "// ====== Boot ======", "2026-10-05T12:00:00");
+  const mon = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======", "2026-10-05T12:00:00");
   const setLogs = (logs) => { mon.__logs = logs; vm.runInContext("state.habitLogs = __logs; state.holidayDates = new Set();", mon); };
   const wk = (key, count) => ({ habitId: "w", periodKey: key, count });
   const weekly = { id: "w", frequency: "weekly", target: 3 };
@@ -351,8 +351,8 @@ console.log("全站導覽：每個頁面都有 data-page、APP_NAV 涵蓋所有�
 {
   const nav = loadFrontend(["shared.js"]);
   const items = JSON.parse(vm.runInContext("JSON.stringify(APP_NAV.map(i => [i.key, i.href]))", nav));
-  const pages = ["index.html", "health.html", "bills.html", "pets.html", "recipes.html"];
-  check("APP_NAV 的每個 href 都對應一個存在的頁面，且 6 個頁面都在裡面", items.length === 6 && items.every(([k, href]) => fs.existsSync(path.join(root, href))) && pages.every(p => items.some(([, href]) => href === p)), items);
+  const pages = ["index.html", "health.html", "bills.html", "pets.html", "recipes.html", "training.html"];
+  check("APP_NAV 的每個 href 都對應一個存在的頁面，且 7 個頁面都在裡面", items.length === 7 && items.every(([k, href]) => fs.existsSync(path.join(root, href))) && pages.every(p => items.some(([, href]) => href === p)), items);
   check("每個頁面 body 有 data-page，且值是 APP_NAV 的 key", pages.every(p => { const m = /<body data-page="([a-z]+)"/.exec(read(p)); return m && items.some(([k]) => k === m[1]); }));
   check("首頁有 navIcons 容器、不再手寫四個功能連結；子頁拿掉「← 返回」", read("index.html").includes('id="navIcons"') && !/<a href="(health|bills|pets|recipes)\.html"/.test(read("index.html")) && pages.slice(1).every(p => !read(p).includes("back-link")));
 }
@@ -487,7 +487,7 @@ console.log("匯入 skill（.claude/skills/cheng-daily-import）：每個參考�
 
 console.log("習慣區塊的日期：預設今天、跟行事曆選的日期無關；補打卡最多往前 7 天、不能選未來");
 {
-  const h = loadFrontend(["shared.js", "app.js"], "// ====== Boot ======", "2026-10-19T12:00:00");
+  const h = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======", "2026-10-19T12:00:00");
   const ev = code => vm.runInContext(code, h);
   check("habitDate：預設今天；往前 N 天；超過 7 天夾在 7、負數夾在 0", ev("(state.habitBack = 0, habitDate())") === "2026-10-19" && ev("(state.habitBack = 2, habitDate())") === "2026-10-17" && ev("(state.habitBack = 30, habitDate())") === "2026-10-12" && ev("(state.habitBack = -3, habitDate())") === "2026-10-19");
   check("habitDateLabel：今天／昨天／前天／N 天前", ev("(state.habitBack = 0, habitDateLabel())") === "今天 10/19" && ev("(state.habitBack = 1, habitDateLabel())") === "補登 10/18（昨天）" && ev("(state.habitBack = 2, habitDateLabel())") === "補登 10/17（前天）" && ev("(state.habitBack = 5, habitDateLabel())") === "補登 10/14（5 天前）");
@@ -1205,7 +1205,7 @@ console.log("健康：每週回顧（週一到週日、平均、缺資料）");
 
 console.log("訓練：動作庫與菜單");
 {
-  const trCtx = loadFrontend(["training-library.js", "training-svg.js"]);
+  const trCtx = loadFrontend(["training-library.js", "training-logic.js", "training-svg.js"]);
   // 頂層 const 不會掛在 context 上，用 runInContext 取
   const tr = new Proxy(trCtx, { get: (c, k) => (k in c ? c[k] : vm.runInContext(String(k), c)) });
   const T = tr.WORKOUT_TEMPLATES, EX = tr.EXERCISES;
@@ -1226,6 +1226,59 @@ console.log("訓練：動作庫與菜單");
   check("訓練：每週固定一 A、三 B、四 C、六 D、日 E", JSON.stringify(tr.TRAINING_WEEKDAY_TEMPLATE) === JSON.stringify({ 0: "E", 1: "A", 3: "B", 4: "C", 6: "D" }) && Object.values(T).every(t => tr.TRAINING_WEEKDAY_TEMPLATE[t.day] === t.id));
   check("訓練：8 週主題、RPE 上限 4,4,5,5,6,6,7,5", tr.TRAINING_PHASES.map(p => p.rpeCap).join() === "4,4,5,5,6,6,7,5" && tr.TRAINING_PHASES.every((p, i) => p.week === i + 1));
   check("訓練：需要固定點的動作都有不需固定點的替代", Object.values(EX).filter(e => e.needsAnchor).every(e => (e.alternatives || []).some(a => EX[a] && !EX[a].needsAnchor)));
+}
+
+console.log("訓練：排程、評估、降量（前後端同一條規則）");
+{
+  const tl = loadFrontend(["training-library.js", "training-logic.js"]);
+  const g = k => vm.runInContext(k, tl);
+  const prog = { id: "p1", startDate: "2026-12-07", weeks: 8, pickleDays: "2,5", status: "active" };
+  const days = tl.trainingProgramDates(prog).map(d => tl.trainingDay(prog, [], d));
+  check("排程：12/07 開始 56 天，到 2027-01-31", days.length === 56 && days[55].date === "2027-01-31");
+  check("排程：40 次居家（A–E 各 8）、16 次打球", days.filter(d => d.templateId).length === 40 && days.filter(d => d.pickle).length === 16
+    && ["A", "B", "C", "D", "E"].every(t => days.filter(d => d.templateId === t).length === 8));
+  check("排程：W1＝12/07–12/13，週一是 A；12/31→1/1 跨年週次正確", days[0].templateId === "A" && days[0].week === 1 && days[6].week === 1 && days[7].week === 2
+    && tl.trainingDay(prog, [], "2026-12-31").week === 4 && tl.trainingDay(prog, [], "2027-01-01").week === 4 && tl.trainingDay(prog, [], "2027-01-01").pickle);
+  check("排程：期間外是 null", tl.trainingDay(prog, [], "2026-12-06") === null && tl.trainingDay(prog, [], "2027-02-01") === null && tl.trainingDay(null, [], "2026-12-08") === null);
+  const off = [{ programId: "p1", date: "2026-12-08", action: "pickleOff" }];
+  const d8 = tl.trainingDay(prog, off, "2026-12-08");
+  check("打球取消：12/08 變空白日（不出現今日訓練）", d8.pickle === false && d8.active === false && d8.pickleDefault === true);
+  const on = [{ programId: "p1", date: "2026-12-09", action: "pickleOn" }];
+  const d9 = tl.trainingDay(prog, on, "2026-12-09");
+  check("加開打球：週三同時有 B 與打球、B 是選做", d9.templateId === "B" && d9.pickle && d9.homeOptional);
+  check("別的計畫的例外不影響", tl.trainingDay(prog, [{ programId: "p2", date: "2026-12-08", action: "pickleOff" }], "2026-12-08").pickle === true);
+  // 前後端同一條規則（整期每天 + 例外）
+  const beDays = tl.trainingProgramDates(prog).map(d => be.trainingDay_(prog, off.concat(on), d));
+  check("排程：後端 trainingDay_ 與前端 trainingDay 每天一致", tl.trainingProgramDates(prog).every((d, i) => {
+    const f = tl.trainingDay(prog, off.concat(on), d), b = beDays[i];
+    return f.week === b.week && f.templateId === b.templateId && f.pickle === b.pickle && f.active === b.active;
+  }));
+  check("後端：今日訓練只在有安排的日子出現", be.habitActiveToday_({ id: "training" }, true, false, false) === false && be.habitActiveToday_({ id: "training" }, true, false, true) === true && be.habitActiveToday_({ id: "x" }, true, false, false) === true);
+  check("首頁標籤：打球日／居家（週次）", tl.trainingHabitLabel(tl.trainingDay(prog, [], "2026-12-08")) === "今日訓練・打球日" && tl.trainingHabitLabel(days[17]) === "今日訓練・C 反應協調（W3）");
+
+  const dr = o => tl.decideReadiness(Object.assign({ warnings: [], pain: null, fatigue: "normal", poorSleep: false, morningChange: "same" }, o));
+  check("評估：警訊＋其他條件 → STOP（原因全部列出）", dr({ warnings: ["chest"], pain: 6 }).decision === "STOP" && dr({ warnings: ["chest"], pain: 6 }).reasons.length === 2);
+  check("評估：足底 2→NORMAL、3→REDUCED、4→REDUCED、5→REST", [[2, "NORMAL"], [3, "REDUCED"], [4, "REDUCED"], [5, "REST"]].every(([p, d]) => dr({ pain: p }).decision === d));
+  check("評估：非常累→REST、有點累→REDUCED、睡不好→REDUCED、晨起較痛→REDUCED", dr({ fatigue: "exhausted" }).decision === "REST" && dr({ fatigue: "tired" }).decision === "REDUCED"
+    && dr({ poorSleep: true }).decision === "REDUCED" && dr({ morningChange: "worse" }).decision === "REDUCED" && dr({ sleepQuality: 2 }).decision === "REDUCED" && dr({ sleepQuality: 3 }).decision === "NORMAL");
+  check("評估：疼痛未記錄不是 0，也不觸發", dr({ pain: null }).decision === "NORMAL" && dr({ pain: "" }).decision === "NORMAL");
+  check("晨起較痛連續天數", tl.morningWorseStreak([{ date: "2026-12-08", morningChange: "worse" }, { date: "2026-12-09", morningChange: "worse" }, { date: "2026-12-10", morningChange: "worse" }, { date: "2026-12-07", morningChange: "same" }], "2026-12-10") === 3);
+
+  const EX = g("EXERCISES");
+  const rest = tl.buildDayPlan("A", "rest");
+  check("降量：休息只留不用腳的動作", rest.items.every(i => EX[i.id].footLoad === "none"));
+  const red = tl.buildDayPlan("D", "reduced");
+  check("降量：側向動作拿掉、輪數 2→1、次數約減半", red.items.filter(i => i.removed).map(i => i.id).join() === "D2,D3" && red.rounds === 1
+    && red.items.find(i => i.id === "D1").dose.reps === 3 && red.items.find(i => i.id === "D5").dose.reps === 6);
+  check("降量：不改原定（原定仍是 20 分鐘、2 輪）", tl.planSeconds(tl.buildDayPlan("D", "normal")) === 1200 && tl.buildDayPlan("D", "normal").rounds === 2);
+  check("改做恢復＝E 菜單", tl.buildDayPlan("B", "recovery").templateId === "E" && tl.planSeconds(tl.buildDayPlan("B", "recovery")) === 1200);
+  check("每套原定都是 20 分鐘（含 C／E 分段）", ["A", "B", "C", "D", "E"].every(t => tl.planSeconds(tl.buildDayPlan(t, "normal")) === 1200));
+
+  // 首頁：今日訓練習慣列只在有安排的日子出現
+  const home = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======", "2026-12-08T12:00:00");
+  vm.runInContext(`state.trainingProgram = ${JSON.stringify(prog)}; state.trainingOverrides = ${JSON.stringify(off)};`, home);
+  check("首頁：12/08 打球取消 → 今日訓練不出現；12/09 出現；計畫外不出現", !home.habitActiveOn({ id: "training", frequency: "daily" }, "2026-12-08")
+    && home.habitActiveOn({ id: "training", frequency: "daily" }, "2026-12-09") && !home.habitActiveOn({ id: "training", frequency: "daily" }, "2027-02-01"));
 }
 
 console.log(failed ? `\n${failed} 項失敗` : "\n全部通過");
