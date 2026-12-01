@@ -96,9 +96,12 @@ function renderSetup() {
     box.innerHTML = [1, 2, 3, 4, 5, 6, 0].map(d =>
       `<label class="tr-check"><input type="checkbox" value="${d}" ${def.has(d) ? "checked" : ""}> ${WEEKDAY_ZH[d]}</label>`).join("");
   }
-  if (!$t("trStartDate").value && prev) {
+  // 換了「上一期」（例如同一頁剛結束一期）就重新帶預設開始日，不沿用上一次填的
+  const sd = $t("trStartDate");
+  if (prev && (sd.dataset.from !== key || !sd.value || (minStart && sd.value < minStart))) {
     const t = todayStr();
-    $t("trStartDate").value = nextMonday(minStart && minStart > t ? minStart : t);
+    sd.value = nextMonday(minStart && minStart > t ? minStart : t);
+    sd.dataset.from = key;
   }
 }
 
@@ -512,7 +515,9 @@ function renderRecordForm(day, saved, keepValues) {
     st.value = defaultStatus(day, choice);
     if (!st.value) st.value = opts[0][0];
     const mins = plan && ["completed", "reduced", "recovery"].includes(st.value) ? Math.round(planSeconds(plan) / 60) : "";
-    if (!$t("trMinutes").dataset.touched) $t("trMinutes").value = mins;
+    const act = tr.actual[day.date]; // 這天有逐步模式的結果（還沒存）：分鐘用實際的，跟提示行一致
+    if (act) { $t("trMinutes").value = Math.max(1, Math.round(act.activeSec / 60)); $t("trMinutes").dataset.touched = "1"; }
+    else if (!$t("trMinutes").dataset.touched) $t("trMinutes").value = mins;
     if (day.pickle && !$t("trPkMinutes").value && choice !== "rest" && choice !== "stop") $t("trPkMinutes").value = 120;
     if (choice === "rest" || choice === "stop") $t("trPkMinutes").value = "";
   }
@@ -531,7 +536,8 @@ $t("trStatus").addEventListener("change", e => {
 $t("trRecordForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
-  const day = trainingDay(tr.program, tr.overrides, tr.date);
+  const ds = tr.date; // 送出那一刻的日期：回應回來前就算切到別天，也只清這一天的暫存
+  const day = trainingDay(tr.program, tr.overrides, ds);
   if (!day) return;
   const r = readyState(tr.date);
   const res = decideReadiness(readinessInput(tr.date));
@@ -566,9 +572,9 @@ $t("trRecordForm").addEventListener("submit", async (e) => {
   setFormBusy(form, true);
   try {
     applyTraining(await api("saveTrainingDay", params));
-    tr.editing = false;
-    delete tr.ready[tr.date];
-    delete tr.actual[tr.date];
+    if (tr.date === ds) tr.editing = false;
+    delete tr.ready[ds];
+    delete tr.actual[ds];
     $t("trMinutes").dataset.touched = "";
     render();
     showToast(status === "skipped" ? "記下了（略過不打卡）" : "記下了，今日訓練已打卡");
@@ -586,7 +592,7 @@ function renderMoveButtons(day, saved) {
   const changeable = !!day && !!day.templateId && !recordedOn(day.date);
   show("trMoveBtn", changeable);
   show("trCancelBtn", changeable && !day.movedFrom);
-  if (day && (day.movedTo || day.cancelled) && !(day.movedTo && recordedOn(day.movedTo))) show("trRestoreBtn", true, "恢復成這天做");
+  if (day && (day.movedTo || day.cancelled) && !day.movedFrom && !(day.movedTo && recordedOn(day.movedTo))) show("trRestoreBtn", true, "恢復成這天做");
   else if (changeable && day.movedFrom) show("trRestoreBtn", true, `改回 ${fmtDay(day.movedFrom)}`);
   else show("trRestoreBtn", false);
 }
@@ -608,7 +614,7 @@ $t("trMoveBtn").addEventListener("click", () => {
   const day = trainingDay(tr.program, tr.overrides, tr.date);
   if (!day || !day.templateId) return;
   const original = originalDateOf(day);
-  const cands = moveCandidates(tr.program, tr.overrides, original, todayStr()).filter(d => d !== tr.date).slice(0, 21);
+  const cands = moveCandidates(tr.program, tr.overrides, original, todayStr()).filter(d => d !== tr.date && !recordedOn(d)).slice(0, 21);
   const sel = $t("trMoveDate");
   sel.innerHTML = cands.length ? cands.map(d => {
     const x = trainingDay(tr.program, tr.overrides, d);
@@ -670,9 +676,10 @@ function cellInfo(ds) {
   const s = sessionOn(ds);
   const letters = [];
   if (day.templateId) letters.push(day.templateId);
+  else if (day.movedTo || day.cancelled) letters.push(day.baseTemplate + (day.movedTo ? "→" : "取消")); // 原本的菜單改走／取消：就算還有打球或略過紀錄也看得出來
   if (day.pickle) letters.push("球");
   let mark = "", cls = "";
-  if (!s && (day.movedTo || day.cancelled) && !day.active) return { day, letters: day.baseTemplate, mark: day.movedTo ? "→" : "取消", cls: "off" };
+  if (!s && (day.movedTo || day.cancelled) && !day.active) return { day, letters: letters.join("＋"), mark: "", cls: "off" };
   if (s) {
     mark = { completed: "✓", reduced: "↓", recovery: "恢", rest: "休", skipped: "略", stopped: "停", pickleball: "✓" }[s.status] || "";
     cls = { completed: "ok", pickleball: "ok", reduced: "reduced", recovery: "recovery", rest: "rest", skipped: "skip", stopped: "stop" }[s.status] || "";
@@ -748,7 +755,7 @@ function pgRow(w, it) {
   const done = progressionConfirmed(tr.progressions, tr.program.id, w, it.scope, it.targetId);
   const same = done && done.state === it.state;
   const conf = done
-    ? `<span class="tr-pg-done">已確認${same ? "" : `：${PROGRESSION_STATE_LABEL[done.state] || done.state}（現在建議不同）`} ✓</span>${same ? "" : `<button type="button" class="ghost-btn tr-pg-btn" data-pg="${w}|${it.scope}|${it.targetId}">改確認為現在的建議</button>`}`
+    ? `<span class="tr-pg-done">已確認${same ? "" : `：${escapeHtml(String(PROGRESSION_STATE_LABEL[done.state] || done.state))}（現在建議不同）`} ✓</span>${same ? "" : `<button type="button" class="ghost-btn tr-pg-btn" data-pg="${w}|${it.scope}|${it.targetId}">改確認為現在的建議</button>`}`
     : `<button type="button" class="ghost-btn tr-pg-btn" data-pg="${w}|${it.scope}|${it.targetId}">確認</button>`;
   return `<li class="tr-pg-row" data-lock-key="pg-${w}-${it.scope}-${it.targetId}">
     <div class="tr-pg-head"><span class="tr-pg-name">${escapeHtml(pgItemName(it))}</span>${pgBadge(it.state)}</div>

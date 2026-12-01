@@ -23,7 +23,8 @@ function playerBeep(freq = 880, ms = 120) {
 
 // plan：buildDayPlan 的結果；prev：之前存過的 actual（重做時帶入穩不穩）；onFinish(actual)
 function openPlayer(plan, prev, onFinish) {
-  trPlayer.steps = buildPlayerSteps(plan);
+  // 每一步保留原本的階段：「做完了」只改這一次播放的階段，回上一個重做時用原本的
+  trPlayer.steps = buildPlayerSteps(plan).map(s => ({ ...s, origPhases: s.phases.map(p => ({ ...p })) }));
   if (!trPlayer.steps.length) return;
   trPlayer.si = 0; trPlayer.pi = 0; trPlayer.paused = false; trPlayer.activeMs = 0; trPlayer.beeped = {};
   trPlayer.startedAt = new Date().toISOString();
@@ -45,10 +46,11 @@ function openPlayer(plan, prev, onFinish) {
 function curStep() { return trPlayer.steps[trPlayer.si]; }
 function curPhase() { const s = curStep(); return s && s.phases[trPlayer.pi]; }
 
-function startPhase() {
+// from：這一段從什麼時候開始算（預設現在；計時自然跑完時用上一段的結束時間，背景跨過好幾段回來也能接上）
+function startPhase(from) {
   const ph = curPhase();
   if (!ph) return;
-  trPlayer.phaseEnd = Date.now() + ph.seconds * 1000;
+  trPlayer.phaseEnd = (from || Date.now()) + ph.seconds * 1000;
   trPlayer.pausedLeft = ph.seconds * 1000;
   trPlayer.beeped = {};
   renderPlayer();
@@ -66,28 +68,39 @@ function playerTick() {
   const sec = Math.ceil(left / 1000);
   const ph = curPhase();
   if (ph && sec <= 3 && sec >= 1 && !trPlayer.beeped[sec]) { trPlayer.beeped[sec] = true; playerBeep(sec === 1 ? 990 : 740, 70); }
-  if (left <= 0) { playerBeep(520, 220); nextPhase(); return; }
+  if (left <= 0) {
+    const late = now - trPlayer.phaseEnd;
+    if (late < 1500) playerBeep(520, 220); // 背景回來一次補好幾段時不要連響
+    nextPhase(trPlayer.phaseEnd);
+    return;
+  }
   renderTimer();
 }
 
 function markWorked() {
   const s = curStep(), ph = curPhase();
-  if (s && s.part === "main" && ph && (ph.kind === "work" || ph.kind === "reps") && trPlayer.items[s.id]) trPlayer.items[s.id].worked = true;
+  if (s && s.part === "main" && ph && (ph.kind === "work" || ph.kind === "reps") && trPlayer.items[s.id]) {
+    trPlayer.items[s.id].worked = true;
+    trPlayer.items[s.id].skipped = false; // 跳過後又回來做完：算有做
+  }
 }
 
-function nextPhase() {
+function nextPhase(from) {
   markWorked();
   const s = curStep();
-  if (trPlayer.pi < s.phases.length - 1) { trPlayer.pi++; startPhase(); return; }
-  nextStep();
+  if (trPlayer.pi < s.phases.length - 1) { trPlayer.pi++; startPhase(from); return; }
+  nextStep(from);
 }
-function nextStep() {
-  if (trPlayer.si < trPlayer.steps.length - 1) { trPlayer.si++; trPlayer.pi = 0; startPhase(); return; }
+function restoreStep(s) { s.phases = s.origPhases.map(p => ({ ...p })); }
+function nextStep(from) {
+  if (trPlayer.si < trPlayer.steps.length - 1) { trPlayer.si++; trPlayer.pi = 0; restoreStep(curStep()); startPhase(from); return; }
   finishPlayer();
 }
 function prevStep() {
-  if (trPlayer.pi > 0) { trPlayer.pi = 0; startPhase(); return; }
-  if (trPlayer.si > 0) { trPlayer.si--; trPlayer.pi = 0; startPhase(); }
+  if (trPlayer.pi === 0 && trPlayer.si > 0) trPlayer.si--;
+  trPlayer.pi = 0;
+  restoreStep(curStep());
+  startPhase();
 }
 
 // 次數型：做完了 → 這站剩下的時間變成休息
@@ -97,12 +110,12 @@ function repsDone() {
   markWorked();
   const left = Math.round(phaseLeftMs() / 1000);
   const s = curStep();
-  s.phases = [...s.phases.slice(0, trPlayer.pi + 1).map((p, i) => i === trPlayer.pi ? { ...p, seconds: ph.seconds - left } : p), ...(left > 0 ? [{ kind: "rest", seconds: left }] : [])];
+  s.phases = [...s.phases.slice(0, trPlayer.pi + 1).map((p, i) => i === trPlayer.pi ? { ...p, seconds: Math.max(1, ph.seconds - left) } : p), ...(left > 1 ? [{ kind: "rest", seconds: Math.min(left, ph.seconds - 1) }] : [])];
   nextPhase();
 }
 
 function togglePause() {
-  if (trPlayer.paused) { trPlayer.paused = false; trPlayer.phaseEnd = Date.now() + trPlayer.pausedLeft; }
+  if (trPlayer.paused) { trPlayer.paused = false; trPlayer.phaseEnd = Date.now() + trPlayer.pausedLeft; trPlayer.lastTick = Date.now(); } // 暫停的時間不算訓練時間
   else { trPlayer.pausedLeft = phaseLeftMs(); trPlayer.paused = true; }
   renderPlayer();
 }
@@ -119,7 +132,11 @@ function skipStep() {
 
 function finishPlayer() {
   clearInterval(trPlayer.timer);
-  Object.values(trPlayer.items).forEach(v => { if (!v.worked) v.skipped = true; });
+  // 提早結束：正在做的這一段做了 5 秒以上就算有做
+  const ph = curPhase();
+  if (ph && (ph.kind === "work" || ph.kind === "reps") && ph.seconds * 1000 - phaseLeftMs() >= 5000) markWorked();
+  // 有選穩不穩的動作一定是做過的；其他沒做到的才算跳過
+  Object.values(trPlayer.items).forEach(v => { if (v.quality) v.worked = true; v.skipped = !v.worked; });
   renderSummary();
 }
 

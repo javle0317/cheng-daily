@@ -226,7 +226,7 @@ function caFinish(early) {
   ca.saveSec = early ? Math.max(1, Math.min(ca.seconds, Math.round((trToolNow() - ca.t0) / 1000))) : ca.seconds;
   ca.phase = "done";
   const ok = ca.log.filter(x => x === "ok").length;
-  $t("trCaSuccess").value = ok; $t("trCaMiss").value = ca.log.length - ok; $t("trCaMsg").textContent = "";
+  $t("trCaSuccess").value = ok; $t("trCaMissInput").value = ca.log.length - ok; $t("trCaMsg").textContent = "";
   $t("trCaResult").textContent = `${ca.item}・${ca.saveSec} 秒：成功 ${ok}・失誤 ${ca.log.length - ok}（按錯可以在下面改）`;
   caRender();
 }
@@ -256,7 +256,7 @@ $t("trCaForm").addEventListener("submit", async e => {
   e.preventDefault();
   const form = e.currentTarget, ca = trTool.ca;
   if (ca.phase !== "done") return;
-  const s = $t("trCaSuccess").value.trim(), m = $t("trCaMiss").value.trim();
+  const s = $t("trCaSuccess").value.trim(), m = $t("trCaMissInput").value.trim();
   if (!/^\d+$/.test(s) || !/^\d+$/.test(m)) { $t("trCaMsg").textContent = "成功與失誤都要是整數（沒有就填 0）"; return; }
   setFormBusy(form, true);
   try {

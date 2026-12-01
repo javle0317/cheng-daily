@@ -405,7 +405,7 @@ function dispatch_(p) {
 
 // 後端版本：每次改 Code.gs 並且前端需要新行為時加一（前端 shared.js 的 BACKEND_MIN_VERSION 要跟著改），
 // 每個回應都帶 v，前端發現後端比它需要的舊就會提醒「還沒部署到新版本」。
-var BACKEND_VERSION = "2026-12-01.3";
+var BACKEND_VERSION = "2026-12-01.4";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -3436,6 +3436,7 @@ function setTrainingMove(p) {
     var target = trainingDay_(program, others, newDate);
     if (!target) throw new Error("要改去的日子不在這一期");
     if (target.templateId) throw new Error("那天已經有居家菜單");
+    if (recorded(newDate)) throw new Error("那天已經有紀錄，不能把菜單改過去"); // 不然排程有菜單、紀錄卻只有打球，兩邊對不上
   }
   if (mode === "restore") {
     var blocked = others.some(function (o) { return o.programId === program.id && o.action === "move" && String(o.newDate) === date; });

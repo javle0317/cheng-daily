@@ -1525,7 +1525,14 @@ console.log("訓練 P4：反應工具、進階建議、開下一期");
   check("進階：每一項都有合法狀態與原因陣列", r0.items.every(i => ["Progress", "Maintain", "Regress", "Recovery", "Rest"].includes(i.state) && Array.isArray(i.reasons) && i.reasons.length > 0 && ["template", "exercise"].includes(i.scope)));
   check("進階：完成率 100% 但動作只是「普通」→ 不 Progress（完成率高不能單獨觸發）", progressOf(run(mkWeek(1, {}, "ok").concat(mkWeek(2, {}, "ok")), 2)).length === 0);
   check("進階：動作穩但完成率不到 80%（3 完成＋2 降量）→ 不 Progress", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "D" || t === "E" ? { status: "reduced" } : {}))), 2)).length === 0);
-  check("進階：完成率剛好 80%（4/5 完成、1 天依評估休息不算缺課→ 4/4）→ 可以進階", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "E" ? { status: "rest", actualJson: "" } : {}))), 2)).length > 0);
+  check("進階：依評估休息不算缺課（4 完成＋1 休息 → 4/4）→ 可以進階", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "E" ? { status: "rest", actualJson: "" } : {}))), 2)).length > 0);
+  check("進階：完成率剛好 80%（4 完成＋1 降量 → 4/5）→ 可以進階；79% 以下不行（見上一條 3/5）", (() => { const r = run(mkWeek(1).concat(mkWeek(2, t => (t === "E" ? { status: "reduced" } : {}))), 2); return r.stats.rate === 0.8 && progressOf(r).length > 0; })());
+  // codex review 20261201-cheng-daily-training-2 採納的修正
+  check("進階：整週都沒記足底疼痛 → 不進階並說明（沒記錄不是沒痛）", (() => { const r = run(mkWeek(1).concat(mkWeek(2, { painMorning: "", painBefore: "", painAfter: "" })), 2); return progressOf(r).length === 0 && r.blockers.some(b => b.includes("沒有記足底疼痛")); })());
+  check("進階：肌力日都沒記 RPE → 不進階並說明", (() => { const r = run(mkWeek(1).concat(mkWeek(2, t => (["A", "B", "D"].includes(t) ? { rpe: "" } : {}))), 2); return progressOf(r).length === 0 && r.blockers.some(b => b.includes("RPE")); })());
+  check("進階：「略過」那天記的疼痛 3 與晨起較痛照樣算 → 不進階", (() => { const skipDay = { programId: "p1", date: F.trDateAdd("2026-12-07", 7 + 1), templateId: "", status: "skipped", painMorning: 3, morningChange: "worse" }; const r = run(mkWeek(1).concat(mkWeek(2), [skipDay]), 2); return progressOf(r).length === 0 && r.stats.painMax === 3 && r.stats.morningWorse === 1; })());
+  check("進階文字只取下一步：「；」「，再」切開、「A → B → C」只留「A → B」", F.pgFirstStep("先把下降拉到 4 秒；穩了再胸前抱輕物") === "先把下降拉到 4 秒" && F.pgFirstStep("先換較緊的帶子，再加快節奏。") === "先換較緊的帶子"
+    && F.pgFirstStep("雙手扶 → 指尖輕扶 → 不扶 30 秒（支撐物仍在旁邊）。") === "雙手扶 → 指尖輕扶");
   const rpeCapW2 = F.TRAINING_PHASES[1].rpeCap;
   check("RPE 剛好等於上限 → 可以進階；超過上限 1 → 不進階並說明", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "B" ? { rpe: rpeCapW2 } : {}))), 2)).length > 0
     && (() => { const r = run(mkWeek(1).concat(mkWeek(2, t => (t === "B" ? { rpe: rpeCapW2 + 1 } : {}))), 2); return progressOf(r).length === 0 && r.blockers.some(b => b.includes("RPE")) && r.items.filter(i => i.scope === "template").every(i => i.reasons.some(x => x.includes("原因見上方"))); })());
@@ -1650,6 +1657,73 @@ console.log("訓練 P4：反應工具、進階建議、開下一期");
   check("訓練頁：training-progress.js 在 training.js 之前、training-tools.js 在 training.js 之後載入", html4.indexOf("training-progress.js") < html4.indexOf("training.js?") && html4.indexOf("training-tools.js") > html4.indexOf("training.js?"));
   check("工具計時用時間戳（performance.now／timeStamp），不是累加；離開分頁會中斷（stopTools）", /performance\.now/.test(tools4) && /timeStamp/.test(tools4) && /function stopTools/.test(tools4) && /stopTools\(\)/.test(js4) && /visibilitychange/.test(tools4));
   check("工具與進階建議的送出：存檔表單用 setFormBusy、刪除與確認用 withRowLock、Sheet 來的值跳脫", (tools4.match(/setFormBusy\(form, true\)/g) || []).length >= 3 && /withRowLock/.test(tools4) && /withRowLock/.test(js4) && /escapeHtml\(pgItemName/.test(js4) && /trToolEsc\(r\.mode\)/.test(tools4));
+}
+
+console.log("訓練：P2–P4 review 修正（改期、逐步模式、首頁標籤、週分鐘、表單 id、分段匯入）");
+{
+  const tl = loadFrontend(["training-library.js", "training-logic.js"]);
+  const prog = { id: "p1", startDate: "2026-12-07", weeks: 8, pickleDays: "2,5", status: "active" };
+  const moved = [{ programId: "p1", date: "2026-12-07", action: "move", newDate: "2026-12-08" }];
+  check("首頁標籤：改到打球日的菜單不寫「選做」；打球日剛好有固定菜單才寫選做", !tl.trainingHabitLabel(tl.trainingDay(prog, moved, "2026-12-08")).includes("選做")
+    && tl.trainingHabitLabel(tl.trainingDay({ ...prog, pickleDays: "1" }, [], "2026-12-07")).includes("選做"));
+
+  // 後端：不能改到已有紀錄的日子
+  const realRows = be.trainingRows_, realOv = be.trainingOverridesSheet_, realToday = be.todayStr_;
+  let touched = 0;
+  be.todayStr_ = () => "2026-12-07";
+  be.trainingRows_ = name => name === "TrainingPrograms" ? [prog] : name === "TrainingSessions" ? [{ programId: "p1", date: "2026-12-08", status: "pickleball" }] : [];
+  be.trainingOverridesSheet_ = () => { touched++; throw new Error("不該碰到分頁"); };
+  check("改期：要改去的日子已經有紀錄（例如只記了打球）→ 丟錯、沒碰分頁", throws(() => be.setTrainingMove({ programId: "p1", date: "2026-12-07", mode: "move", newDate: "2026-12-08" })) && touched === 0);
+  be.trainingRows_ = realRows; be.trainingOverridesSheet_ = realOv; be.todayStr_ = realToday;
+
+  // 每週分鐘：完成但沒填分鐘 → missing，不能當成 0
+  const st = loadFrontend(["shared.js", "training-library.js", "training-logic.js", "training-stats.js"], "// ====== Auth flow");
+  const ws = st.trainingWeekStats(prog, [{ programId: "p1", date: "2026-12-07", status: "completed", minutes: "" }, { programId: "p1", date: "2026-12-09", status: "completed", minutes: 20 }]);
+  check("每週分鐘：完成但沒填分鐘記成「不完整」，圖上標「+?」而不是當 0", ws[0].missing === 1 && ws[0].home === 20 && st.trainingMinutesChart(ws).svg.includes("20+?"));
+
+  // 訓練頁 HTML：id 不能重複（拋接的失誤按鈕和輸入框曾共用 id，存到錯的值）
+  const ids = [...read("training.html").matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
+  check("training.html 沒有重複的 id", dup.length === 0, dup);
+
+  // 健康頁四肢分段：真的跑 health-body.js 產生欄位對應的那段，15 個輸入框都對到後端的鍵
+  const hb = read("health-body.js");
+  const gen = /\["muscle", "ref", "fat"\]\.forEach[\s\S]*?\}\)\);/.exec(hb);
+  const map = {};
+  if (gen) vm.runInNewContext(gen[0], { FIELD_MAP: map });
+  const segKeys2 = [...(/var INBODY_SEGMENT_FIELDS = \[([^\]]*)\]/.exec(read("apps-script/Code.gs")) || [, ""])[1].matchAll(/"(\w+)"/g)].map(m => m[1]);
+  check("體組成四肢分段：health-body.js 實際產生的 15 個輸入框 id → 欄位，跟後端 15 欄一模一樣，且頁面都有那個輸入框", !!gen && Object.keys(map).length === 15
+    && JSON.stringify(Object.values(map).sort()) === JSON.stringify(segKeys2.slice().sort()) && Object.keys(map).every(id => read("health.html").includes(`id="${id}"`)), map);
+
+  // 逐步模式（在假的 DOM 下跑真的 training-player.js）
+  const pl = loadFrontend(["shared.js", "training-library.js", "training-logic.js", "training-svg.js", "training-player.js"], "// ====== Auth flow");
+  pl.setInterval = () => 1; pl.clearInterval = () => {};
+  const P = k => vm.runInContext(k, pl);
+  const plan = pl.buildDayPlan("A", "normal");
+  pl.openPlayer(plan, null, () => {});
+  const idxOf = (id, nth = 0) => P("trPlayer.steps").map((s, i) => s.id === id ? i : -1).filter(i => i >= 0)[nth];
+  // 跳過 A4 兩輪，再回到第 2 輪 A4 做完
+  P(`trPlayer.si = ${idxOf("A4", 0)}; trPlayer.pi = 0; startPhase(); skipStep();`);
+  P(`trPlayer.si = ${idxOf("A4", 1)}; trPlayer.pi = 0; startPhase(); skipStep();`);
+  const skippedBefore = P("trPlayer.items.A4.skipped");
+  P(`trPlayer.si = ${idxOf("A4", 1)}; trPlayer.pi = 0; startPhase(); markWorked();`);
+  check("逐步模式：跳過後回來做完 → 不再算跳過", skippedBefore === true && P("trPlayer.items.A4.skipped") === false && P("trPlayer.items.A4.worked") === true);
+  // 「做完了」縮短這一站，回上一個重做時恢復原本時間
+  P(`trPlayer.si = ${idxOf("A1", 0)}; trPlayer.pi = 0; startPhase(); trPlayer.phaseEnd = Date.now() + 70000; repsDone();`);
+  const shortened = P("trPlayer.steps[" + idxOf("A1", 0) + "].phases[0].seconds");
+  P("prevStep();");
+  check("逐步模式：按「做完了」只改這一次；回上一個重做時恢復原本 90 秒", shortened <= 21 && P("curStep().id") === "A1" && P("curStep().phases[0].seconds") === 90 && P("curStep().phases.length") === 1);
+  // 背景回來：照時間戳一段一段補上（C1：練 30／休 30 交替）
+  const pc = pl.buildDayPlan("C", "normal");
+  pl.openPlayer(pc, null, () => {});
+  P(`trPlayer.si = ${P("trPlayer.steps").findIndex(s => s.id === "C1")}; trPlayer.pi = 0; startPhase(); trPlayer.phaseEnd = Date.now() - 70000; trPlayer.lastTick = Date.now();`);
+  for (let i = 0; i < 6; i++) P("playerTick();");
+  const left = P("phaseLeftMs()");
+  check("逐步模式：背景跨過好幾段，回來照時間軸補上（落在第 4 段休息、剩約 20 秒）", P("trPlayer.pi") === 3 && P("curPhase().kind") === "rest" && left > 15000 && left <= 20500, { pi: P("trPlayer.pi"), left });
+  // 提早結束：正在做的這段做了 5 秒以上算有做；有選穩不穩的算有做
+  pl.openPlayer(plan, null, () => {});
+  P(`trPlayer.si = ${idxOf("A2", 0)}; trPlayer.pi = 0; startPhase(); trPlayer.phaseEnd = Date.now() + 60000; trPlayer.items.A3.quality = "ok"; finishPlayer();`);
+  check("逐步模式：提早結束時，正在做的動作（做了 30 秒）與有選穩不穩的動作都不算跳過；沒碰的才算", P("trPlayer.items.A2.skipped") === false && P("trPlayer.items.A3.skipped") === false && P("trPlayer.items.A5.skipped") === true);
 }
 
 console.log(failed ? `\n${failed} 項失敗` : "\n全部通過");

@@ -15,7 +15,13 @@ const PG_MIN_RATE = 0.8; // 居家完成率門檻（完成＝「完成」，不�
 const PG_MIN_SAMPLES = 2; // 動作逐步模式至少要有幾次紀錄
 const PROGRESSION_STATE_LABEL = { Progress: "可以進階", Maintain: "維持", Regress: "先降階", Recovery: "多留恢復", Rest: "先休息" };
 
-function pgFirstStep(text) { return String(text || "").split("；")[0].trim(); }
+// 進階文字只取「下一步」：先切「；」，再切「，再／，然後」；「A → B → C」這種一串的只取「A → B」
+function pgFirstStep(text) {
+  let t = String(text || "").split("；")[0].trim();
+  t = t.split(/，(?:再|然後)/)[0].trim();
+  if (t.includes("→")) { const p = t.split("→").map(x => x.trim()).filter(Boolean); t = p.length > 1 ? `${p[0]} → ${p[1]}` : p[0]; }
+  return t.replace(/。$/, "");
+}
 
 // input: { program, overrides, sessions, tests, progressions（已確認的，選填）, week(1 起算), today }
 // 回傳 { week, cap, state, stats, blockers[], items:[{ scope:"template"|"exercise", targetId, state, reasons[], change }] }
@@ -27,11 +33,14 @@ function suggestProgression(input) {
   const cap = phase ? phase.rpeCap : null;
   const start = trDateAdd(String(program.startDate), (week - 1) * 7);
   const dates = Array.from({ length: 7 }, (_, i) => trDateAdd(start, i));
-  const mine = (sessions || []).filter(s => s.programId === program.id && s.status !== "skipped");
-  const byDate = {};
+  const all = (sessions || []).filter(s => s.programId === program.id);
+  const mine = all.filter(s => s.status !== "skipped");
+  const byDate = {}, byDateAll = {};
   mine.forEach(s => { byDate[String(s.date)] = s; });
+  all.forEach(s => { byDateAll[String(s.date)] = s; });
   const days = dates.map(d => trainingDay(program, overrides, d)).filter(Boolean);
   const wk = dates.map(d => byDate[d]).filter(Boolean);
+  const wkAll = dates.map(d => byDateAll[d]).filter(Boolean); // 含「略過」：沒做訓練，但那天記的疼痛、晨起變化仍是身體訊號
 
   // ---- 數字 ----
   const scheduled = days.filter(d => d.templateId && d.date <= today);
@@ -40,21 +49,23 @@ function suggestProgression(input) {
   const effective = scheduled.length - excused;
   const rate = effective > 0 ? full / effective : null;
   const homeDone = wk.filter(s => PG_HOME_DONE.includes(s.status)).length;
-  const painVals = wk.flatMap(s => [trNum(s.painMorning), trNum(s.painBefore), trNum(s.painAfter)]).filter(v => v !== null);
+  const painVals = wkAll.flatMap(s => [trNum(s.painMorning), trNum(s.painBefore), trNum(s.painAfter)]).filter(v => v !== null);
   const painMax = painVals.length ? Math.max(...painVals) : null;
-  const morningWorse = wk.filter(s => s.morningChange === "worse").length;
+  const morningWorse = wkAll.filter(s => s.morningChange === "worse").length;
   const rpeOver = wk.filter(s => TR_STRENGTH_DAYS.includes(s.templateId) && cap !== null && trNum(s.rpe) !== null && trNum(s.rpe) > cap).length;
+  const strengthDone = wk.filter(s => TR_STRENGTH_DAYS.includes(s.templateId) && PG_HOME_DONE.includes(s.status));
+  const rpeMissing = strengthDone.length > 0 && strengthDone.every(s => trNum(s.rpe) === null);
   const stopped = wk.filter(s => s.status === "stopped" || String(s.warnings || "").trim() !== "").length;
   // 隔日恢復：前一天有練（居家完成或有打球），隔天的評估是休息／停止、非常累、或起床第一步比平常痛
   let poorRecovery = 0;
   wk.forEach(s => {
     const pk = trParseJson(s.pickleJson);
     const trained = PG_HOME_DONE.includes(s.status) || (pk && trNum(pk.minutes) > 0);
-    const n = byDate[trDateAdd(String(s.date), 1)];
+    const n = byDateAll[trDateAdd(String(s.date), 1)];
     if (trained && n && (["REST", "STOP"].includes(n.suggestion) || n.fatigue === "exhausted" || n.morningChange === "worse")) poorRecovery++;
   });
   let worseStreak = 0;
-  if (typeof morningWorseStreak === "function") dates.forEach(d => { worseStreak = Math.max(worseStreak, morningWorseStreak(mine, d)); });
+  if (typeof morningWorseStreak === "function") dates.forEach(d => { worseStreak = Math.max(worseStreak, morningWorseStreak(all, d)); });
   // W1／W4 測試
   const tv = (w, key, side) => {
     const r = (tests || []).find(x => x.programId === program.id && Number(x.weekIndex) === w && x.testKey === key && String(x.side || "") === side);
@@ -84,6 +95,8 @@ function suggestProgression(input) {
   else if (rate < PG_MIN_RATE) blockers.push(`居家完成率 ${Math.round(rate * 100)}%（要 ≥ ${PG_MIN_RATE * 100}%）`);
   if (rpeOver) blockers.push(`有 ${rpeOver} 次居家肌力日 RPE 超過當週上限 ${cap}`);
   if (painMax !== null && painMax >= 3) blockers.push(`足底疼痛最高 ${painMax}／10（≥ 3）`);
+  if (painMax === null && wkAll.length) blockers.push("這週沒有記足底疼痛（沒記錄不能當成沒痛）");
+  if (rpeMissing) blockers.push("這週的肌力日（A／B／D）都沒記 RPE，無法確認沒有超過上限");
   if (morningWorse) blockers.push(`起床第一步比平常痛 ${morningWorse} 天`);
   if (poorRecovery) blockers.push(`隔天恢復不好 ${poorRecovery} 次`);
   if (week === 4 && !w4Recorded) blockers.push("W4 成果測試還沒記錄，先測完再決定");

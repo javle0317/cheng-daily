@@ -25,13 +25,14 @@ function trProgramSessions(program, sessions) {
 // recorded＝這週有幾天有紀錄（略過不算）；recorded 為 0 的週畫「—」，不是 0 分鐘。
 function trainingWeekStats(program, sessions) {
   const weeks = Number(program && program.weeks) || 8;
-  const out = Array.from({ length: weeks }, (_, i) => ({ week: i + 1, home: 0, pickle: 0, recorded: 0 }));
+  // missing＝居家有完成卻沒填分鐘的天數（總分鐘不完整，圖上標「＋?」，不能當成確定的數字）
+  const out = Array.from({ length: weeks }, (_, i) => ({ week: i + 1, home: 0, pickle: 0, recorded: 0, missing: 0 }));
   trProgramSessions(program, sessions).forEach(s => {
     if (s.status === "skipped") return;
     const o = out[trWeekOf(program, s.date)];
     o.recorded++;
     const m = trNum(s.minutes);
-    if (TR_HOME_DONE.includes(s.status) && m !== null && m >= 0) o.home += m;
+    if (TR_HOME_DONE.includes(s.status)) { if (m !== null && m >= 0) o.home += m; else o.missing++; }
     const pk = trParseJson(s.pickleJson), pm = pk ? trNum(pk.minutes) : null;
     if (pm !== null && pm > 0) o.pickle += pm;
   });
@@ -237,7 +238,7 @@ function trainingMinutesChart(stats) {
     const total = w.home + w.pickle;
     if (w.home > 0) s += `<rect x="${x0}" y="${y(w.home)}" width="${bw}" height="${y(0) - y(w.home)}" fill="var(--series-systolic)"><title>W${w.week} 居家 ${w.home} 分鐘</title></rect>`;
     if (w.pickle > 0) s += `<rect x="${x0}" y="${y(total)}" width="${bw}" height="${y(w.home) - y(total)}" fill="url(#trsHatch)" stroke="var(--brass)" stroke-width="1"><title>W${w.week} 打球 ${w.pickle} 分鐘</title></rect>`;
-    s += `<text x="${cx}" y="${y(total) - 5}" class="tr-svg-text" text-anchor="middle">${total}</text>`;
+    s += `<text x="${cx}" y="${y(total) - 5}" class="tr-svg-text" text-anchor="middle">${w.missing ? (total ? `${total}+?` : "?") : total}${w.missing ? `<title>W${w.week} 有 ${w.missing} 天完成但沒填分鐘</title>` : ""}</text>`;
   });
   return { svg: trsSvg(W, H, "每週運動分鐘：居家與打球堆疊", s),
     legend: trsLegend([[`<rect x="2" y="2" width="16" height="10" fill="var(--series-systolic)"/>`, "居家"], [`<rect x="2" y="2" width="16" height="10" fill="url(#trsHatch)" stroke="var(--brass)"/>`, "打球"]]) };

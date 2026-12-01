@@ -76,7 +76,8 @@ function activeTrainingProgram(programs) {
 // 首頁習慣列的文字
 function trainingHabitLabel(day) {
   if (!day || !day.active) return "";
-  if (day.templateId && day.pickle) return `今日訓練・打球日＋${day.templateId}（選做）`;
+  if (day.homeOptional) return `今日訓練・打球日＋${day.templateId}（選做）`;
+  if (day.templateId && day.pickle) return `今日訓練・${day.templateId} ${TRAINING_TEMPLATE_SHORT[day.templateId]}（W${day.week}）＋打球`; // 改過來的菜單不是選做
   if (day.pickle) return "今日訓練・打球日";
   return `今日訓練・${day.templateId} ${TRAINING_TEMPLATE_SHORT[day.templateId]}（W${day.week}）`;
 }
