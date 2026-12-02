@@ -932,6 +932,12 @@ console.log("裝潢報價：小計、總額（不含備選）、匯入檢查與�
   rn.__cp = [{ vendor: "B", amount: 200 }];
   const cs = JSON.parse(ev("JSON.stringify(renoCategorySummary(__ci, __cp, __cv))"));
   check("renoCategorySummary：沒設定／亂寫的類別算「裝潢」；家具單獨一組；備選不計入；已付、尚餘跟著類別", cs.length === 2 && cs[0].category === "裝潢" && cs[0].deal === 1000 && cs[0].list === 1100 && cs[1].category === "家具" && cs[1].deal === 500 && cs[1].paid === 200 && cs[1].remaining === 300, cs);
+  rn.__ki = [{ vendor: "工班", status: "quoted", dealPrice: 1000 }, { vendor: "工班", status: "signed", dealPrice: 400 }, { vendor: "沙發行", category: "家具", status: "paid", dealPrice: 300 }, { vendor: "冰箱行", status: "signed", dealPrice: 200 }, { vendor: "工班", status: "dropped", dealPrice: 9999 }];
+  rn.__kp = [{ vendor: "工班", amount: 500 }, { vendor: "沙發行", amount: 300 }];
+  rn.__kv = [{ vendor: "沙發行", category: "家具" }, { vendor: "冰箱行", category: "家電" }];
+  const ky = JSON.parse(ev("JSON.stringify(renoCertainty(__ki, __kp, __kv, 0.15))"));
+  check("renoCertainty：已簽約／已付款算確定、報價中算估算；付款先沖確定再沖估算；只有工程的估算預留 15%；備選不計", ky.total === 1900 && ky.paid === 800 && ky.certainUnpaid === 200 && ky.estUnpaid === 900 && Math.abs(ky.reserve - 150) < 1e-9, ky);
+  check("renoCertainty：商家全確定且付清＝已結清、全確定沒付清＝已確定、有報價中＝估算中；類別取最不確定的", ky.categories.map(c => c.category + ":" + c.state).join() === "裝潢:estimating,家具:settled,家電:certain", ky.categories);
   const good = '{"vendor":"A設計","date":"2026-10-20","items":[{"name":"櫃子","qty":2,"unit":"組","listPrice":"1,000","dealPrice":900},{"name":"折讓","dealPrice":-500}]}';
   rn.__t = good;
   const p1 = JSON.parse(ev("JSON.stringify(parseRenoImport(__t))"));

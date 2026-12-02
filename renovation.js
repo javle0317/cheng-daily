@@ -149,6 +149,40 @@ function renoCategorySummary(items, payments, vendors) {
   return RENO_CATEGORIES.filter(c => out[c]).map(c => Object.assign({ category: c }, out[c]));
 }
 
+// 確定／估算：品項狀態「已簽約、已付款」算確定，「報價中」算估算（備選不計）。
+// 已付款先沖確定的部分、多出來的才沖估算；工程（類別「裝潢」）的估算部分另外預留 buffer（變動空間，預設 15%）。
+// 商家狀態：還有估算品項＝estimating；全部確定且付清（已付 ≥ 確定總額）＝settled；其餘＝certain。類別取最不確定的那個。
+const RENO_BUFFER = 0.15;
+function renoCertainty(items, payments, vendors, buffer) {
+  const v = {};
+  const slot = n => (v[n] = v[n] || { cert: 0, est: 0, paid: 0 });
+  items.forEach(it => {
+    if (it.status === "dropped") return;
+    const d = renoLine(it).deal;
+    if (it.status === "signed" || it.status === "paid") slot(it.vendor).cert += d; else slot(it.vendor).est += d;
+  });
+  payments.forEach(p => { slot(p.vendor).paid += Number(p.amount) || 0; });
+  const out = { total: 0, paid: 0, certainUnpaid: 0, estUnpaid: 0, estTotal: 0, reserve: 0, categories: [] };
+  const cats = {};
+  Object.keys(v).forEach(name => {
+    const b = v[name];
+    const spill = Math.max(0, b.paid - b.cert);
+    out.total += b.cert + b.est; out.paid += b.paid;
+    out.certainUnpaid += Math.max(0, b.cert - b.paid);
+    out.estUnpaid += Math.max(0, b.est - spill);
+    out.estTotal += b.est;
+    const cat = renoVendorCategory(vendors, name);
+    if (cat === "裝潢" && b.est > 0) out.reserve += b.est * (buffer === undefined ? RENO_BUFFER : buffer);
+    const state = b.est > 0 ? "estimating" : (b.paid >= b.cert ? "settled" : "certain");
+    const c = (cats[cat] = cats[cat] || { category: cat, deal: 0, paid: 0, remaining: 0, rank: 0, state: "settled" });
+    c.deal += b.cert + b.est; c.paid += b.paid; c.remaining += b.cert + b.est - b.paid;
+    const rank = { settled: 0, certain: 1, estimating: 2 }[state];
+    if (rank >= c.rank) { c.rank = rank; c.state = state; }
+  });
+  out.categories = RENO_CATEGORIES.filter(c => cats[c]).map(c => cats[c]);
+  return out;
+}
+
 // 匯入：{ vendor, date, note?, items: [{ name, qty?, unit?, listPrice?, dealPrice?, note?, status? }] }
 function parseRenoImport(text) {
   let data;
@@ -253,21 +287,34 @@ function renderRenoSummary() {
   if (!reno.items.length) { host.appendChild(el("p", "progress-line", "還沒有報價。按上面的「匯入報價」貼上整理好的資料。")); return; }
   const s = renoSummarize(reno.items);
   const grid = el("div", "reno-stats");
-  const stat = (label, value, cls) => {
+  const stat = (label, value, cls, sub) => {
     const d = el("div", "reno-stat" + (cls ? " " + cls : ""));
     d.appendChild(el("span", "reno-stat-label", label));
     d.appendChild(el("strong", "reno-stat-value", value));
+    if (sub) d.appendChild(el("span", "reno-stat-sub", sub));
     grid.appendChild(d);
   };
-  const pay = renoPaySummary(reno.items, reno.payments);
-  stat("優惠後總額（應付）", renoMoney(s.deal), "main");
-  stat("已付", renoMoney(pay.paid));
-  stat("尚餘", renoMoney(pay.remaining), "remain");
+  const cty = renoCertainty(reno.items, reno.payments, reno.vendors);
+  const hi = cty.total + cty.reserve;
+  const range = (lo, up) => (up - lo >= 1 ? `約 ${renoMoney(lo)} ~ ${renoMoney(up)}` : renoMoney(lo));
+  stat("預估總額", range(cty.total, hi), "main", cty.reserve > 0 ? `報價 ${renoMoney(cty.total)}，工程預留 ${Math.round(RENO_BUFFER * 100)}% 變動後上限 ${renoMoney(hi)}` : "");
+  stat("已付", renoMoney(cty.paid));
+  stat("已確定未付", renoMoney(cty.certainUnpaid), "good", "已簽約／已付款的品項還沒付的");
+  stat("還在變（預估尚餘）", range(cty.estUnpaid, cty.estUnpaid + cty.reserve), "wide remain", "還在報價中的品項（工程）還沒付的，現場狀況會改變");
   host.appendChild(grid);
-  const cats = renoCategorySummary(reno.items, reno.payments, reno.vendors);
-  if (cats.length > 1) {
-    cats.forEach(c => host.appendChild(el("p", "progress-line reno-cat-line",
-      `${c.category}　${renoMoney(c.deal)}　·　已付 ${renoMoney(c.paid)}　·　尚餘 ${renoMoney(c.remaining)}`)));
+  const STATE_LABEL = { settled: "已結清", certain: "已確定", estimating: "估算中" };
+  const settled = cty.categories.filter(c => c.state === "settled");
+  cty.categories.filter(c => c.state !== "settled").forEach(c => {
+    const line = el("p", "progress-line reno-cat-line");
+    line.appendChild(el("span", "reno-cat-tag reno-state-" + c.state, STATE_LABEL[c.state]));
+    line.appendChild(document.createTextNode(`　${c.category}　${renoMoney(c.deal)}　·　已付 ${renoMoney(c.paid)}　·　尚餘 ${renoMoney(c.remaining)}`));
+    host.appendChild(line);
+  });
+  if (settled.length) {
+    const line = el("p", "progress-line reno-cat-line");
+    line.appendChild(el("span", "reno-cat-tag reno-state-settled", "已結清"));
+    line.appendChild(document.createTextNode("　" + settled.map(c => `${c.category} ${renoMoney(c.deal)}`).join("、")));
+    host.appendChild(line);
   }
   // 原價、省下、報價進度是談價過程的參考資料，收在「更多」裡（預設收起）
   const by = s.byStatus;

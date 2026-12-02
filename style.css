@@ -1312,7 +1312,10 @@ form[data-busy="1"] button { pointer-events: none; opacity: 0.6; }
 /* ====== 裝潢報價頁 ====== */
 .reno-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
 .reno-stat { padding: 10px; border-radius: 10px; background: var(--accent-soft); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.reno-stat.main { grid-column: 1 / -1; }
+.reno-stat.main, .reno-stat.wide { grid-column: 1 / -1; }
+.reno-stat-sub { font-size: 11px; color: var(--text-dim); }
+.reno-state-settled { color: var(--status-ok, #2e7d4f); }
+.reno-state-estimating { color: var(--accent); font-weight: 600; }
 .reno-stats { grid-template-columns: repeat(2, 1fr); }
 .reno-stat.remain { background: color-mix(in srgb, var(--accent) 18%, var(--card-bg)); }
 .reno-more { margin-top: 6px; font-size: 13px; }
