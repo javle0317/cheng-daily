@@ -422,6 +422,8 @@ $t("trStartPlayer").addEventListener("click", () => {
     $t("trMinutes").value = mins; $t("trMinutes").dataset.touched = "1";
     renderActualLine();
     $t("trRecordCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    // 逐步模式做完只是把結果帶回表單，還沒存：沒按「存下這天」首頁的今日訓練不會打勾
+    showToast("還沒存：按下面的「存下這天」才會記錄並幫首頁打勾");
   });
 });
 
@@ -429,7 +431,8 @@ function renderActualLine() {
   const a = tr.actual[tr.date];
   const el = $t("trActualLine");
   el.classList.toggle("hidden", !a);
-  if (a) el.textContent = `逐步模式：約 ${Math.max(1, Math.round(a.activeSec / 60))} 分鐘${summarizeActual(a) ? `・${summarizeActual(a)}` : ""}（存下這天時一起記錄）`;
+  if (a) el.textContent = `逐步模式：約 ${Math.max(1, Math.round(a.activeSec / 60))} 分鐘${summarizeActual(a) ? `・${summarizeActual(a)}` : ""}。⚠ 還沒存：按「存下這天」才會記錄，首頁的今日訓練也才會打勾。`;
+  el.classList.toggle("tr-note-strong", !!a);
 }
 
 // 圖解放大：點小圖、概念圖或替代動作連結

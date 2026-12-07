@@ -307,6 +307,14 @@ function applyData(data) {
 
 // api() / showLockScreen / showLockLoading / showApp / tryUnlock / lockForm
 // 與 logoutBtn 監聽都在 shared.js，這裡只提供 shared.js 需要呼叫的進入點。
+// 從訓練頁、健康頁按「上一頁」回來時，瀏覽器可能直接拿快取的舊畫面（bfcache），
+// 剛在別頁存的結果（例如今日訓練、今日健康自動打卡）就看不到：這種情況重新讀一次資料。
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && !document.getElementById("app").classList.contains("hidden")) {
+    window.loadPageData().catch(err => setStatus("重新整理失敗：" + err.message, true));
+  }
+});
+
 window.loadPageData = async function () {
   // 清單（購物/想法）要打開 📝 才看得到，登入時先不讀，打開時再載入
   applyData(await api("getData", { keys: "goals,events,habits,habitLogs,habitNotes,habitPaused,recurringEvents,recurringExceptions,trips,holidays,training" }));

@@ -209,7 +209,7 @@ function renderSummary() {
     <p class="tr-info-line">實際訓練約 ${mins} 分鐘（不含暫停）。每個動作穩不穩可以在這裡補或改，之後進階建議會參考。</p>
     <div class="tp-sum">${rows || "<p class=\"tr-info-line\">這套沒有需要評穩定度的主訓練動作。</p>"}</div>
     <div class="tp-controls">
-      <button type="button" class="add-primary tp-main" data-act="use">帶回去記錄</button>
+      <button type="button" class="add-primary tp-main" data-act="use">帶回去記錄（還要按「存下這天」）</button>
     </div>
     <div class="tp-foot"><button type="button" class="ghost-btn" data-act="discard">不用這次的結果</button></div>`;
 }
