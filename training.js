@@ -490,6 +490,7 @@ function mountAnim(root, anim) {
   const setPlay = on => { playing = on; on ? svg.unpauseAnimations() : svg.pauseAnimations(); playBtn.textContent = on ? "⏸" : "▶"; playBtn.setAttribute("aria-label", on ? "暫停" : "播放"); };
   const zoom = z => {
     svg.style.height = `${44 * z}vh`;
+    svg.style.maxWidth = z === 1 ? "100%" : "none";
     root.querySelectorAll("[data-zoom]").forEach(b => b.classList.toggle("on", Number(b.dataset.zoom) === z));
     requestAnimationFrame(() => {
       const f = svg.querySelector(".tr-anim-focus"), sr = svg.getBoundingClientRect();

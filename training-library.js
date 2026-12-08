@@ -3,7 +3,7 @@
 // 改了動作或菜單 → 更新 TRAINING_LIBRARY_VERSION；每次訓練紀錄會存當時菜單的快照，舊紀錄不受影響。
 // 一期 8 週的內容固定；要換內容就出新版本、開新的一期（見 README「訓練」）。
 
-const TRAINING_LIBRARY_VERSION = "2026-12.1";
+const TRAINING_LIBRARY_VERSION = "2026-12.2";
 
 // 動作類別（菜單時間分布用；不是生理測量）
 const TRAINING_CATEGORIES = {
@@ -40,7 +40,7 @@ const EXERCISES = {
     pickleball: "預熱準備姿勢（ready position）需要的髖部動作。", footLoad: "low",
   },
   W_ANKLE: {
-    id: "W_ANKLE", nameZh: "足踝活動", nameEn: "Ankle Mobility", category: "warmup",
+    id: "W_ANKLE", illustration: "E3", nameZh: "足踝活動", nameEn: "Ankle Mobility", category: "warmup",
     muscles: ["小腿", "足踝"], equipment: ["chair"], mode: "time", dose: { seconds: 60 }, tempo: "慢速畫圈",
     cues: ["扶椅站或坐著都可以", "腳踝順逆時針各畫幾圈", "腳尖上抬、放下"],
     mistakes: ["動作太快、太大"], safety: ["足底疼痛時坐著做"],
@@ -53,14 +53,14 @@ const EXERCISES = {
     pickleball: "揮拍前讓肩關節活動開。", footLoad: "none",
   },
   W_HIPTURN: {
-    id: "W_HIPTURN", nameZh: "輕度轉髖", nameEn: "Gentle Hip Turns", category: "warmup",
+    id: "W_HIPTURN", illustration: "B2_ALT", nameZh: "輕度轉髖", nameEn: "Gentle Hip Turns", category: "warmup",
     muscles: ["髖部", "腹斜肌"], equipment: [], mode: "time", dose: { seconds: 60 }, tempo: "左右慢轉",
     cues: ["雙腳與肩同寬，膝微彎", "髖帶著上身左右轉", "後腳跟可自然轉起"],
     mistakes: ["腳釘死只扭腰", "甩手借力"], safety: ["幅度在舒服範圍內"],
     pickleball: "預熱正反手的轉體。", footLoad: "low",
   },
   CD_EASY: {
-    id: "CD_EASY", nameZh: "慢速踏步與呼吸", nameEn: "Easy Walk & Breathe", category: "warmup",
+    id: "CD_EASY", illustration: "W_MARCH", nameZh: "慢速踏步與呼吸", nameEn: "Easy Walk & Breathe", category: "warmup",
     muscles: ["全身"], equipment: [], mode: "time", dose: { seconds: 60 }, tempo: "放慢，吐氣比吸氣長",
     cues: ["慢慢踏步或原地走", "吸氣 3 秒、吐氣 5 秒", "肩膀放鬆"], mistakes: ["一做完就坐下不動"],
     safety: ["足底不適時改坐姿呼吸"], pickleball: "讓心跳慢慢回來。", footLoad: "low",

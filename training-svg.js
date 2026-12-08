@@ -159,6 +159,12 @@ function tsvgWall(x) { return `<rect x="${x - 6}" y="30" width="6" height="160" 
 function tsvgBall(x, y) { return `<circle class="tball" cx="${x}" cy="${y}" r="6"/>`; }
 function tsvgLoop(cx, cy, rx, ry, rot = 0) { return `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="none" stroke="var(--pop)" stroke-width="3.5" transform="rotate(${rot} ${cx} ${cy})"/>`; }
 
+// 把一個姿勢物件的所有座標平移 dx（兩格版面的右格用）
+function tsvgShift(f, dx) {
+  const mv = v => Array.isArray(v) ? (typeof v[0] === "number" ? [v[0] + dx, v[1]] : v.map(mv)) : v;
+  const o = {}; Object.keys(f).forEach(k => { o[k] = (k === "face") ? f[k] : mv(f[k]); }); return o;
+}
+
 // ---- 共用姿勢 ----
 const POSE = {
   // 仰躺屈膝（臀橋起始、呼吸），x0 為頭的 x
@@ -466,6 +472,35 @@ const TRAINING_SVG = {
     tsvgBadge(1, 120, 130) + tsvgBadge(2, 196, 120),
     [[1, "鼻子自然吸氣，肚子鼓起"], [2, "嘴巴慢慢吐氣，吐得比吸長"]], ""),
 
+  // ===== 暖身（兩格都用 tsvgShift 平移，確保元素一致）=====
+  W_MARCH: () => tsvgCard("原地踏步：輕鬆抬膝、左右交替，腳掌踩穩、手臂自然擺動，不必抬很高",
+    tsvgGround() + tsvgTitle(14, "抬右膝") +
+    tsvgFigure({ head: [82, 40], neck: [80, 60], hip: [78, 112], leg: [[108, 130], [100, 164], [118, 168]], farLeg: [[85, 151], [86, 187], [105, 188]], arm: [[66, 88], [56, 108]], farArm: [[96, 84], [112, 98]] }) +
+    tsvgSep() + tsvgTitle(184, "換抬左膝") +
+    tsvgFigure(tsvgShift({ head: [82, 40], neck: [80, 60], hip: [78, 112], leg: [[81, 151], [80, 187], [100, 188]], farLeg: [[110, 130], [104, 164], [122, 168]], arm: [[96, 84], [112, 98]], farArm: [[66, 88], [56, 108]], target: [[[78, 112], [110, 130]]] }, 170)) +
+    tsvgArrow("M 250 150 L 250 124", [250, 120, -90]) +
+    tsvgBadge(1, 130, 120) + tsvgBadge(2, 40, 96) + tsvgBadge(3, 300, 60),
+    [[1, "腳掌整個踩穩再換腳"], [2, "手臂自然擺動"], [3, "呼吸順暢、能講話"]], "紅色＝活動：髖部、大腿前側"),
+
+  W_HINGE: () => tsvgCard("徒手髖鉸鏈：雙手放髖部，臀部往後推、背部平直、膝蓋微彎，再站回來",
+    tsvgGround() + tsvgTitle(14, "起始：雙手放髖部") +
+    tsvgFigure({ head: [82, 40], neck: [80, 60], hip: [78, 112], leg: [[81, 151], [80, 187], [100, 188]], farLeg: [[85, 151], [86, 187], [105, 188]], arm: [[62, 88], [78, 112]] }) +
+    tsvgSep() + tsvgTitle(184, "臀部往後推") +
+    tsvgFigure(tsvgShift({ head: [142, 80], neck: [126, 92], hip: [82, 124], leg: [[110, 152], [108, 187], [128, 188]], farLeg: [[114, 150], [113, 187], [133, 188]], arm: [[100, 108], [84, 122]], target: [[[84, 125], [109, 151]]] }, 170)) +
+    `<line class="tguide" x1="260" y1="104" x2="312" y2="66"/>` +
+    tsvgArrow("M 236 112 L 214 116", [210, 117, 170]) +
+    tsvgBadge(1, 214, 100) + tsvgBadge(2, 300, 56) + tsvgBadge(3, 330, 150),
+    [[1, "臀部往後推"], [2, "背部平直，不低頭駝背"], [3, "膝蓋微彎，不前推"]], "紅色＝活動：臀部、大腿後側"),
+
+  W_SHOULDER: () => tsvgCard("肩繞圈：肩膀往上、往後、往下畫大而慢的圈，肩胛跟著動，脖子放鬆（再反方向）",
+    tsvgGround() + tsvgTitle(14, "肩往上、往前") +
+    tsvgFront({ head: [85, 42], sh: [[65, 58], [105, 58]], hp: [[71, 122], [99, 122]], legL: [[69, 156], [67, 187], [57, 189]], legR: [[101, 156], [103, 187], [113, 189]], armL: [[55, 86], [52, 112]], armR: [[115, 86], [118, 112]] }) +
+    tsvgSep() + tsvgTitle(184, "往後、往下") +
+    tsvgFront(tsvgShift({ head: [85, 42], sh: [[60, 70], [110, 70]], hp: [[71, 122], [99, 122]], legL: [[69, 156], [67, 187], [57, 189]], legR: [[101, 156], [103, 187], [113, 189]], armL: [[48, 96], [46, 120]], armR: [[122, 96], [124, 120]], target: [[[60, 70], [110, 70]]] }, 170)) +
+    tsvgArrow("M 226 52 Q 214 74 232 88", [234, 90, 40]) + tsvgArrow("M 284 52 Q 296 74 278 88", [276, 90, 140]) +
+    tsvgBadge(1, 300, 60) + tsvgBadge(2, 216, 130),
+    [[1, "圈要大、要慢"], [2, "脖子放鬆，不聳肩"]], "紅色＝活動：肩部、上背"),
+
   // ===== 菜單的概念圖 =====
   chain: () => {
     const STAGE = ["var(--ok)", "var(--brass)", "var(--accent)", "var(--pop)"];
@@ -564,12 +599,44 @@ function tsvgAnimSplit(body) {
     const cls = (/class="([^"]*)"/.exec(m[2]) || [])[1] || "";
     if (cls === "tsep") { panel = 2; sawSep = true; continue; }
     if (cls === "tground") continue;
-    if (cls === "tguide") { over[panel].push(t); continue; }
+    // 裝飾（引導線、箭頭、虛線的軌跡）：只在對應姿勢淡入淡出，不做配對變形
+    if (cls === "tguide" || cls === "tarrow" || /stroke-dasharray/.test(m[2]) || (m[1] === "path" && /stroke="var\(--brass\)"/.test(m[2])) || (m[1] === "polygon" && /translate\(/.test(m[2]) && /var\(--brass\)/.test(m[2]))) { over[panel].push(t); continue; }
     p[panel].push({ tag: m[1], attrs: m[2], html: t });
   }
   if (body.slice(last).trim() || !sawSep || grab) return null;
   return { p1: p[1], p2: p[2], over1: over[1], over2: over[2], hasTarget };
 }
+
+// 單格的圖（只有一個姿勢）：在這裡補「另一個姿勢」（座標系跟原圖一樣、元素順序要一樣），動態版就在兩個姿勢之間變形。
+// 函式在 compact 模式下執行（沒有標題、數字、說明）。
+const TRAINING_SVG_POSE2 = {
+  // 單腳站：先雙腳著地，再把一腳抬起
+  A3: () => tsvgChairFront(222) + tsvgFront({
+    head: [160, 42], sh: [[138, 64], [182, 64]], hp: [[146, 122], [174, 122]],
+    legL: [[144, 156], [144, 187], [134, 189]], legR: [[176, 156], [178, 187], [188, 189]],
+    armL: [[128, 94], [126, 118]], armR: [[204, 84], [222, 96]],
+  }),
+  // 雙球交叉換手：雙手交叉，球換到對面
+  C1: () => tsvgFront({ ...POSE.ready(170, 30), armL: [[150, 112], [196, 118]], armR: [[190, 112], [144, 118]] }) + tsvgBall(196, 108) + tsvgBall(144, 108),
+  // 雙球交替：換成左手球在上、右手球回到手上
+  C2: () => tsvgFront({ ...POSE.ready(170, 30), armL: [[136, 112], [112, 118]], armR: [[204, 112], [228, 118]] }) + tsvgBall(112, 44) + tsvgBall(228, 110),
+  // 牆壁反彈：球飛到牆上
+  C3: () => `<rect x="60" y="30" width="220" height="8" fill="var(--input-bg)" stroke="var(--text-dim)" stroke-width="1.5"/>` +
+    tsvgTop({ c: [170, 150], armL: [[134, 128], [142, 110]], armR: [[206, 128], [198, 110]] }) + tsvgBall(172, 50),
+  // 隨機落球：被放開的球落到地上彈起
+  C4: () => tsvgFront({ head: [170, 42], sh: [[148, 64], [192, 64]], hp: [[156, 122], [184, 122]], legL: [[154, 156], [152, 187], [142, 189]], legR: [[186, 156], [188, 187], [198, 189]], armL: [[118, 70], [92, 72]], armR: [[222, 70], [248, 72]] }) +
+    tsvgBall(248, 80) + tsvgBall(92, 178),
+  // 隨機目標：目標亮起，手伸去碰
+  C5: () => [[96, 56], [244, 56], [96, 150], [244, 150]].map(([x, y], i) =>
+    `<circle cx="${x}" cy="${y}" r="17" fill="${i === 2 ? "var(--brass)" : "none"}" stroke="var(--brass)" stroke-width="3"/>`).join("") +
+    tsvgFront({ ...POSE.ready(170, 6), armL: [[130, 120], [108, 144]], armR: [[200, 102], [180, 110]] }),
+  // 髖關節活動：腿往後擺
+  E2: () => tsvgChair(40, true) + tsvgFigure({ head: [114, 40], neck: [112, 60], hip: [112, 112], leg: [[98, 148], [84, 180], [68, 184]], farLeg: [[114, 151], [114, 187], [134, 188]], arm: [[96, 82], [80, 96]], target: [[[112, 114], [98, 146]]] }),
+  // 足踝活動：腳尖下壓
+  E3: () => tsvgChair(60) + tsvgFigure({ head: [96, 74], neck: [94, 94], hip: [90, 144], leg: [[132, 146], [150, 176], [160, 186]], farLeg: [[134, 142], [138, 187], [158, 188]], arm: [[108, 120], [126, 138]], target: [[[150, 176], [160, 186]]] }),
+  // 呼吸：吸氣肚子鼓起、手跟著抬高
+  E6: () => tsvgMat(60, 300) + tsvgFigure({ head: [100, 166], face: "up", neck: [116, 170], hip: [178, 172], leg: [[206, 140], [220, 178], [236, 180]], arm: [[136, 144], [158, 150]] }),
+};
 
 // 回傳 { svg, dur, label, mode: "morph"|"fade", hasTarget }；沒有動態版回傳 null
 function trainingSvgAnim(key) {
@@ -580,9 +647,14 @@ function trainingSvgAnim(key) {
   try { full = fn(); } finally { TSVG_COMPACT = false; }
   const label = (/aria-label="([^"]*)"/.exec(full) || [])[1] || "";
   const body = full.slice(full.indexOf("</style>") + 8, full.lastIndexOf("</svg>"));
-  const sp = tsvgAnimSplit(body);
+  let dx = TSVG_ANIM_DX, two = null;
+  if (TRAINING_SVG_POSE2[key]) { // 單格的圖：兩個姿勢在同一個座標系
+    dx = 0;
+    TSVG_COMPACT = true;
+    try { two = TRAINING_SVG_POSE2[key](); } finally { TSVG_COMPACT = false; }
+  }
+  const sp = tsvgAnimSplit(two ? `${body}<line class="tsep" x1="0" y1="0" x2="0" y2="0"/>${two}` : body);
   if (!sp) return null;
-  const dx = TSVG_ANIM_DX;
   const same = sp.p1.length === sp.p2.length && sp.p1.every((a, i) => { const b = sp.p2[i]; return a.g ? a.g === b.g : (!b.g && a.tag === b.tag); });
   let art, mode;
   if (same) {
@@ -612,7 +684,7 @@ function trainingSvgAnim(key) {
   }
   const over = (sp.over1.length ? tsvgFade(sp.over1.join(""), "out") : "") +
     (sp.over2.length ? tsvgFade(`<g class="tr-anim-focus" transform="translate(${-dx} 0)">${sp.over2.join("")}</g>`, "in") : "");
-  const svg = `<svg class="train-svg tr-anim-svg" viewBox="-6 0 182 200" role="img" aria-label="${label}（動態）" xmlns="http://www.w3.org/2000/svg"><style>${TSVG_STYLE}</style>` +
-    tsvgGround(-6, 176) + art + over + `</svg>`;
+  const svg = `<svg class="train-svg tr-anim-svg" viewBox="${dx ? "-6 0 182 200" : "0 0 340 200"}" role="img" aria-label="${label}（動態）" xmlns="http://www.w3.org/2000/svg"><style>${TSVG_STYLE}</style>` +
+    tsvgGround(dx ? -6 : 8, dx ? 176 : 332) + art + over + `</svg>`;
   return { svg, dur: TSVG_ANIM_DUR, label, mode, hasTarget: sp.hasTarget };
 }
