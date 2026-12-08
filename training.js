@@ -449,7 +449,8 @@ function openArt(id) {
   const list = (title, arr) => arr && arr.length ? `<div class="tr-art-sec"><div class="tr-art-h">${title}</div><ul>${arr.map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul></div>` : "";
   const alts = (e.alternatives || []).filter(a => EXERCISES[a]);
   $t("trArtTitle").textContent = e.nameZh;
-  $t("trArtBody").innerHTML = `<div class="tr-art-big">${art || "圖解待補"}</div>
+  const anim = trainingSvgAnim(exerciseArtKey(e));
+  $t("trArtBody").innerHTML = `${anim ? animBlock(anim) : ""}${anim ? `<div class="tr-art-h">對照圖（起始 → 做到底）</div>` : ""}<div class="tr-art-big">${art || "圖解待補"}</div>
     <div class="tr-art-meta">${escapeHtml(e.nameEn)}・${escapeHtml(doseText(e.dose))}${e.tempo ? `・${escapeHtml(e.tempo)}` : ""}</div>
     <div class="tr-art-meta">${escapeHtml(e.muscles.join("、"))}${e.resistance ? `・${escapeHtml(e.resistance)}` : ""}</div>
     <p class="tr-art-pb">🏓 ${escapeHtml(e.pickleball)}</p>
@@ -458,6 +459,54 @@ function openArt(id) {
     ${e.note ? `<p class="tr-info-line">※ ${escapeHtml(e.note)}</p>` : ""}
     ${alts.length ? `<div class="tr-art-sec"><div class="tr-art-h">替代動作</div>${alts.map(a => `<button type="button" class="tr-link" data-ex="${a}">${escapeHtml(EXERCISES[a].nameZh)}</button>`).join("　")}</div>` : ""}`;
   $t("trArtModal").classList.remove("hidden");
+  if (anim) mountAnim($t("trArtBody").querySelector(".tr-anim"), anim);
+}
+// ---- 動態圖解（放大、播放、拖動時間軸）----
+let animTimer = null;
+function animBlock(anim) {
+  return `<div class="tr-anim">
+    <div class="tr-anim-view"></div>
+    <div class="tr-anim-bar">
+      <button type="button" class="ghost-btn" data-anim="play" aria-label="暫停">⏸</button>
+      <span class="tr-anim-end">起始</span>
+      <input type="range" min="0" max="100" value="0" step="0.5" aria-label="拖動看動作的每個瞬間">
+      <span class="tr-anim-end">到底</span>
+    </div>
+    <div class="tr-anim-bar">
+      <span class="tr-anim-end">放大</span>
+      <button type="button" class="ghost-btn on" data-zoom="1">1×</button>
+      <button type="button" class="ghost-btn" data-zoom="2">2×</button>
+      <button type="button" class="ghost-btn" data-zoom="3">3×</button>
+    </div>
+    <p class="tr-info-line">${anim.mode === "fade" ? "這個動作只有起始與到底兩個姿勢，畫面是兩者交替；" : ""}拖動時間軸可停在任何一格；放大後用手指拖曳看細節（會先對準紅色部位）。動作速度只是示意，實際請依菜單的節奏。</p>
+  </div>`;
+}
+function mountAnim(root, anim) {
+  clearInterval(animTimer);
+  const view = root.querySelector(".tr-anim-view");
+  view.innerHTML = anim.svg;
+  const svg = view.querySelector("svg"), range = root.querySelector("input[type=range]"), playBtn = root.querySelector('[data-anim="play"]');
+  let playing = true;
+  const setPlay = on => { playing = on; on ? svg.unpauseAnimations() : svg.pauseAnimations(); playBtn.textContent = on ? "⏸" : "▶"; playBtn.setAttribute("aria-label", on ? "暫停" : "播放"); };
+  const zoom = z => {
+    svg.style.height = `${44 * z}vh`;
+    root.querySelectorAll("[data-zoom]").forEach(b => b.classList.toggle("on", Number(b.dataset.zoom) === z));
+    requestAnimationFrame(() => {
+      const f = svg.querySelector(".tr-anim-focus"), sr = svg.getBoundingClientRect();
+      const r = f ? f.getBoundingClientRect() : sr;
+      view.scrollLeft = Math.max(0, r.left - sr.left + r.width / 2 - view.clientWidth / 2);
+      view.scrollTop = Math.max(0, r.top - sr.top + r.height / 2 - view.clientHeight / 2);
+    });
+  };
+  zoom(1);
+  if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) { setPlay(false); svg.setCurrentTime(anim.dur * 0.55); range.value = 55; } // 減少動態：停在到底姿勢
+  animTimer = setInterval(() => { // 彈窗關了就停
+    if (!document.body.contains(svg)) return clearInterval(animTimer);
+    if (playing) range.value = ((svg.getCurrentTime() % anim.dur) / anim.dur * 100).toFixed(1);
+  }, 100);
+  range.addEventListener("input", () => { setPlay(false); svg.setCurrentTime(Number(range.value) / 100 * anim.dur); });
+  playBtn.addEventListener("click", () => setPlay(!playing));
+  root.querySelectorAll("[data-zoom]").forEach(b => b.addEventListener("click", () => zoom(Number(b.dataset.zoom))));
 }
 function openConcept(key) {
   $t("trArtTitle").textContent = "概念圖";

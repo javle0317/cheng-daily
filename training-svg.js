@@ -49,7 +49,8 @@ function tsvgLimbLayers(list) {
 function tsvgFar(pts, k) {
   return tsvgPoly(pts, "to-far", 12) + tsvgPoly(pts, "ti", 7, "var(--card-bg)") + `<g opacity=".28">${tsvgPoly(pts, "ti", 7, TSVG_COLOR[k])}</g>`;
 }
-function tsvgTargets(list) { return (list || []).map(seg => tsvgPoly(seg, "ti", 9, "var(--pop)", ' opacity=".9"')).join(""); }
+// 紅色部位包在 ttarget 群組裡：動態版靠這個標記讓它淡入淡出（靜態版看不出差別）
+function tsvgTargets(list) { return list && list.length ? `<g class="ttarget">${list.map(seg => tsvgPoly(seg, "ti", 9, "var(--pop)", ' opacity=".9"')).join("")}</g>` : ""; }
 
 function tsvgHead(c, face, r = 12) {
   let s = `<circle class="thead" cx="${c[0]}" cy="${c[1]}" r="${r}"/>`;
@@ -106,7 +107,7 @@ function tsvgTop(f) {
 
 function tsvgArrow(d, head) {
   const [x, y, deg] = head; // 尖端座標與角度
-  return `<path class="tarrow" d="${d}"/><polygon points="0,0 -10,-5.5 -10,5.5" fill="var(--brass)" transform="translate(${x} ${y}) rotate(${deg})"/>`;
+  return `<g class="tdeco"><path class="tarrow" d="${d}"/><polygon points="0,0 -10,-5.5 -10,5.5" fill="var(--brass)" transform="translate(${x} ${y}) rotate(${deg})"/></g>`;
 }
 
 function tsvgBadge(n, x, y) {
@@ -506,4 +507,112 @@ function trainingSvg(key, opts = {}) {
   if (!fn) return null;
   TSVG_COMPACT = !!opts.compact;
   try { return fn(); } finally { TSVG_COMPACT = false; }
+}
+
+// ====== 動態版 ======
+// 每個動作的圖都是「左＝起始、右＝做到底」兩格（中間 tsvgSep 分隔）。動態版把兩格疊成一格，
+// 用 SMIL 把每一段肢體、器材從起始姿勢慢慢移到做到底再回來（起始停一下→移動→到底停一下→回來），
+// 放大、拖曳、拖動時間軸都在 training.js。逐元素配對靠的是兩格是同一份程式畫的、元素順序一樣；
+// 配不起來的（兩格元素不同，例如遠側手腳只有一格有）退回「兩格淡入淡出」，單格的圖沒有動態版（回傳 null）。
+const TSVG_ANIM_DX = 170;   // 右格相對左格的水平位移（tsvgTitle／tsvgChair 等都是 14→184、20→190）
+const TSVG_ANIM_DUR = 6;    // 一個循環秒數
+const TSVG_ANIM_KT = "0;.15;.45;.65;.95;1"; // 起始停 → 移動 → 到底停 → 回來 → 停
+const TSVG_ANIM_NUM_ATTRS = /^(points|cx|cy|x1|y1|x2|y2|d|x|y|width|height|rx|ry|stroke-width|opacity|r)$/;
+
+function tsvgAnimAttrs(str) {
+  const out = []; const re = /([\w-]+)="([^"]*)"/g; let m;
+  while ((m = re.exec(str))) out.push([m[1], m[2]]);
+  return out;
+}
+// 把右格的座標平移到左格的座標系（只動 x）
+function tsvgShiftAttr(name, val, dx) {
+  const fx = n => String(Math.round((parseFloat(n) - dx) * 100) / 100);
+  if (/^(cx|x1|x2|x)$/.test(name)) return fx(val);
+  if (name === "points" || name === "d") { let i = 0; return val.replace(/-?\d+(?:\.\d+)?/g, n => (i++ % 2 === 0 ? fx(n) : n)); }
+  if (name === "transform") {
+    return val.replace(/rotate\(\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\)/, (m, a, x, y) => `rotate(${a} ${fx(x)} ${y})`)
+      .replace(/translate\(\s*(-?[\d.]+)\s+(-?[\d.]+)\s*\)/, (m, x, y) => `translate(${fx(x)} ${y})`);
+  }
+  return val;
+}
+function tsvgNums(v) { return v.match(/-?\d+(?:\.\d+)?/g) || []; }
+function tsvgAnimateTag(attr, a, b, numeric) {
+  const kt = TSVG_ANIM_KT, dur = `${TSVG_ANIM_DUR}s`;
+  if (numeric) return `<animate attributeName="${attr}" values="${a};${a};${b};${b};${a};${a}" keyTimes="${kt}" dur="${dur}" repeatCount="indefinite"/>`;
+  return `<animate attributeName="${attr}" calcMode="discrete" values="${a};${b};${b};${a};${a};${a}" keyTimes="${kt}" dur="${dur}" repeatCount="indefinite"/>`;
+}
+function tsvgFade(inner, from) { // from "in"＝到底才出現；"out"＝起始才有
+  const v = from === "in" ? "0;0;1;1;0;0" : "1;1;0;0;1;1";
+  return `<g><animate attributeName="opacity" values="${v}" keyTimes="${TSVG_ANIM_KT}" dur="${TSVG_ANIM_DUR}s" repeatCount="indefinite"/>${inner}</g>`;
+}
+
+// 把 compact 版的 body 拆成：{ p1: tokens, p2: tokens, over1: [html], over2: [html], focus: bool }；看不懂的結構回傳 null
+function tsvgAnimSplit(body) {
+  const re = /<g\b[^>]*>|<\/g>|<(polyline|circle|polygon|path|line|ellipse|rect)\b([^>]*)\/>/g;
+  const p = { 1: [], 2: [] }, over = { 1: [], 2: [] };
+  let panel = 1, sawSep = false, hasTarget = false, last = 0, m, depth = 0, grab = null, grabDepth = 0, grabHtml = "";
+  while ((m = re.exec(body))) {
+    if (body.slice(last, m.index).trim()) return null; // 有 token 以外的東西（文字等）
+    last = re.lastIndex;
+    const t = m[0];
+    if (grab) { grabHtml += t; if (t.startsWith("<g")) depth++; else if (t === "</g>") { depth--; if (depth === grabDepth) { over[panel].push(grabHtml); grab = null; } } continue; }
+    if (t.startsWith("<g")) {
+      if (/class="(tdeco|ttarget)"/.test(t)) { if (t.includes("ttarget")) hasTarget = true; grab = true; grabDepth = depth; depth++; grabHtml = t; continue; }
+      depth++; p[panel].push({ g: t }); continue;
+    }
+    if (t === "</g>") { depth--; p[panel].push({ g: t }); continue; }
+    const cls = (/class="([^"]*)"/.exec(m[2]) || [])[1] || "";
+    if (cls === "tsep") { panel = 2; sawSep = true; continue; }
+    if (cls === "tground") continue;
+    if (cls === "tguide") { over[panel].push(t); continue; }
+    p[panel].push({ tag: m[1], attrs: m[2], html: t });
+  }
+  if (body.slice(last).trim() || !sawSep || grab) return null;
+  return { p1: p[1], p2: p[2], over1: over[1], over2: over[2], hasTarget };
+}
+
+// 回傳 { svg, dur, label, mode: "morph"|"fade", hasTarget }；沒有動態版回傳 null
+function trainingSvgAnim(key) {
+  const fn = TRAINING_SVG[key];
+  if (!fn) return null;
+  TSVG_COMPACT = true;
+  let full;
+  try { full = fn(); } finally { TSVG_COMPACT = false; }
+  const label = (/aria-label="([^"]*)"/.exec(full) || [])[1] || "";
+  const body = full.slice(full.indexOf("</style>") + 8, full.lastIndexOf("</svg>"));
+  const sp = tsvgAnimSplit(body);
+  if (!sp) return null;
+  const dx = TSVG_ANIM_DX;
+  const same = sp.p1.length === sp.p2.length && sp.p1.every((a, i) => { const b = sp.p2[i]; return a.g ? a.g === b.g : (!b.g && a.tag === b.tag); });
+  let art, mode;
+  if (same) {
+    mode = "morph";
+    art = sp.p1.map((a, i) => {
+      if (a.g) return a.g;
+      const b = sp.p2[i], A = tsvgAnimAttrs(a.attrs), B = new Map(tsvgAnimAttrs(b.attrs));
+      const anims = A.map(([name, va]) => {
+        if (!B.has(name)) return "";
+        const vb = tsvgShiftAttr(name, B.get(name), dx);
+        if (vb === va) return "";
+        const na = tsvgNums(va), nb = tsvgNums(vb);
+        if (name === "transform") {
+          const r1 = /^rotate\(\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\)$/.exec(va), r2 = /^rotate\(\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\)$/.exec(vb);
+          if (!r1 || !r2) return tsvgAnimateTag(name, va, vb, false);
+          const ka = `${r1[1]} ${r1[2]} ${r1[3]}`, kb = `${r2[1]} ${r2[2]} ${r2[3]}`;
+          return `<animateTransform attributeName="transform" type="rotate" values="${ka};${ka};${kb};${kb};${ka};${ka}" keyTimes="${TSVG_ANIM_KT}" dur="${TSVG_ANIM_DUR}s" repeatCount="indefinite"/>`;
+        }
+        const numeric = TSVG_ANIM_NUM_ATTRS.test(name) && na.length === nb.length && na.length > 0 && va.replace(/-?\d+(?:\.\d+)?/g, "").trim() === vb.replace(/-?\d+(?:\.\d+)?/g, "").trim();
+        return tsvgAnimateTag(name, va, vb, numeric);
+      }).join("");
+      return anims ? `<${a.tag} ${a.attrs.trim()}>${anims}</${a.tag}>` : a.html;
+    }).join("");
+  } else {
+    mode = "fade";
+    art = tsvgFade(sp.p1.map(x => x.g || x.html).join(""), "out") + tsvgFade(`<g transform="translate(${-dx} 0)">${sp.p2.map(x => x.g || x.html).join("")}</g>`, "in");
+  }
+  const over = (sp.over1.length ? tsvgFade(sp.over1.join(""), "out") : "") +
+    (sp.over2.length ? tsvgFade(`<g class="tr-anim-focus" transform="translate(${-dx} 0)">${sp.over2.join("")}</g>`, "in") : "");
+  const svg = `<svg class="train-svg tr-anim-svg" viewBox="-6 0 182 200" role="img" aria-label="${label}（動態）" xmlns="http://www.w3.org/2000/svg"><style>${TSVG_STYLE}</style>` +
+    tsvgGround(-6, 176) + art + over + `</svg>`;
+  return { svg, dur: TSVG_ANIM_DUR, label, mode, hasTarget: sp.hasTarget };
 }

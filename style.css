@@ -1457,6 +1457,13 @@ form[data-busy="1"] button { pointer-events: none; opacity: 0.6; }
 .tr-concept svg { width: 100%; height: auto; display: block; }
 .tr-art-card { max-width: 560px; max-height: 92vh; }
 .tr-art-big svg { width: 100%; height: auto; display: block; }
+.tr-anim { border: 1px solid var(--border); border-radius: 12px; background: var(--card-bg); padding: 6px; margin-bottom: 10px; }
+.tr-anim-view { overflow: auto; max-height: 52vh; border-radius: 8px; -webkit-overflow-scrolling: touch; }
+.tr-anim-svg { display: block; margin: 0 auto; width: auto; max-width: none; flex: none; }
+.tr-anim-bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.tr-anim-bar input[type=range] { flex: 1; min-width: 0; }
+.tr-anim-bar .ghost-btn.on { background: var(--brass); color: var(--card-bg); border-color: var(--brass); }
+.tr-anim-end { font-size: 12px; color: var(--text-dim); }
 .tr-art-meta { font-size: 13px; color: var(--text-dim); margin-top: 6px; }
 .tr-art-pb { font-size: 14px; margin: 8px 0; }
 .tr-art-sec { margin-top: 8px; font-size: 14px; }
@@ -1510,6 +1517,7 @@ body.tr-player-open { overflow: hidden; }
 .tp-bar span { display: block; height: 100%; background: var(--accent); }
 .tp-art { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 6px; }
 .tp-art svg { width: 100%; height: auto; display: block; }
+.tp-anim svg { width: auto; height: 34vh; max-width: 100%; display: block; margin: 0 auto; }
 .tp-art-rest { opacity: .55; }
 .tp-noart { padding: 30px; text-align: center; color: var(--text-dim); }
 .tp-name { font-size: 20px; font-weight: 700; }

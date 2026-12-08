@@ -1233,6 +1233,13 @@ console.log("訓練：動作庫與菜單");
     .concat(Object.values(T).filter(t => t.concept && !tr.trainingSvg(t.concept)).map(t => t.id));
   check("訓練：暖身／緩和以外的每個動作都有圖解", noArt.length === 0, noArt);
   check("訓練：圖解是 SVG、有替代文字、不引用外部圖片（完整版與小圖）", Object.keys(tr.TRAINING_SVG).every(k => [false, true].every(compact => { const s = tr.trainingSvg(k, { compact }); return s.startsWith("<svg") && /aria-label="[^"]+"/.test(s) && !/https?:|<image/.test(s.replace('xmlns="http://www.w3.org/2000/svg"', "")); })));
+  check("訓練：動態版（兩格疊合、SMIL）有動畫、不引用外部圖片；單格的圖沒有動態版", (() => {
+    const keys = Object.keys(tr.TRAINING_SVG).filter(k => k !== "chain");
+    const anims = keys.map(k => [k, tr.trainingSvgAnim(k)]);
+    const ok = anims.filter(([, a]) => a);
+    return ok.length >= 15 && ok.every(([, a]) => a.svg.startsWith("<svg") && a.svg.includes("<animate") && /aria-label="[^"]+"/.test(a.svg) && !/https?:|<image/.test(a.svg.replace('xmlns="http://www.w3.org/2000/svg"', "")))
+      && ["A1", "A2", "B1", "D1"].every(k => tr.trainingSvgAnim(k) && tr.trainingSvgAnim(k).mode === "morph") && tr.trainingSvgAnim("A3") === null;
+  })());
   check("訓練：小圖沒有數字標記與說明、高度 200", Object.keys(tr.TRAINING_SVG).every(k => { const s = tr.trainingSvg(k, { compact: true }); return !s.includes('class="tbadge"') && !s.includes('class="ttitle"') && s.includes('viewBox="0 0 340 200"'); }));
   check("訓練：每週固定一 A、三 B、四 C、六 D、日 E", JSON.stringify(tr.TRAINING_WEEKDAY_TEMPLATE) === JSON.stringify({ 0: "E", 1: "A", 3: "B", 4: "C", 6: "D" }) && Object.values(T).every(t => tr.TRAINING_WEEKDAY_TEMPLATE[t.day] === t.id));
   check("訓練：8 週主題、RPE 上限 4,4,5,5,6,6,7,5", tr.TRAINING_PHASES.map(p => p.rpeCap).join() === "4,4,5,5,6,6,7,5" && tr.TRAINING_PHASES.every((p, i) => p.week === i + 1));

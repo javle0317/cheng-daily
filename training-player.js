@@ -166,7 +166,7 @@ function renderPlayer() {
       <span>${escapeHtml(where)}</span><span>${trPlayer.si + 1} / ${total}</span>
     </div>
     <div class="tp-bar"><span style="width:${Math.round(trPlayer.si / total * 100)}%"></span></div>
-    <div class="tp-art${resting ? " tp-art-rest" : ""}">${trainingSvg(exerciseArtKey(e)) || `<div class="tp-noart">${escapeHtml(e.nameZh)}</div>`}</div>
+    <div class="tp-art${resting ? " tp-art-rest" : ""}">${(() => { const an = trainingSvgAnim(exerciseArtKey(e)); return an ? `<div class="tp-anim">${an.svg}</div>` : trainingSvg(exerciseArtKey(e)); })() || `<div class="tp-noart">${escapeHtml(e.nameZh)}</div>`}</div>
     <div class="tp-name">${escapeHtml(e.nameZh)} <span class="tr-ex-en">${escapeHtml(e.nameEn)}</span></div>
     <div class="tp-dose">${escapeHtml(doseText(s.dose))}${s.part === "main" && s.round ? "／輪" : ""}${e.tempo ? `・${escapeHtml(e.tempo)}` : ""}</div>
     <div class="tp-phase tp-ph-${ph.kind}">
