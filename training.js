@@ -13,9 +13,11 @@ const tr = {
 const $t = id => document.getElementById(id);
 const WEEKDAY_ZH = ["日", "一", "二", "三", "四", "五", "六"];
 
+tr.pw = { offset: null, sel: null, open: null }; // 安排打球日：0 這週／1 下週；sel＝勾選的日期 Set；open＝展開與否
 function applyTraining(data) {
   ["programs", "overrides", "sessions", "tests", "reactions", "progressions", "sleep", "exercise", "bp"].forEach(k => { if (data && data[k]) tr[k] = data[k]; });
   tr.program = activeTrainingProgram(tr.programs);
+  tr.pw.sel = null; // 資料變了：安排打球日的勾選重新從資料帶
 }
 
 window.loadPageData = async function () {
@@ -53,7 +55,7 @@ function render() {
   document.querySelectorAll(".tr-main > section[data-tab]").forEach(s => s.classList.add("hidden"));
   if (!has) { stopTools(); renderSetup(); return; }
   if (tr.tab !== "tools") stopTools(); // 離開工具分頁就中斷進行中的測試／計時
-  if (tr.tab === "day") renderDay();
+  if (tr.tab === "day") { renderPickleWeek(); renderDay(); }
   if (tr.tab === "week") renderWeek();
   if (tr.tab === "tests") renderTests();
   if (tr.tab === "body") renderBody();
@@ -86,12 +88,12 @@ function renderSetup() {
     const end = trDateAdd(String(prev.startDate), (Number(prev.weeks) || 8) * 7 - 1);
     const homeDays = trainingProgramDates(prev).filter(d => trainingDay(prev, tr.overrides, d).templateId);
     const done = homeDays.filter(d => { const x = tr.sessions.find(s => s.programId === prev.id && String(s.date) === d); return x && ["completed", "reduced", "recovery"].includes(x.status); }).length;
-    pv.textContent = `上一期：${fmtDay(String(prev.startDate))}～${fmtDay(end)}，居家完成 ${done} / ${homeDays.length}。舊紀錄都保留；新的一期用同一份動作與菜單，打球星期預設帶上一期的。`;
+    pv.textContent = `上一期：${fmtDay(String(prev.startDate))}～${fmtDay(end)}，居家完成 ${done} / ${homeDays.length}。舊紀錄都保留；新的一期用同一份動作與菜單；打球星期預設留空，每週日用「安排打球日」決定。`;
   }
   const box = $t("trPickleDays");
   const key = prev ? prev.id : "";
   if (!box.children.length || box.dataset.from !== key) {
-    const def = prev ? new Set(String(prev.pickleDays || "").split(",").filter(Boolean).map(Number)) : new Set([2, 5]);
+    const def = new Set(); // 預設不固定打球星期：每週日用「安排打球日」決定；要固定的可以自己勾
     box.dataset.from = key;
     box.innerHTML = [1, 2, 3, 4, 5, 6, 0].map(d =>
       `<label class="tr-check"><input type="checkbox" value="${d}" ${def.has(d) ? "checked" : ""}> ${WEEKDAY_ZH[d]}</label>`).join("");
@@ -131,6 +133,83 @@ $t("trSetupForm").addEventListener("submit", async (e) => {
 });
 
 // ---- 今日 ----
+// ---- 安排打球日：一次設定這週／下週哪幾天打球（存的是每天的例外，預設星期可以留空）----
+function renderPickleWeek() {
+  const card = $t("trPickleWeekCard");
+  const today = todayStr(), wd = trWeekday(today);
+  if (tr.pw.offset === null) tr.pw.offset = wd === 0 ? 1 : 0; // 週日預設看「下週」
+  if (tr.pw.open === null) tr.pw.open = wd === 0; // 週日自動展開
+  const thisWeek = pickleWeekDates(tr.program, today < tr.program.startDate ? tr.program.startDate : today);
+  const nextWeek = thisWeek.length ? pickleWeekDates(tr.program, trDateAdd(thisWeek[0], 7)) : [];
+  if (!thisWeek.length) { card.classList.add("hidden"); return; }
+  if (tr.pw.offset === 1 && !nextWeek.length) tr.pw.offset = 0;
+  const dates = tr.pw.offset === 1 ? nextWeek : thisWeek;
+  if (!tr.pw.sel) tr.pw.sel = new Set(dates.filter(d => trainingDay(tr.program, tr.overrides, d).pickle));
+  const plan = pickleWeekPlan(tr.program, tr.overrides, dates, tr.pw.sel);
+  const week = trainingDay(tr.program, tr.overrides, dates[0]).week;
+  const chips = dates.map(d => {
+    const day = trainingDay(tr.program, tr.overrides, d), past = d < today, on = tr.pw.sel.has(d);
+    return `<label class="tr-pw-chip${on ? " on" : ""}${past ? " past" : ""}"><input type="checkbox" value="${d}" ${on ? "checked" : ""} ${past ? "disabled" : ""}>
+      <span class="tr-pw-wd">${WEEKDAY_ZH[trWeekday(d)]}</span><span class="tr-pw-d">${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}</span>
+      <span class="tr-pw-t">${day.templateId ? escapeHtml(day.templateId) : "—"}</span></label>`;
+  }).join("");
+  card.classList.remove("hidden");
+  card.innerHTML = `<details id="trPwDetails"${tr.pw.open ? " open" : ""}>
+    <summary><b>安排打球日</b>・第 ${week} 週${tr.pw.offset === 1 ? "（下週）" : "（這週）"}：已選 ${plan.count} 天${plan.changes.length ? "，尚未儲存" : ""}</summary>
+    <form id="trPwForm" class="tr-pw">
+      <div class="seg-switch seg-small" role="radiogroup" aria-label="要安排哪一週">
+        <button type="button" class="seg-btn${tr.pw.offset === 0 ? " on" : ""}" data-pw-off="0">這週</button>
+        <button type="button" class="seg-btn${tr.pw.offset === 1 ? " on" : ""}" data-pw-off="1" ${nextWeek.length ? "" : "disabled"}>下週</button>
+      </div>
+      <div class="tr-pw-chips">${chips}</div>
+      <p class="tr-info-line">勾起來的日子＝有打球；下面的字母是那天的居家菜單（—＝沒有）。這週打 1–2 次，勾了才算，沒勾＝沒打。已過的日子不能在這裡改。</p>
+      ${plan.warnings.length ? `<ul class="tr-pw-warn">${plan.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : ""}
+      <p id="trPwMsg" class="import-msg" role="status"></p>
+      <div class="dialog-actions modal-actions"><span class="spacer"></span><button type="submit" ${plan.changes.length ? "" : "disabled"}>儲存這週打球日</button></div>
+    </form></details>`;
+  $t("trPwDetails").addEventListener("toggle", e => { tr.pw.open = e.currentTarget.open; });
+}
+$t("trPickleWeekCard").addEventListener("click", e => {
+  const b = e.target.closest("[data-pw-off]");
+  if (!b || b.disabled) return;
+  tr.pw.offset = Number(b.dataset.pwOff); tr.pw.sel = null;
+  renderPickleWeek();
+});
+$t("trPickleWeekCard").addEventListener("change", e => {
+  const i = e.target.closest('.tr-pw-chip input');
+  if (!i) return;
+  if (i.checked) tr.pw.sel.add(i.value); else tr.pw.sel.delete(i.value);
+  renderPickleWeek();
+});
+$t("trPickleWeekCard").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const today = todayStr();
+  const base = tr.pw.offset === 1 ? trDateAdd(today, 7) : today;
+  const dates = pickleWeekDates(tr.program, base < tr.program.startDate ? tr.program.startDate : base);
+  const plan = pickleWeekPlan(tr.program, tr.overrides, dates, tr.pw.sel || new Set());
+  if (!plan.changes.length) return;
+  if (plan.warnings.length && !(await showConfirm(plan.warnings.join("\n") + "\n\n還是要存嗎？"))) return;
+  setFormBusy(form, true);
+  let n = 0;
+  try {
+    for (const c of plan.changes) { // 一天一次，照順序送；任何一天失敗就停（前面已存的保留）
+      const mode = c.want === c.day.pickleDefault ? "default" : (c.want ? "on" : "off");
+      const sel = new Set(tr.pw.sel);
+      applyTraining(await api("setTrainingPickle", { programId: tr.program.id, date: c.date, mode }));
+      tr.pw.sel = sel; n++;
+    }
+    tr.pw.sel = null;
+    render();
+    showToast(`打球日存好了（改了 ${n} 天）`);
+  } catch (err) {
+    render();
+    const m = $t("trPwMsg"); if (m) m.textContent = `存到第 ${n + 1} 天失敗：${err.message}（前 ${n} 天已存）`;
+  } finally {
+    const f = $t("trPwForm"); if (f) setFormBusy(f, false);
+  }
+});
+
 function renderDay() {
   const ds = tr.date;
   const day = trainingDay(tr.program, tr.overrides, ds);

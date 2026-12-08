@@ -1280,6 +1280,23 @@ console.log("訓練：排程、評估、降量（前後端同一條規則）");
   check("評估：非常累→REST、有點累→REDUCED、睡不好→REDUCED、晨起較痛→REDUCED", dr({ fatigue: "exhausted" }).decision === "REST" && dr({ fatigue: "tired" }).decision === "REDUCED"
     && dr({ poorSleep: true }).decision === "REDUCED" && dr({ morningChange: "worse" }).decision === "REDUCED" && dr({ sleepQuality: 2 }).decision === "REDUCED" && dr({ sleepQuality: 3 }).decision === "NORMAL");
   check("評估：疼痛未記錄不是 0，也不觸發", dr({ pain: null }).decision === "NORMAL" && dr({ pain: "" }).decision === "NORMAL");
+  check("安排打球日：計畫週日期、選的天跟現況的差異、肌力日同天打球與超過 2 天的提醒", (() => {
+    const prog = { id: "p1", startDate: "2026-12-07", weeks: 8, pickleDays: "" };
+    const wk = tl.pickleWeekDates(prog, "2026-12-13"); // 週日仍在 W1
+    if (wk.length !== 7 || wk[0] !== "2026-12-07" || wk[6] !== "2026-12-13") return false;
+    if (tl.pickleWeekDates(prog, "2026-12-06").length !== 0 || tl.pickleWeekDates(prog, "2027-02-01").length !== 0) return false;
+    const none = tl.pickleWeekPlan(prog, [], wk, new Set());
+    if (none.changes.length || none.warnings.length) return false;
+    const ok = tl.pickleWeekPlan(prog, [], wk, new Set(["2026-12-08", "2026-12-11"])); // 二、五＝沒有居家菜單的日子之一與 A 無關：二無菜單、五無菜單
+    if (ok.changes.length !== 2 || ok.warnings.length) return false;
+    const heavy = tl.pickleWeekPlan(prog, [], wk, new Set(["2026-12-09"])); // 三＝B
+    if (!heavy.warnings.some(w => w.includes("B") && w.includes("12/09"))) return false;
+    const three = tl.pickleWeekPlan(prog, [], wk, new Set(["2026-12-08", "2026-12-10", "2026-12-11"]));
+    if (!three.warnings.some(w => w.includes("3 天"))) return false;
+    const on = [{ programId: "p1", date: "2026-12-08", action: "pickleOn" }]; // 已經設了二打球，再取消＝一筆變更
+    const off = tl.pickleWeekPlan(prog, on, wk, new Set());
+    return off.changes.length === 1 && off.changes[0].want === false;
+  })());
   check("晨起較痛連續天數", tl.morningWorseStreak([{ date: "2026-12-08", morningChange: "worse" }, { date: "2026-12-09", morningChange: "worse" }, { date: "2026-12-10", morningChange: "worse" }, { date: "2026-12-07", morningChange: "same" }], "2026-12-10") === 3);
 
   const EX = g("EXERCISES");

@@ -55,6 +55,33 @@ function trainingDay(program, overrides, ds) {
   };
 }
 
+// ---- 每週安排打球日（週日一次決定下週打哪幾天）----
+// 這一期內、含 ds 的那個計畫週（從開始日起算 7 天一週）的日期；ds 不在期間內回傳 []
+function pickleWeekDates(program, ds) {
+  if (!program || !program.startDate || !ds) return [];
+  const diff = trDaysBetween(String(program.startDate), ds);
+  const weeks = Number(program.weeks) || 8;
+  if (diff < 0 || diff >= weeks * 7) return [];
+  const first = trDateAdd(String(program.startDate), Math.floor(diff / 7) * 7);
+  return Array.from({ length: 7 }, (_, i) => trDateAdd(first, i));
+}
+// 選了哪些天要打球 → 要改的日子（跟現在的設定不同的）與提醒。selected 是日期字串的 Set。提醒只是建議，仍可存。
+const TRAINING_HEAVY_DAYS = { A: "下肢穩定", B: "Drive 動力鏈", D: "下肢與煞車" }; // 肌力日
+function pickleWeekPlan(program, overrides, dates, selected) {
+  const changes = [], warnings = [];
+  dates.forEach(d => {
+    const day = trainingDay(program, overrides, d);
+    if (day && !!day.pickle !== selected.has(d)) changes.push({ date: d, want: selected.has(d), day });
+  });
+  const picked = dates.filter(d => selected.has(d));
+  if (picked.length > 2) warnings.push(`這週選了 ${picked.length} 天；這個計畫以 1–2 次為準，打太多會吃掉恢復。`);
+  picked.forEach(d => {
+    const day = trainingDay(program, overrides, d);
+    if (day && day.templateId && TRAINING_HEAVY_DAYS[day.templateId]) warnings.push(`${d.slice(5).replace("-", "/")} 本來是 ${day.templateId} ${TRAINING_HEAVY_DAYS[day.templateId]}（肌力日），同一天打球會變成選做；可以把它「改到別天」。`);
+  });
+  return { changes, warnings, count: picked.length };
+}
+
 // 改期可以選的日子：今天（含）以後、這一期之內、那天沒有居家菜單（扣掉這次要改的那一筆自己的例外）
 function moveCandidates(program, overrides, originalDate, today) {
   const others = (overrides || []).filter(o => !(o.programId === program.id && String(o.date) === originalDate && (o.action === "move" || o.action === "cancel")));

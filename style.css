@@ -1630,3 +1630,16 @@ body.tr-player-open { overflow: hidden; }
 .tr-ca-btn:disabled { opacity: .5; }
 @media (max-width: 480px) { .tr-rt-pad { min-height: 190px; } .tr-ca-clock { font-size: 60px; } }
 .tr-pg-more { margin-top: 6px; } .tr-pg-more > summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+
+/* 訓練：安排打球日 */
+#trPickleWeekCard summary { cursor: pointer; font-size: 14px; }
+.tr-pw { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.tr-pw-chips { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.tr-pw-chip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-bg); font-size: 12px; cursor: pointer; }
+.tr-pw-chip input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.tr-pw-chip.on { background: var(--brass); color: var(--card-bg); border-color: var(--brass); font-weight: 700; }
+.tr-pw-chip.past { opacity: .45; cursor: default; }
+.tr-pw-chip:focus-within { outline: 2px solid var(--text); outline-offset: 2px; }
+.tr-pw-wd { font-weight: 700; }
+.tr-pw-t { font-size: 13px; }
+.tr-pw-warn { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; color: var(--text); }
