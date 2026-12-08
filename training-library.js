@@ -3,7 +3,7 @@
 // 改了動作或菜單 → 更新 TRAINING_LIBRARY_VERSION；每次訓練紀錄會存當時菜單的快照，舊紀錄不受影響。
 // 一期 8 週的內容固定；要換內容就出新版本、開新的一期（見 README「訓練」）。
 
-const TRAINING_LIBRARY_VERSION = "2026-12.2";
+const TRAINING_LIBRARY_VERSION = "2026-12.3";
 
 // 動作類別（菜單時間分布用；不是生理測量）
 const TRAINING_CATEGORIES = {
@@ -60,7 +60,7 @@ const EXERCISES = {
     pickleball: "預熱正反手的轉體。", footLoad: "low",
   },
   CD_EASY: {
-    id: "CD_EASY", illustration: "W_MARCH", nameZh: "慢速踏步與呼吸", nameEn: "Easy Walk & Breathe", category: "warmup",
+    id: "CD_EASY", nameZh: "慢速踏步與呼吸", nameEn: "Easy Walk & Breathe", category: "warmup",
     muscles: ["全身"], equipment: [], mode: "time", dose: { seconds: 60 }, tempo: "放慢，吐氣比吸氣長",
     cues: ["慢慢踏步或原地走", "吸氣 3 秒、吐氣 5 秒", "肩膀放鬆"], mistakes: ["一做完就坐下不動"],
     safety: ["足底不適時改坐姿呼吸"], pickleball: "讓心跳慢慢回來。", footLoad: "low",
