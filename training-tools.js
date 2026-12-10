@@ -219,7 +219,7 @@ function caRender() {
   sel.value = ca.item;
   $t("trCaSeconds").value = String(ca.seconds);
   const running = ca.phase === "run", counting = ca.phase === "countdown", busy = running || counting;
-  sel.disabled = busy; $t("trCaSeconds").disabled = busy;
+  sel.disabled = busy; $t("trCaSeconds").disabled = busy; $t("trCaAnnounce").disabled = busy;
   const ok = ca.log.filter(x => x === "ok").length, miss = ca.log.length - ok;
   $t("trCaStart").classList.toggle("hidden", busy || ca.phase === "done");
   $t("trCaStage").classList.toggle("hidden", !busy);
@@ -246,15 +246,20 @@ $t("trCaStart").addEventListener("click", () => {
   const ca = trTool.ca;
   stopTools();
   trSpeak("準備"); trKeepAwake();
+  ca.every = Number($t("trCaAnnounce").value) || 0;
   ca.item = $t("trCaItem").value; ca.seconds = Number($t("trCaSeconds").value) || 30; ca.log = []; ca.phase = "countdown"; ca.count = 3;
   const cd0 = trToolNow();
   ca.timer = setInterval(() => {
     const now = trToolNow();
     if (ca.phase === "countdown") {
       const left = 3 - Math.floor((now - cd0) / 1000);
-      if (left <= 0) { ca.phase = "run"; ca.t0 = now; trSpeak("開始"); } else ca.count = left;
+      if (left <= 0) { ca.phase = "run"; ca.t0 = now; ca.said = 0; trSpeak("開始"); } else ca.count = left;
     }
     if (ca.phase === "run" && now - ca.t0 >= ca.seconds * 1000) { caFinish(false); return; }
+    if (ca.phase === "run" && ca.every) {
+      const el = Math.floor((now - ca.t0) / 1000), k = Math.floor(el / ca.every);
+      if (k > ca.said) { ca.said = k; const rest = ca.seconds - k * ca.every; if (rest > 0) trSpeak("剩 " + rest + " 秒"); }
+    }
     caRender();
   }, 100);
   caRender();
