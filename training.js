@@ -31,8 +31,17 @@ function readHash() {
   const m = /^day=(\d{4}-\d{2}-\d{2})$/.exec(h);
   if (m) { tr.date = m[1]; tr.tab = "day"; }
   else if (h === "week" || h === "tests" || h === "body" || h === "tools") tr.tab = h;
+  else {
+    // #tools=choice／#tools=catch-C1：從今天的菜單直接開對應工具（不用自己找）
+    const t = /^tools=(choice|catch|simple)(?:-(C[1-4]))?$/.exec(h);
+    if (t) { tr.tab = "tools"; trTool.tool = t[1]; if (t[2]) trTool.ca.item = t[2]; }
+  }
 }
 window.addEventListener("hashchange", () => { readHash(); tr.editing = false; render(); });
+
+// 反應類動作對應的工具：今天的菜單上直接有按鈕（網址 #tools=… 開對應工具；一個人做的方向指令由工具／逐步模式用語音念）
+const EX_TOOL = { C1: "catch-C1", C2: "catch-C2", C3: "catch-C3", C4: "choice", C5: "choice" };
+const EX_TOOL_TEXT = { C1: "開拋接計數（可不用按，做完再填）", C2: "開拋接計數（可不用按，做完再填）", C3: "開拋接計數（可不用按，做完再填）", C4: "一個人做：開語音方向工具", C5: "開語音方向工具（念方向，不用看手機）" };
 
 // ---- 共用小工具 ----
 function fillSelect(sel, from, to, opts = {}) {
@@ -457,6 +466,7 @@ function renderPlan(day, isFuture, saved) {
         <div class="tr-ex-dose">${it.removed ? "今天拿掉" : escapeHtml(doseText(it.dose) + (it.perRound ? "／輪" : "") + (it.workSec ? `（練 ${it.workSec} 秒／休 ${it.restSec} 秒）` : ""))}${e.tempo && !it.removed ? `<span class="tr-ex-tempo">${escapeHtml(e.tempo)}</span>` : ""}</div>
         ${it.part !== "main" ? "" : `<div class="tr-ex-meta">${escapeHtml(e.muscles.join("、"))}${e.resistance ? `・${escapeHtml(e.resistance)}` : ""}</div>`}
         ${it.note ? `<div class="tr-ex-note">${escapeHtml(it.note)}</div>` : ""}
+        ${EX_TOOL[e.id] && !it.removed ? `<div class="tr-ex-alt"><a class="tr-tool-link" href="#tools=${EX_TOOL[e.id]}">${EX_TOOL_TEXT[e.id]}</a></div>` : ""}
         ${alts.length && !it.removed ? `<div class="tr-ex-alt">沒有固定點：${alts.map(a => `<button type="button" class="tr-link" data-ex="${a}">${escapeHtml(EXERCISES[a].nameZh)}</button>`).join("、")}</div>` : ""}
       </div>
     </div>`;

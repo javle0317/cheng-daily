@@ -16,6 +16,8 @@ const trToolNow = () => (typeof performance !== "undefined" ? performance.now() 
 
 function stopTools() {
   const { rt, ch, ca } = trTool;
+  trReleaseAwake();
+  try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
   clearTimeout(rt.timer); clearInterval(ch.timer); clearInterval(ca.timer);
   if (rt.phase === "waiting" || rt.phase === "go") { rt.phase = "interrupted"; }
   if (ch.phase === "countdown" || ch.phase === "run") { ch.phase = "idle"; }
@@ -27,12 +29,15 @@ document.addEventListener("visibilitychange", () => {
 
 function renderTools() {
   $t("trToolsCard").classList.remove("hidden");
+  $t("trToolsSound").textContent = soundOn() ? "聲音：開（點一下關）" : "聲音：關（點一下開）";
   document.querySelectorAll("#trToolSwitch .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.tool === trTool.tool));
   ["simple", "choice", "catch"].forEach(k => $t("trTool-" + k).classList.toggle("hidden", k !== trTool.tool));
   if (trTool.tool === "simple") { rtRender(); renderRtHistory(); }
   if (trTool.tool === "choice") { chRender(); renderChHistory(); }
   if (trTool.tool === "catch") { caRender(); renderCaHistory(); }
 }
+$t("trToolsBack").addEventListener("click", () => { stopTools(); location.hash = "day=" + tr.date; });
+$t("trToolsSound").addEventListener("click", () => { try { localStorage.setItem(SOUND_KEY, soundOn() ? "off" : "on"); } catch (err) { /* ignore */ } renderTools(); });
 $t("trToolSwitch").addEventListener("click", e => {
   const b = e.target.closest(".seg-btn"); if (!b || b.dataset.tool === trTool.tool) return;
   stopTools();
@@ -145,27 +150,31 @@ function chRender() {
   $t("trChStart").classList.toggle("hidden", running || counting || ch.phase === "done");
   $t("trChAbort").classList.toggle("hidden", !(running || counting));
   $t("trChForm").classList.toggle("hidden", ch.phase !== "done");
-  $t("trChStatus").textContent = ch.phase === "done" ? `時間到：這回合共 ${ch.commands} 個指令。` : counting ? `準備…${ch.count}` : running ? `剩 ${Math.max(0, Math.ceil(REACTION_CHOICE_SECONDS - (trToolNow() - ch.t0) / 1000))} 秒・第 ${ch.shown} 個指令` : "按開始後倒數 3 秒，格子亮起就移動過去（或做對應動作）。";
+  $t("trChStatus").textContent = ch.phase === "done" ? `時間到：這回合共 ${ch.commands} 個指令。` : counting ? `準備…${ch.count}（${ch.prep} 秒準備，可以先放好手機）` : running ? `剩 ${Math.max(0, Math.ceil(REACTION_CHOICE_SECONDS - (trToolNow() - ch.t0) / 1000))} 秒・第 ${ch.shown} 個指令` : "按開始後先準備，格子亮起（或聽到方向）就移動過去、碰到對應的目標。";
   if (ch.phase === "done") { $t("trChCommands").textContent = ch.commands; $t("trChSuccess").max = ch.commands; $t("trChMiss").max = ch.commands; }
 }
 function chStart() {
   const ch = trTool.ch;
   stopTools();
-  ch.phase = "countdown"; ch.count = 3; ch.shown = 0; ch.commands = 0; ch.schedule = choiceSchedule(ch.level, REACTION_CHOICE_SECONDS);
+  ch.prep = Number($t("trChPrep").value) || 5; ch.spoken = 0;
+  trSpeak("準備"); trKeepAwake();
+  ch.phase = "countdown"; ch.count = ch.prep; ch.shown = 0; ch.commands = 0; ch.schedule = choiceSchedule(ch.level, REACTION_CHOICE_SECONDS);
   const cd0 = trToolNow();
   clearInterval(ch.timer);
   ch.timer = setInterval(() => {
     const now = trToolNow();
     if (ch.phase === "countdown") {
-      const left = 3 - Math.floor((now - cd0) / 1000);
+      const left = ch.prep - Math.floor((now - cd0) / 1000);
       if (left <= 0) { ch.phase = "run"; ch.t0 = now; }
       else ch.count = left;
     }
     if (ch.phase === "run") {
       const el = now - ch.t0;
       ch.shown = ch.schedule.filter(s => s.atMs <= el).length;
+      if (ch.shown > ch.spoken && ch.phase === "run" && el < REACTION_CHOICE_SECONDS * 1000) { ch.spoken = ch.shown; trSpeak(REACTION_POSITIONS[ch.schedule[ch.shown - 1].pos]); }
       if (el >= REACTION_CHOICE_SECONDS * 1000) {
         clearInterval(ch.timer); ch.phase = "done"; ch.commands = ch.schedule.length;
+        trSpeak("時間到，共 " + ch.commands + " 個指令"); trReleaseAwake();
         $t("trChSuccess").value = ""; $t("trChMiss").value = ""; $t("trChMsg").textContent = "";
       }
     }
@@ -176,6 +185,8 @@ function chStart() {
 $t("trChStart").addEventListener("click", chStart);
 $t("trChAbort").addEventListener("click", () => { stopTools(); chRender(); });
 $t("trChLevel").addEventListener("click", e => { const b = e.target.closest(".seg-btn"); if (!b || b.disabled) return; trTool.ch.level = b.dataset.v; if (trTool.ch.phase === "done") trTool.ch.phase = "idle"; chRender(); });
+$t("trChMiss").addEventListener("input", () => { const m = $t("trChMiss").value.trim(); if (/^\d+$/.test(m) && Number(m) <= trTool.ch.commands) $t("trChSuccess").value = trTool.ch.commands - Number(m); });
+$t("trChAllOk").addEventListener("click", () => { $t("trChSuccess").value = trTool.ch.commands; $t("trChMiss").value = 0; $t("trChForm").requestSubmit(); });
 $t("trChForm").addEventListener("submit", async e => {
   e.preventDefault();
   const form = e.currentTarget, ch = trTool.ch;
@@ -225,6 +236,7 @@ function caFinish(early) {
   clearInterval(ca.timer);
   ca.saveSec = early ? Math.max(1, Math.min(ca.seconds, Math.round((trToolNow() - ca.t0) / 1000))) : ca.seconds;
   ca.phase = "done";
+  trSpeak("時間到"); trReleaseAwake();
   const ok = ca.log.filter(x => x === "ok").length;
   $t("trCaSuccess").value = ok; $t("trCaMissInput").value = ca.log.length - ok; $t("trCaMsg").textContent = "";
   $t("trCaResult").textContent = `${ca.item}・${ca.saveSec} 秒：成功 ${ok}・失誤 ${ca.log.length - ok}（按錯可以在下面改）`;
@@ -233,13 +245,14 @@ function caFinish(early) {
 $t("trCaStart").addEventListener("click", () => {
   const ca = trTool.ca;
   stopTools();
+  trSpeak("準備"); trKeepAwake();
   ca.item = $t("trCaItem").value; ca.seconds = Number($t("trCaSeconds").value) || 30; ca.log = []; ca.phase = "countdown"; ca.count = 3;
   const cd0 = trToolNow();
   ca.timer = setInterval(() => {
     const now = trToolNow();
     if (ca.phase === "countdown") {
       const left = 3 - Math.floor((now - cd0) / 1000);
-      if (left <= 0) { ca.phase = "run"; ca.t0 = now; } else ca.count = left;
+      if (left <= 0) { ca.phase = "run"; ca.t0 = now; trSpeak("開始"); } else ca.count = left;
     }
     if (ca.phase === "run" && now - ca.t0 >= ca.seconds * 1000) { caFinish(false); return; }
     caRender();

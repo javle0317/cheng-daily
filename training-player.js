@@ -21,6 +21,51 @@ function playerBeep(freq = 880, ms = 120) {
   } catch (e) { /* 不支援就安靜 */ }
 }
 
+// 語音（不用看手機）：只在聲音開著時念；iPhone 要在使用者點擊之後第一次念才會解鎖，所以「開始」那一下先念一次。
+function trSpeak(text) {
+  if (!soundOn() || typeof speechSynthesis === "undefined") return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "zh-TW"; u.rate = 1.05;
+    speechSynthesis.speak(u);
+  } catch (e) { /* 不支援就安靜 */ }
+}
+// 練的時候不要讓螢幕自己暗掉／鎖起來（不支援的瀏覽器就算了）
+const trWake = { lock: null };
+async function trKeepAwake() {
+  try { if (navigator.wakeLock && !trWake.lock) { trWake.lock = await navigator.wakeLock.request("screen"); trWake.lock.addEventListener("release", () => { trWake.lock = null; }); } } catch (e) { trWake.lock = null; }
+}
+function trReleaseAwake() { try { if (trWake.lock) trWake.lock.release(); } catch (e) { /* ignore */ } trWake.lock = null; }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  const p = document.getElementById("trPlayer");
+  if ((p && !p.classList.contains("hidden")) || trWake.want) trKeepAwake();
+});
+
+// 隨機方向的動作（C4 一個人做、C5）：做的那段時間由 App 隨機念方向，不用拿手機點。C5 預設開、C4 預設關（有搭檔就用搭檔放球）。
+const VOICE_DIR = { C4: false, C5: true };
+function voiceDirOn(id) { return Object.prototype.hasOwnProperty.call(VOICE_DIR, id) && VOICE_DIR[id]; }
+function setupCue() {
+  const s = curStep(), ph = curPhase();
+  trPlayer.cue = null; trPlayer.cuePos = -1;
+  if (s && ph && ph.kind === "work" && voiceDirOn(s.id) && typeof choiceSchedule === "function") {
+    trPlayer.cue = { schedule: choiceSchedule("easy", ph.seconds), next: 0 };
+  }
+}
+function cueTick(left) {
+  const cue = trPlayer.cue, ph = curPhase();
+  if (!cue || !ph) return;
+  const el = ph.seconds * 1000 - left;
+  let due = -1;
+  while (cue.next < cue.schedule.length && cue.schedule[cue.next].atMs <= el) { due = cue.schedule[cue.next].pos; cue.next++; }
+  if (due >= 0 && left > 1200) {
+    trPlayer.cuePos = due;
+    trSpeak(REACTION_POSITIONS[due]);
+    const el2 = document.getElementById("tpCue"); if (el2) el2.textContent = "▶ " + REACTION_POSITIONS[due];
+  }
+}
+
 // plan：buildDayPlan 的結果；prev：之前存過的 actual（重做時帶入穩不穩）；onFinish(actual)
 function openPlayer(plan, prev, onFinish) {
   // 每一步保留原本的階段：「做完了」只改這一次播放的階段，回上一個重做時用原本的
@@ -35,6 +80,7 @@ function openPlayer(plan, prev, onFinish) {
   });
   trPlayer.onFinish = onFinish;
   playerBeep(660, 80); // 在使用者點擊時先響一下，iPhone 才會解鎖後面的聲音
+  trSpeak("開始"); trKeepAwake();
   document.getElementById("trPlayer").classList.remove("hidden");
   document.body.classList.add("tr-player-open");
   startPhase();
@@ -53,6 +99,7 @@ function startPhase(from) {
   trPlayer.phaseEnd = (from || Date.now()) + ph.seconds * 1000;
   trPlayer.pausedLeft = ph.seconds * 1000;
   trPlayer.beeped = {};
+  setupCue();
   renderPlayer();
 }
 
@@ -68,6 +115,7 @@ function playerTick() {
   const sec = Math.ceil(left / 1000);
   const ph = curPhase();
   if (ph && sec <= 3 && sec >= 1 && !trPlayer.beeped[sec]) { trPlayer.beeped[sec] = true; playerBeep(sec === 1 ? 990 : 740, 70); }
+  cueTick(left);
   if (left <= 0) {
     const late = now - trPlayer.phaseEnd;
     if (late < 1500) playerBeep(520, 220); // 背景回來一次補好幾段時不要連響
@@ -144,6 +192,8 @@ function closePlayer() {
   clearInterval(trPlayer.timer);
   document.getElementById("trPlayer").classList.add("hidden");
   document.body.classList.remove("tr-player-open");
+  trReleaseAwake();
+  try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
 }
 
 function fmtClock(ms) {
@@ -172,6 +222,7 @@ function renderPlayer() {
     <div class="tp-phase tp-ph-${ph.kind}">
       <div class="tp-ph-label">${PHASE_LABEL[ph.kind]}${ph.side ? `・${escapeHtml(ph.side)}` : ""}${trPlayer.paused ? "（暫停）" : ""}</div>
       <div id="tpClock" class="tp-clock">${fmtClock(phaseLeftMs())}</div>
+      ${Object.prototype.hasOwnProperty.call(VOICE_DIR, s.id) ? `<div class="tp-voice"><div id="tpCue" class="tp-cue" aria-live="off">${voiceDirOn(s.id) ? (ph.kind === "work" && trPlayer.cuePos >= 0 ? "▶ " + REACTION_POSITIONS[trPlayer.cuePos] : "等指令") : ""}</div><button type="button" class="ghost-btn" data-act="vdir">${voiceDirOn(s.id) ? "語音方向：開（點一下關）" : "有搭檔放球就不用開・點一下開啟語音方向"}</button></div>` : ""}
       ${ph.kind === "reps" ? `<div class="tp-hint">做完 ${escapeHtml(doseText(s.dose))} 就按「做完了」，剩下的時間休息</div>` : ""}
     </div>
     ${resting && next ? `<div class="tp-next">下一個：${escapeHtml(EXERCISES[next.id].nameZh)}・${escapeHtml(doseText(next.dose))}</div>` : ""}
@@ -236,6 +287,7 @@ document.getElementById("trPlayerBody").addEventListener("click", async (e) => {
   else if (act === "done") repsDone();
   else if (act === "skip") skipStep();
   else if (act === "prev") prevStep();
+  else if (act === "vdir") { const id = curStep().id; VOICE_DIR[id] = !VOICE_DIR[id]; setupCue(); renderPlayer(); }
   else if (act === "sound") { try { localStorage.setItem(SOUND_KEY, soundOn() ? "off" : "on"); } catch (err) { /* ignore */ } renderPlayer(); }
   else if (act === "end") {
     const wasPaused = trPlayer.paused;

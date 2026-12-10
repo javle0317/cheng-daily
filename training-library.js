@@ -3,7 +3,7 @@
 // 改了動作或菜單 → 更新 TRAINING_LIBRARY_VERSION；每次訓練紀錄會存當時菜單的快照，舊紀錄不受影響。
 // 一期 8 週的內容固定；要換內容就出新版本、開新的一期（見 README「訓練」）。
 
-const TRAINING_LIBRARY_VERSION = "2026-12.3";
+const TRAINING_LIBRARY_VERSION = "2026-12.4";
 
 // 動作類別（菜單時間分布用；不是生理測量）
 const TRAINING_CATEGORIES = {
@@ -236,7 +236,7 @@ const EXERCISES = {
     id: "C4", nameZh: "隨機落球反應", nameEn: "Random Ball Drop", category: "reaction",
     muscles: ["選擇反應"], equipment: ["balls"], mode: "time", dose: { seconds: 30 },
     tempo: "看到才動，接完回預備姿勢",
-    cues: ["搭檔兩手各拿一顆球，隨機放開一顆", "落地彈一下前接住", "一個人時改用 App 的隨機方向指令"],
+    cues: ["有搭檔：搭檔兩手各拿一顆球，隨機放開一顆，落地彈一下前接住", "一個人：逐步模式按「語音方向：開」，或到「工具」分頁的四方向，App 會念方向，你把球放在那個方向、聽到就伸手去碰／接", "不用看手機，聽到才動"],
     mistakes: ["猜方向先動"], safety: ["不撲接、不衝刺"],
     pickleball: "外部刺激＋選擇反應，最接近球場判斷。", footLoad: "low",
   },
@@ -244,7 +244,7 @@ const EXERCISES = {
     id: "C5", nameZh: "隨機目標觸碰", nameEn: "Random Target Touch", category: "reaction",
     muscles: ["選擇反應"], equipment: ["targets"], mode: "time", dose: { seconds: 30 },
     tempo: "指令出現才動，碰完回預備姿勢",
-    cues: ["四個目標放在手伸得到的地方（左上、右上、左下、右下）", "依 App 的隨機指令去碰", "每次碰完回到預備姿勢"],
+    cues: ["四個目標放在手伸得到的地方（左上、右上、左下、右下）", "App 會用語音隨機念方向（逐步模式自動念，或用「工具」分頁的四方向），聽到就去碰，不用看手機", "做完只回想沒碰到幾個，到工具填失誤數（全部碰到就一鍵存）", "每次碰完回到預備姿勢"],
     mistakes: ["沒回預備姿勢就等下一個"], safety: ["可坐姿進行", "目標放在舒適可及範圍，不跨步撲"],
     pickleball: "看到方向 → 選擇 → 出手，再回位。", footLoad: "none",
   },

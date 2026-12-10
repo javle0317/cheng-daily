@@ -1643,3 +1643,7 @@ body.tr-player-open { overflow: hidden; }
 .tr-pw-wd { font-weight: 700; }
 .tr-pw-t { font-size: 13px; }
 .tr-pw-warn { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; color: var(--text); }
+
+.tr-tool-link { color: var(--accent); font-size: 13px; }
+.tp-voice { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 6px; }
+.tp-cue { font-size: 44px; font-weight: 700; line-height: 1.1; }

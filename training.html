@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261209013514">
+<link rel="stylesheet" href="style.css?v=20261210215935">
 </head>
 <body data-page="training">
 
@@ -306,6 +306,7 @@
       <!-- 工具：反應測試、四方向選擇反應、拋接計數器 -->
       <section id="trToolsCard" class="card tr-tools hidden" data-tab="tools">
         <h2>反應工具</h2>
+        <p class="tr-info-line"><button type="button" id="trToolsBack" class="tr-link">‹ 回今天的菜單</button>　<button type="button" id="trToolsSound" class="tr-link"></button></p>
         <div id="trToolSwitch" class="seg-switch seg-small" role="tablist" aria-label="工具">
           <button type="button" class="seg-btn on" data-tool="simple">反應測試</button>
           <button type="button" class="seg-btn" data-tool="choice">四方向</button>
@@ -338,6 +339,8 @@
             <button type="button" class="seg-btn" data-v="fast">快速</button>
           </div>
           <p id="trChRange" class="tr-info-line"></p>
+          <p class="tr-info-line">不用看手機：開聲音會用語音念方向（左上、右上…），螢幕保持亮著，手機放在看得到或聽得到的地方就好。</p>
+          <label class="mf">準備時間<select id="trChPrep"><option value="3">3 秒</option><option value="5" selected>5 秒</option><option value="10">10 秒（放好手機再站位）</option><option value="15">15 秒</option></select></label>
           <div id="trChGrid" class="tr-ch-grid tr-ch-idle" aria-live="polite"></div>
           <p id="trChStatus" class="tr-info-line" role="status"></p>
           <div class="tr-tool-actions">
@@ -345,7 +348,8 @@
             <button id="trChAbort" type="button" class="ghost-btn hidden">中止（不記錄）</button>
           </div>
           <form id="trChForm" class="tr-tool-form hidden">
-            <p class="tr-info-line">這回合指令數：<b id="trChCommands"></b>。做完後自己數成功和失誤，再輸入（留空＝沒數）。</p>
+            <p class="tr-info-line">這回合指令數：<b id="trChCommands"></b>。不用邊做邊數：做完回想有幾個沒碰到／做錯，只填失誤數，成功會自動算；全部都做到就按下面第一顆。</p>
+            <div class="tr-tool-actions"><button id="trChAllOk" type="button" class="add-primary">全部做到，直接存</button></div>
             <div class="form-row">
               <label class="mf">成功<input id="trChSuccess" type="number" inputmode="numeric" min="0" max="300"></label>
               <label class="mf">失誤<input id="trChMiss" type="number" inputmode="numeric" min="0" max="300"></label>
@@ -358,7 +362,7 @@
         </div>
 
         <div id="trTool-catch" class="tr-tool hidden">
-          <p class="tr-info-line">給 C1～C4 用：每次拋接按一下「成功」或「失誤」，只存次數。</p>
+          <p class="tr-info-line">給 C1～C4 用：每次拋接按一下「成功」或「失誤」，只存次數。不想邊做邊按也可以：直接開始計時（會語音報開始與時間到），結束後再填次數。</p>
           <div class="form-row">
             <label class="mf">動作<select id="trCaItem"></select></label>
             <label class="mf">秒數<select id="trCaSeconds"><option value="30">30 秒</option><option value="60">60 秒</option></select></label>
@@ -447,14 +451,14 @@
     </div>
   </div>
 
-  <script src="shared.js?v=20261209013514"></script>
-  <script src="training-library.js?v=20261209013514"></script>
-  <script src="training-logic.js?v=20261209013514"></script>
-  <script src="training-stats.js?v=20261209013514"></script>
-  <script src="training-svg.js?v=20261209013514"></script>
-  <script src="training-progress.js?v=20261209013514"></script>
-  <script src="training-player.js?v=20261209013514"></script>
-  <script src="training.js?v=20261209013514"></script>
-  <script src="training-tools.js?v=20261209013514"></script>
+  <script src="shared.js?v=20261210215935"></script>
+  <script src="training-library.js?v=20261210215935"></script>
+  <script src="training-logic.js?v=20261210215935"></script>
+  <script src="training-stats.js?v=20261210215935"></script>
+  <script src="training-svg.js?v=20261210215935"></script>
+  <script src="training-progress.js?v=20261210215935"></script>
+  <script src="training-player.js?v=20261210215935"></script>
+  <script src="training.js?v=20261210215935"></script>
+  <script src="training-tools.js?v=20261210215935"></script>
 </body>
 </html>
