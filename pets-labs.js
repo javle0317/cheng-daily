@@ -246,7 +246,7 @@ function renderLabList() {
     container.innerHTML = `<p class="empty-hint">還沒有驗血紀錄</p>`;
     return;
   }
-  dates.forEach(date => {
+  limitRows("petlab:" + state.pet, dates, 5).forEach(date => {
     const block = document.createElement("div");
     block.className = "lab-block";
     const head = document.createElement("div");
@@ -291,6 +291,7 @@ function renderLabList() {
     block.appendChild(chips);
     container.appendChild(block);
   });
+  appendShowMore(container, "petlab:" + state.pet, dates.length, 5, renderLabList, "次");
 }
 
 function renderLabNames() {

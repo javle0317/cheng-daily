@@ -464,7 +464,8 @@ function renderList() {
   const byDate = {};
   readings.forEach(r => { (byDate[r.date] ||= []).push(r); });
 
-  Object.keys(byDate).sort().reverse().forEach(date => {
+  const bpDates = Object.keys(byDate).sort().reverse();
+  limitRows("bp", bpDates, 7).forEach(date => {
     const group = document.createElement("div");
     const heading = document.createElement("h3");
     heading.className = "sub-heading";
@@ -529,6 +530,7 @@ function renderList() {
     group.appendChild(ul);
     container.appendChild(group);
   });
+  appendShowMore(container, "bp", bpDates.length, 7, renderList, "天");
 }
 
 document.getElementById("bpListFilter").addEventListener("change", (e) => {

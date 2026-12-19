@@ -245,7 +245,7 @@
     }
     const ul = document.createElement("ul");
     ul.className = "item-list";
-    readings.forEach(r => {
+    limitRows("body", readings, 10).forEach(r => {
       const li = document.createElement("li");
       li.className = "item-row health-record-row";
 
@@ -312,6 +312,7 @@
       ul.appendChild(li);
     });
     container.appendChild(ul);
+    appendShowMore(container, "body", readings.length, 10, renderList);
   }
 
   // ====== 新增 ======

@@ -227,7 +227,7 @@
       container.innerHTML = `<p class="empty-hint">還沒有驗血紀錄</p>`;
       return;
     }
-    dates.forEach(date => {
+    limitRows("lab", dates, 5).forEach(date => {
       const block = document.createElement("div");
       block.className = "lab-block";
 
@@ -277,6 +277,7 @@
       block.appendChild(chips);
       container.appendChild(block);
     });
+    appendShowMore(container, "lab", dates.length, 5, renderList, "次");
   }
 
   // ====== 新增 ======

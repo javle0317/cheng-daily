@@ -433,6 +433,22 @@ const APP_NAV = [
 // 電腦：滑過時若被截斷就補 title 顯示全名；手機（沒有 hover）：點一下展開／收合，
 // 但在按鈕、連結、整列可點的元素裡不攔（那邊的點擊另有用途）。
 const TRUNCATE_SEL = ".truncate, .item-text, .reno-vendor-name";
+// ===== 紀錄列表「顯示更多」：預設只列最近幾筆，其餘按鈕展開（展開狀態記在頁面記憶體，重畫後保持）=====
+const LIST_PREVIEW = 8; // 紀錄類列表預設列幾筆（5–10 筆之間，各頁可自己指定）
+const _listExpanded = new Set();
+function limitRows(key, rows, limit = LIST_PREVIEW) { return _listExpanded.has(key) ? rows : rows.slice(0, limit); }
+function appendShowMore(container, key, total, limit, rerender, unit = "筆") {
+  if (total <= limit) return;
+  const open = _listExpanded.has(key);
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "ghost-btn list-more";
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  btn.textContent = open ? `只看最近 ${limit} ${unit}` : `顯示更多（共 ${total} ${unit}）`;
+  btn.addEventListener("click", () => { if (open) _listExpanded.delete(key); else _listExpanded.add(key); rerender(); });
+  container.appendChild(btn);
+}
+
 function isTruncated(el) { return el.scrollWidth > el.clientWidth + 1; }
 document.addEventListener("mouseover", (e) => {
   const t = e.target.closest && e.target.closest(TRUNCATE_SEL);

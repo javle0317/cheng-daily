@@ -8,7 +8,7 @@ const UTIL_TYPES = [
   { key: "gas", label: "瓦斯", icon: "🔥", months: 2 }, // 台北瓦斯也是兩個月一期
 ];
 
-const UTIL_LIST_LIMIT = 12;
+const UTIL_LIST_LIMIT = 10;
 const UTIL_MODES = [
   { key: "amount", label: "月均金額", unit: "元/月", decimals: 0 },
   { key: "usage", label: "月均用量", unit: "度/月", decimals: 1 },
@@ -281,20 +281,14 @@ function renderUtilList() {
     box.innerHTML = `<p class="empty-hint">還沒有${utilTypeMeta(util.type).label}帳單，按右上角「＋」新增</p>`;
     return;
   }
-  // 只先列最近 12 筆，更早的按鈕展開（資料會一年一年變多）
-  const shown = util.showAll ? rows : rows.slice(0, UTIL_LIST_LIMIT);
+  // 只先列最近 10 筆，更早的按鈕展開（資料會一年一年變多）；切換類型各自記憶
+  const key = "util:" + util.type;
+  const shown = limitRows(key, rows, UTIL_LIST_LIMIT);
   const ul = document.createElement("ul");
   ul.className = "item-list";
   shown.forEach(b => ul.appendChild(buildUtilRow(b)));
   box.appendChild(ul);
-  if (rows.length > UTIL_LIST_LIMIT) {
-    const more = document.createElement("button");
-    more.type = "button";
-    more.className = "ghost-btn util-more";
-    more.textContent = util.showAll ? "只看最近 12 筆" : `顯示全部 ${rows.length} 筆`;
-    more.addEventListener("click", () => { util.showAll = !util.showAll; renderUtilList(); });
-    box.appendChild(more);
-  }
+  appendShowMore(box, key, rows.length, UTIL_LIST_LIMIT, renderUtilList);
 }
 
 function buildUtilRow(b) {

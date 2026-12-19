@@ -545,11 +545,11 @@ function dateAddDays(dateStr, n) {
     box.innerHTML = "";
     const totals = mealDayTotals(state.meals);
     const dates = new Set([...state.sleep.map(r => r.date), ...state.meals.map(r => r.date), ...state.exercise.map(r => r.date), ...state.inbody.map(r => r.date)]);
-    const sorted = [...dates].sort().reverse().slice(0, 30);
+    const sorted = [...dates].sort().reverse();
     if (!sorted.length) { box.innerHTML = `<p class="empty-hint">還沒有紀錄</p>`; return; }
     const ul = document.createElement("ul");
     ul.className = "item-list";
-    sorted.forEach(date => {
+    limitRows("day", sorted, 10).forEach(date => {
       const li = document.createElement("li");
       li.className = "item-row health-record-row";
       const badge = document.createElement("span");
@@ -590,6 +590,7 @@ function dateAddDays(dateStr, n) {
       ul.appendChild(li);
     });
     box.appendChild(ul);
+    appendShowMore(box, "day", sorted.length, 10, renderList, "天");
     if (totals && Object.values(totals).some(t => t.partial)) {
       const p = document.createElement("p");
       p.className = "progress-line";
