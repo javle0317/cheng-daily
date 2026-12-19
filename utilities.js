@@ -8,7 +8,7 @@ const UTIL_TYPES = [
   { key: "gas", label: "瓦斯", icon: "🔥", months: 2 }, // 台北瓦斯也是兩個月一期
 ];
 
-const UTIL_LIST_LIMIT = 10;
+const UTIL_LIST_LIMIT = 5;
 const UTIL_MODES = [
   { key: "amount", label: "月均金額", unit: "元/月", decimals: 0 },
   { key: "usage", label: "月均用量", unit: "度/月", decimals: 1 },
@@ -281,7 +281,7 @@ function renderUtilList() {
     box.innerHTML = `<p class="empty-hint">還沒有${utilTypeMeta(util.type).label}帳單，按右上角「＋」新增</p>`;
     return;
   }
-  // 只先列最近 10 筆，更早的按鈕展開（資料會一年一年變多）；切換類型各自記憶
+  // 只先列最近 5 筆（上方趨勢圖已涵蓋最近 6 期），更早的按鈕展開（資料會一年一年變多）；切換類型各自記憶
   const key = "util:" + util.type;
   const shown = limitRows(key, rows, UTIL_LIST_LIMIT);
   const ul = document.createElement("ul");
