@@ -348,7 +348,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-24.1";
+var BACKEND_VERSION = "2026-12-24.2";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -2675,7 +2675,7 @@ function findUtilityRow_(values, headers, type, month, exceptId) {
   return 0;
 }
 
-// 同類型同月份已有就更新那一筆
+// 同類型同月份已有就更新那一筆；這次沒給的金額、用量、備註保留原值（要清空請用編輯）
 function addUtilityBill(p) {
   var f = utilityHasValue_(utilityFields_(p));
   var sheet = utilitySheet_();
@@ -2684,8 +2684,12 @@ function addUtilityBill(p) {
   var existing = findUtilityRow_(values, headers, f.type, f.billingMonth, "");
   var writable = utilityFieldsForSheet_(f, headers);
   if (existing) {
-    var id = values[existing - 1][headers.indexOf("id")];
-    updateRowByHeaders_("UtilityBills", id, writable);
+    var row = values[existing - 1];
+    var changes = {};
+    Object.keys(writable).forEach(function (k) { if (writable[k] !== "") changes[k] = writable[k]; });
+    // 保留原金額時計費月數也保留，不然每月均攤會算錯
+    if (f.amount === "" && row[headers.indexOf("amount")] !== "") delete changes.months;
+    updateRowByHeaders_("UtilityBills", row[headers.indexOf("id")], changes);
     return getUtilityBills();
   }
   var vals = { id: Utilities.getUuid(), type: f.type, billingMonth: f.billingMonth, months: f.months, amount: f.amount, note: f.note, createdAt: new Date(), usage: f.usage };

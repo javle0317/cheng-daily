@@ -641,6 +641,11 @@ check("tagsArg_：全形逗號、去重、上限；addRecipe 名稱必填", be.t
     check("addUtilityBill：依欄位寫入（金額 3,600 → 3600、月數轉數字）", sh.rows.length === 1 && sh.rows[0][1] === "electric" && sh.rows[0][3] === 2 && sh.rows[0][4] === 3600 && sh.rows[0][5] === "夏天", sh.rows);
     be.addUtilityBill({ type: "electric", billingMonth: "2026-08", months: "2", amount: "3800", note: "" });
     check("addUtilityBill：同類型同月份＝更新那一筆，不重複新增", sh.rows.length === 1 && sh.rows[0][4] === 3800, sh.rows);
+    check("addUtilityBill：更新時備註留空＝保留原備註", sh.rows[0][5] === "夏天", sh.rows);
+    be.addUtilityBill({ type: "electric", billingMonth: "2026-08", months: "1", amount: "", usage: "800" });
+    check("addUtilityBill：已有帳單只補用量 → 金額與計費月數保留、用量更新", sh.rows.length === 1 && sh.rows[0][4] === 3800 && sh.rows[0][3] === 2 && sh.rows[0][7] === 800, sh.rows);
+    be.addUtilityBills([{ type: "electric", billingMonth: "2026-08", months: "2", amount: "3800" }]);
+    check("addUtilityBills：已有帳單只給金額 → 用量保留", sh.rows.length === 1 && sh.rows[0][4] === 3800 && sh.rows[0][7] === 800, sh.rows);
     be.addUtilityBill({ type: "gas", billingMonth: "2026-08", months: "1", amount: "450" });
     check("同月份不同類型是兩筆", sh.rows.length === 2);
     const n = sh.rows.length;
