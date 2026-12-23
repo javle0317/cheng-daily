@@ -1,7 +1,5 @@
 // ====== 健康頁：驗血分頁 ======
-// 共用工具在 health-charts.js。參考範圍採 Dean 自己驗血報告上的範圍；分級（正常/注意/
-// 偏高/嚴重）另外參考常見指引（ADA 血糖與 HbA1c、台灣血脂指引、KDIGO eGFR 等），
-// 依男性（42 歲）。各檢驗所上限略有不同，以報告上標示為準。
+// 參考範圍採自己驗血報告上的；分級參考常見指引（ADA、台灣血脂指引、KDIGO 等），依男性（42 歲）。
 (function () {
   const R = (level, text) => ({ level, text });
 
@@ -67,8 +65,7 @@
       bands: [[0, 30, "warning", "偏低"], [30, 223, "good", "正常"], [223, 1000, "warning", "偏高"], [1000, 20000, "serious", "明顯偏高"]] },
   ];
 
-  // 「其他項目」：報告上有、ITEMS 沒列的項目，存在 LabExtra（一個項目一列），
-  // 每筆自帶報告上的參考範圍；分級就用那個範圍判斷（醫學意義不用我們懂，報告怎麼標就怎麼標）。
+  // 「其他項目」：ITEMS 沒列的，存在 LabExtra，用每筆自帶的報告範圍分級。
   const state = { results: [], extras: [], chartKey: "glucose", version: 0 };
 
   function extraHistory(name) {
@@ -371,7 +368,7 @@
 
   document.getElementById("labDate").addEventListener("input", updateForm);
 
-  // 同一天出現不只一筆固定項目紀錄 = 後端還是舊版（沒有「同一天合併更新」）或舊資料遺留，提醒使用者
+  // 同一天不只一筆固定項目紀錄：提醒使用者
   function warnIfDuplicated(date) {
     if (state.results.filter(r => r.date === date).length > 1) {
       showAlert(`⚠️ ${fmtHealthDate(date)} 出現了不只一筆驗血紀錄。\n後端（Apps Script）可能還是舊版，請重新部署新版本；已經存在的重複列請直接到 Sheet 的 LabResults 分頁手動合併（保留一列、刪掉其他）。`);

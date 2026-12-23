@@ -735,7 +735,7 @@ a.ghost-btn {
   padding-left: 28px;
 }
 
-/* 確認/輸入彈窗的「確定」按鈕：跟站內其他主要按鈕同一個樣式（原本是瀏覽器預設灰色） */
+/* 確認/輸入彈窗的「確定」按鈕：跟站內其他主要按鈕同一個樣式 */
 .dialog-actions button:not(.ghost-btn) {
   padding: 8px 18px;
   border: none;
@@ -1128,8 +1128,8 @@ input[type="checkbox"]:checked {
 .modal-card { max-height: calc(100dvh - 48px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 @media print { .app { padding: 0; } }
 
-/* ====== 健康頁：新增表單改成彈窗、版面整理 ====== */
-/* 直排的表單不能換行：column 加上 wrap 會讓某個項目被撐出一大片空白（驗血表單中間那一大塊空白就是這樣來的） */
+/* ====== 健康頁：新增表單彈窗 ====== */
+/* 直排的表單不能換行：column 加上 wrap 會讓某個項目被撐出一大片空白 */
 .entry-form-rows { flex-wrap: nowrap; }
 .toast { z-index: 400; } /* 提示要蓋在彈窗之上，不然彈窗裡的錯誤訊息看不到 */
 .health-toolbar { display: block; }
@@ -1149,7 +1149,7 @@ input[type="checkbox"]:checked {
 .inline-field { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); margin-bottom: 10px; }
 .inline-field select { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text); font-size: 14px; }
 
-/* 帳單頁：登記已繳按鈕（原本是看不懂的 💰）、新增帳單彈窗 */
+/* 帳單頁：登記已繳按鈕、新增帳單彈窗 */
 .pay-btn { padding: 4px 12px; border: 1px solid var(--accent); border-radius: 999px; background: none; color: var(--accent); font-size: 12px; font-weight: 500; letter-spacing: 0.04em; cursor: pointer; white-space: nowrap; }
 .pay-btn:hover { background: var(--accent-soft); }
 .bill-unpaid-card .bill-row { align-items: center; }
@@ -1228,7 +1228,7 @@ input[type="checkbox"]:checked {
 .pet-lab-latest .lab-tile { padding: 8px 4px; }
 .pet-lab-latest .bp-stat-value { font-size: 17px; }
 .pet-lab-latest .tile-delta { font-size: 10px; }
-/* 新增驗血這種很長的彈窗：整個遮罩可以捲動、從上面開始排，頂端不會被切掉（原本垂直置中，內容比視窗高時上面會看不到） */
+/* 新增驗血這種很長的彈窗：整個遮罩可以捲動、從上面開始排，頂端不會被切掉 */
 #petLabModal { overflow-y: auto; align-items: flex-start; }
 #petLabModal .modal-card { margin: auto; max-height: none; overflow: visible; }
 /* 項目很多時，「新增」鈕固定在彈窗底部，不用捲到最下面 */

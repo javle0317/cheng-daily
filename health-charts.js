@@ -1,10 +1,8 @@
 // ====== 健康頁共用：狀態分級顏色 + 以日期為 x 軸的折線圖 ======
-// 體重（health-body.js）跟驗血（health-labs.js）共用。分級沿用血壓頁的四級色
-// （good / warning / serious / critical），顏色一定搭配文字標籤，不能只靠顏色傳達。
+// 分級用四級色（good / warning / serious / critical），一定搭配文字標籤，不能只靠顏色。
 
 // ====== 個人目標（寫死；換人使用要改這裡，見 README「新手改名清單」）======
-// finalWeight：終極目標；cycle：這一輪「8 週計畫」（起始日、起始體重、目標區間，跟終極目標分開看）；
-// 熱量與蛋白質是每日參考值（不是醫療處方），記滿兩週後可依「吃進熱量＋體重趨勢」調整。
+// finalWeight：終極目標；cycle：這一輪 8 週計畫；熱量與蛋白質是每日參考值，不是醫療處方。
 const HEALTH_GOALS = {
   finalWeight: 90,
   cycle: { weeks: 8, startDate: "2026-11-12", startWeight: 110, low: 106, high: 108 },
@@ -156,8 +154,7 @@ function compareHealth(item, from, to) {
   if (cf && ct && cf.level === "ok" && ct.level === "ok") return { icon: "➖", text: (from.value < to.value ? "上升" : "下降") + "（醫師說無妨，不評好壞）" };
   if (cf && ct && ct.level === "good") return { icon: "✅", text: "維持在正常範圍" };
   if (from.value === to.value) return { icon: "➖", text: "沒有變化" };
-  // 有「正常」區間時，一律用「離正常區間多遠」比：原本 lower 類只看大小，
-  // 已經低於正常下限（如血糖 60）卻繼續下降，會被誤判成「變好」
+  // 有「正常」區間時比「離正常區間多遠」，避免低於下限還繼續下降被判成變好
   const goodBand = item.bandList().find(b => b.level === "good");
   if (goodBand) {
     const dist = v => v < goodBand.from ? goodBand.from - v : v > goodBand.to ? v - goodBand.to : 0;

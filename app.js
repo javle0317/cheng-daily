@@ -88,9 +88,8 @@ function habitSkipsOnTrip(habit) {
   return isTruthy(habit.skipOnTrip);
 }
 
-// 這個每日習慣在這天要不要做：僅工作日 → 要是工作日；旅遊期間略過 → 不能在旅遊。
-// 不要做的日子不顯示、不計入、也不斷連續。Code.gs 的 habitActiveToday_ 是同一條規則。
-// includePast：連續統計要連已結束的訓練期一起算；畫面要不要顯示習慣則只看進行中的那一期。
+// 每日習慣這天要不要做：不要做的日子不顯示、不計入、不斷連續。跟 Code.gs 的 habitActiveToday_ 是同一條規則。
+// includePast：連續統計要連已結束的訓練期一起算。
 function habitActiveOn(habit, dateStr, includePast = false) {
   // 「今日訓練」只在訓練計畫裡有安排的日子出現（Code.gs 的 habitActiveToday_ 同一條規則）
   if (habit.id === TRAINING_ID && !trainingDayOn(dateStr, includePast)?.active) return false;
@@ -99,13 +98,13 @@ function habitActiveOn(habit, dateStr, includePast = false) {
   return true;
 }
 
-// training-logic.js（首頁也載入）萬一沒載到：一般習慣照常，今日訓練不顯示，首頁不能因此整個壞掉
+// training-logic.js 沒載到時：今日訓練不顯示，其他照常
 const TRAINING_ID = typeof TRAINING_HABIT_ID === "string" ? TRAINING_HABIT_ID : "training";
 function trainingDayOn(dateStr, includePast = false) {
   if (typeof trainingDay !== "function") return null;
   const day = trainingDay(state.trainingProgram, state.trainingOverrides, dateStr);
   if (day || !includePast) return day;
-  // 舊的一期只算到最後一筆紀錄，提早結束後沒做的日子不算漏掉
+  // 舊的一期只算到最後一筆紀錄
   const past = state.trainingPast.find(p => dateStr >= String(p.startDate) && dateStr <= String(p.lastDate));
   return past ? trainingDay(past, state.trainingOverrides, dateStr) : null;
 }
@@ -174,8 +173,7 @@ function computeStreak(habit) {
     }
     const done = getHabitLogCount(habit.id, dateStr) >= Number(habit.target || 1);
     if (!done) {
-      // 只有「今天」還沒做不算斷連續，從前一天開始往回算；其他任何一天沒做就是斷了
-      // （僅工作日的習慣在週末/假日打開時，今天本身會被跳過，不能把前一個工作日的漏做也當成寬限）
+      // 只有「今天」還沒做不算斷。僅工作日的習慣在假日打開時今天會被跳過，前一個工作日的漏做不能當成寬限
       if (dateStr === todayStr) { cursor.setDate(cursor.getDate() - 1); continue; }
       break;
     }
@@ -185,9 +183,7 @@ function computeStreak(habit) {
   return streak;
 }
 
-// 歷史統計：最長連續天數、本月完成次數。連續天數的規則跟 computeStreak 一致
-// （僅工作日的習慣跳過非工作日；今天還沒做不算斷）。紀錄全部保留在 HabitLog，
-// 所以從該習慣最早一筆往今天掃一遍就好。
+// 最長連續天數、本月完成次數。連續規則同 computeStreak。
 function computeHabitStats(habit) {
   const workdaysOnly = habit.workdaysOnly === true || habit.workdaysOnly === "TRUE";
   const target = Number(habit.target || 1);
@@ -218,8 +214,7 @@ function computeHabitStats(habit) {
 }
 
 // ====== 每週／每月習慣的連續統計 ======
-// 一期 = 一週（key 是週一日期）或一個月（key 是 yyyy-MM）；達標 = 該期完成次數 >= target。
-// 規則跟每日一致：「這一期」還沒達標不算斷，從上一期開始往回數。
+// 一期＝一週（key 是週一）或一個月（yyyy-MM）；達標＝完成次數 >= target。這一期還沒達標不算斷。
 function previousPeriodKey(habit, key) {
   if (habit.frequency === "weekly") {
     const d = new Date(key + "T00:00:00");
@@ -293,8 +288,7 @@ function periodStreakDetail(habit) {
 const openStreakHabitIds = new Set();
 
 // ====== API ======
-// 寫入動作只會回傳自己動到的集合（後端 getData(keys)），所以只覆蓋回傳裡有的欄位；
-// 登入時的 getData 是整包，每個欄位都有。
+// 寫入動作只回傳自己動到的集合，所以只覆蓋回傳裡有的欄位。
 function applyData(data) {
   if (data.goals) state.goals = data.goals;
   if (data.events) state.events = data.events;
@@ -312,10 +306,8 @@ function applyData(data) {
   if (data.holidays) state.holidayDates = new Set(data.holidays.map(h => h.date));
 }
 
-// api() / showLockScreen / showLockLoading / showApp / tryUnlock / lockForm
-// 與 logoutBtn 監聽都在 shared.js，這裡只提供 shared.js 需要呼叫的進入點。
-// 從訓練頁、健康頁按「上一頁」回來時，瀏覽器可能直接拿快取的舊畫面（bfcache），
-// 剛在別頁存的結果（例如今日訓練、今日健康自動打卡）就看不到：這種情況重新讀一次資料。
+// 登入流程在 shared.js，這裡只提供進入點。
+// 從別頁按「上一頁」回來可能是 bfcache 的舊畫面，要重新讀資料。
 window.addEventListener("pageshow", (e) => {
   if (e.persisted && !document.getElementById("app").classList.contains("hidden")) {
     window.loadPageData().catch(err => setStatus("重新整理失敗：" + err.message, true));
@@ -331,8 +323,7 @@ window.loadPageData = async function () {
 };
 
 // ====== Google 行事曆同步狀態（單向 App → Google，對帳邏輯在 Code.gs）======
-// 平常只在行事曆卡片右下角放一個很小的 ☁️；點開才有狀態與「預覽／立即同步」。
-// 只有同步失敗時才多一行紅字提醒，其他時候不打擾。
+// 平常只有一個小 ☁️，點開才有狀態與操作；同步失敗才多一行紅字。
 let calSyncTimer = null;
 let calSyncStatus = null;
 
@@ -396,7 +387,7 @@ document.getElementById("calSyncBtn").addEventListener("click", async (e) => {
   }, [document.getElementById("calPreviewBtn")]);
 });
 
-// 預覽直接顯示在同一個視窗裡（不是另外跳一個要你按確定／取消的對話框）
+// 預覽直接顯示在同一個視窗裡
 document.getElementById("calPreviewBtn").addEventListener("click", async (e) => {
   await withRowLock(e.currentTarget, async () => {
     try {
@@ -416,8 +407,7 @@ document.getElementById("calPreviewBtn").addEventListener("click", async (e) => 
 
 // ====== Rendering ======
 // ====== 習慣區塊的日期：預設永遠是今天，跟行事曆選哪天無關 ======
-// （以前習慣跟著行事曆選的日期走：點別天看行程，順手勾習慣就記到錯的日子，還能勾到未來。）
-// 補打卡：用習慣區塊自己的日期切換往前最多 7 天；切到過去時整塊標示「補登」；不能選未來。
+// 補打卡往前最多 7 天，切到過去時標示「補登」；不能選未來。
 const HABIT_BACKFILL_DAYS = 7;
 
 function habitDate() {
@@ -444,7 +434,7 @@ function renderHabitDateBar() {
   document.getElementById("habitsCard").classList.toggle("backfill", back > 0);
 }
 
-// 暫停中的習慣：不在每日／每週／每月清單出現，也不算連續；紀錄、細節都保留，恢復就回來（Sheet：HabitPaused）
+// 暫停中的習慣：不出現在清單，也不算連續；紀錄、細節保留
 function isHabitPaused(habitId) {
   return state.habitPaused.some(r => String(r.habitId) === String(habitId));
 }
@@ -507,9 +497,8 @@ function renderAll() {
   renderShoppingList();
 }
 
-// 換選取日期：所有跟「選取日期」有關的區塊（待辦、事件、表單日期）一起重畫，
-// 畫面顯示的日期跟之後勾選寫入的日期才會一致。新增跟日期有關的區塊時記得加在這裡。
-// 注意：習慣區塊不跟著選取日期走（有自己的補打卡日期，見 habitDate()），所以這裡不重畫它。
+// 換選取日期：相關區塊要一起重畫，顯示與寫入的日期才會一致。新增相關區塊時加在這裡。
+// 習慣區塊有自己的日期（habitDate()），不在此列。
 function selectDate(dateStr) {
   state.selectedDate = dateStr;
   renderHeader();
@@ -596,21 +585,17 @@ function isTruthy(v) {
   return v === true || v === "TRUE";
 }
 
-// 「每日運動挑戰」是特殊習慣：每日習慣清單裡那一列有專屬的抽卡/完成流程
-// （完成後回傳給朋友的挑戰站，見 setupChallengeRow）。id 要跟 apps-script/Code.gs 的 CHALLENGE_HABIT_ID 一致。
+// 「每日運動挑戰」有專屬的抽卡／完成流程（setupChallengeRow）。id 要跟 Code.gs 的 CHALLENGE_HABIT_ID 一致。
 const CHALLENGE_HABIT_ID = "85bf9ff2-7233-4b66-a301-f5a0c3ac36a6";
 
-// 語言練習習慣：列上多一個「語」連結，連到 cheng-lingo；打卡是自己手動勾，跟 lingo 沒有任何聯動。
-// 勾選、編輯、刪除都照一般每日習慣。這個 id 是 Habits 分頁裡那一列的 id。
+// 語言練習：列上多一個「語」連結到 cheng-lingo，打卡是手動，兩邊不聯動。id 要跟 Habits 分頁一致。
 const LANG_HABIT_ID = "6322a232-5caa-4714-bd37-cfb41306d6ec";
 const LINGO_URL = "https://javle0317.github.io/cheng-lingo/";
 
-// 練字習慣：列上多一個「字」連結，連到 cheng-lingo 的字帖頁（copybook.html，語言在那一頁切換）產生可列印的描紅字帖。
-// 勾選、編輯、刪除都照一般每日習慣。這個 id 是 Habits 分頁裡那一列的 id。
+// 練字：列上多一個「字」連結到 cheng-lingo 的字帖頁。id 要跟 Habits 分頁一致。
 const PRACTICE_HABIT_ID = "d6007d80-d570-4b49-a989-8af89401c395";
 
-// 「今日健康」習慣：列上多一個「記」連結，連到健康頁的「今日」分頁（睡眠＋體重＋餐點單一入口）；
-// 打卡由後端在儲存今日健康時自動做（Code.gs 的 HEALTH_HABIT_ID），也仍可手動勾。id 要跟 Habits 分頁那一列一致。
+// 「今日健康」：列上多一個「記」連結到健康頁。儲存今日健康時後端會自動打卡（Code.gs 的 HEALTH_HABIT_ID），也可手動勾。
 const HEALTH_HABIT_ID = "daily-health";
 
 function updateHabitsCardVisibility() {
@@ -725,7 +710,7 @@ function renderDailyHabits() {
       li.insertBefore(a, editBtn);
     }
     if (isTraining) {
-      // 不能直接勾：在訓練頁存當天結果才會打勾（後端 saveTrainingDay）；點勾選框或「練」都帶去訓練頁那一天
+      // 不能直接勾：在訓練頁存當天結果才會打勾，點了帶去訓練頁那一天
       const editBtn = li.querySelector(".habit-edit-btn");
       const a = document.createElement("a");
       a.className = "practice-link";
@@ -1210,8 +1195,8 @@ function renderRecurringList() {
 }
 
 // ====== 事件／循環行程 編輯視窗（新增與編輯共用同一個）======
-// 約定：多欄位的實體（事件、循環行程）用彈窗新增與編輯；單欄快速輸入（待辦、購物清單）留在列表上。
-// 錯誤直接顯示在視窗裡（Toast 的層級比視窗低，會被蓋住）。
+// 多欄位的實體用彈窗新增與編輯，單欄輸入留在列表上。
+// 錯誤直接顯示在視窗裡。
 const $id = (id) => document.getElementById(id);
 const openModalEl = (id) => $id(id).classList.remove("hidden");
 const closeModalEl = (id) => $id(id).classList.add("hidden");
@@ -1328,7 +1313,7 @@ $id("eventModalForm").addEventListener("submit", async (e) => {
     : !date ? "請選日期"
     : checkTimeRange(time, endTime);
   if (problem) { modalError("emHint", problem); return; }
-  // 花費金額與「只記帳」已不在畫面上（寵物花費改記在寵物頁）：編輯舊事件要把原值原樣帶回去，不然後端會當成清空
+  // 金額與「只記帳」不在畫面上：編輯舊事件要把原值帶回去，不然後端會當成清空
   const params = { date, time, endTime, title, notes: $id("emNote").value.trim(), owner: $id("emOwner").value, amount: "", hideFromCalendar: "false" };
   if (editingEvent) {
     params.id = editingEvent.id;
@@ -1600,8 +1585,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ====== 購物清單 ======
-// 「清單」彈窗分兩個分類：shopping（購物）、idea（想法），同一張 ShoppingList 表用
-// category 欄位區分；舊資料沒有 category，一律當 shopping。
+// 「清單」分 shopping（購物）、idea（想法），用 category 區分，空白視為 shopping。
 const LIST_TAB_KEY = "listTab";
 const LIST_META = {
   shopping: { placeholder: "新增購買項目…", rows: 1, emptyText: "購物清單是空的", addedToast: "已新增購物項目" },
@@ -1847,9 +1831,8 @@ document.getElementById("habitForm").addEventListener("submit", async (e) => {
 });
 
 // ====== 每日運動挑戰 ======
-// 挑戰是特殊習慣，直接顯示在每日習慣清單裡：抽卡前標題是習慣名稱、右邊是 🎲 抽卡鈕；
-// 抽卡後標題換成抽到的運動（HabitLog 的 exercise），勾選 = 完成打卡並回傳給朋友的
-// 挑戰站；回傳成功後鎖死不能取消。抽卡/完成只能在「今天」做。
+// 抽卡前標題是習慣名稱、右邊是 🎲；抽卡後標題換成抽到的運動，勾選＝完成並回傳挑戰站，
+// 成功後鎖定不能取消。只能在「今天」做。
 function getChallengeLog(dateStr) {
   return state.habitLogs.find(l => l.habitId === CHALLENGE_HABIT_ID && String(l.periodKey) === dateStr) || null;
 }
@@ -1898,7 +1881,7 @@ async function runChallengeAction(action, failText) {
     // 失敗時後端已還原，重畫一次讓畫面回到真實狀態、可以重按
     setStatus(failText + "：" + err.message, true);
     renderDailyHabits();
-    // 狀態列在頁面最下面容易沒看到，失敗時再跳彈窗確保看得到原因
+    // 失敗時跳彈窗，確保看得到原因
     await showConfirm(failText + "：" + err.message);
   }
 }
@@ -1999,7 +1982,7 @@ document.getElementById("todayBtn").addEventListener("click", () => {
   selectDate(toDateStr(today));
 });
 
-// 頂端「今日待辦完成 x / y」：點一下回到今天並捲到待辦卡片（待辦卡片在頁面中段，第一屏看不到）
+// 頂端「今日待辦完成 x / y」：點一下回到今天並捲到待辦卡片
 function jumpToGoals() {
   const today = toDateStr(new Date());
   if (state.selectedDate !== today) selectDate(today);

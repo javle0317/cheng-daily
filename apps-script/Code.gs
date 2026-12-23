@@ -1,139 +1,83 @@
 /**
- * Daily Hub 後端。部署方式見 repo 根目錄的 README.md。
- * 這支程式碼要貼到「這個 Google Sheet」綁定的 Apps Script 專案裡。
+ * Daily Hub 後端，貼到 Google Sheet 綁定的 Apps Script 專案。部署與觸發器設定見 README.md。
  *
- * 「專案設定 > Script Properties」需要這幾個屬性（值都不寫進程式碼/repo）：
- *   PASSWORD       - 網頁前端的密碼
- *   WALLPAPER_TOKEN - 鎖定畫面桌布頁（wallpaper.html）專用的唯讀 token，只能呼叫 getWallpaperData；自己隨便取一串長亂碼
- *   LINE_TOKEN     - LINE Messaging API 的 channel access token
- *   LINE_MY_ID     - 你的 LINE 使用者 ID
- *   LINE_WIFE_ID   - 太太的 LINE 使用者 ID
- *   CHALLENGE_URL / CHALLENGE_PLAYER / CHALLENGE_PIN - 每日運動挑戰（朋友的挑戰站）的網址、玩家名稱、密碼
- *   CALENDAR_ID    - 同步用的專用 Google 行事曆 id（沒設就不同步）
- *   （CAL_DIRTY / CAL_LAST_SYNC / CAL_LAST_ERROR 是行事曆同步自己寫的狀態，不用手動設定）
+ * Script Properties（值不寫進 repo）：
+ *   PASSWORD         網頁前端的密碼
+ *   WALLPAPER_TOKEN  桌布頁專用的唯讀 token，只能呼叫 getWallpaperData
+ *   LINE_TOKEN       LINE Messaging API 的 channel access token
+ *   LINE_MY_ID / LINE_WIFE_ID  兩人的 LINE 使用者 ID
+ *   CHALLENGE_URL / CHALLENGE_PLAYER / CHALLENGE_PIN  每日運動挑戰站的網址、玩家名稱、密碼
+ *   CALENDAR_ID      同步用的 Google 行事曆 id（沒設就不同步）
+ *   （CAL_DIRTY / CAL_LAST_SYNC / CAL_LAST_ERROR 由同步程式自己寫）
  *
- * Sheet 需要這三十六個分頁（新功能的新分頁用 ensureSheet 自動建立，並要登記在這份清單）：
- *   Goals           欄位: id | date | text | done | createdAt
- *   Events          欄位: id | date | owner | time | title | notes | createdAt | amount | hideFromCalendar | endTime
- *   Habits          欄位: id | name | frequency | workdaysOnly | target | createdAt | skipOnTrip
- *                   （skipOnTrip 是後來加的，已存在的 Habits 要手動在表頭最後面補上 skipOnTrip；TRUE＝承承／一起旅遊期間略過這個每日習慣、
- *                   FALSE 或空白＝不略過，跟 workdaysOnly 各自獨立。沒有這欄時新增習慣照樣能用，但編輯習慣存這個選項會丟錯）
- *   HabitNotes      欄位: habitId | detail | updatedAt（ensureSheet 自動建立；習慣的細節說明／步驟，一個習慣一列，沒填就沒有那一列）
- *   HabitPaused     欄位: habitId | pausedAt（ensureSheet 自動建立，寫死在 HABIT_PAUSED_HEADERS；暫停中的習慣一個一列，沒有那一列＝正常；暫停不刪紀錄，恢復＝刪掉那一列）
- *   RenoItems       欄位: id | vendor | name | qty | unit | listPrice | dealPrice | status | note | createdAt | updatedAt（ensureSheet 自動建立；裝潢報價的品項現況，價格是「單價」，小計＝qty × 單價；status: quoted/signed/paid/dropped）
- *   RenoQuoteLog    欄位: id | itemId | vendor | name | round | date | qty | unit | listPrice | dealPrice | note | createdAt（ensureSheet 自動建立；每次報價內容有變就新增一列，不覆蓋，history 靠這個；vendor/name 冗餘存一份，品項刪了紀錄仍看得懂）
- *   RenoPayments    欄位: id | vendor | kind | amount | date | note | createdAt（ensureSheet 自動建立；裝潢每家商家的付款紀錄，可多筆；kind: deposit定金/installment期款/final尾款/other其他；date 可空；尚餘＝該商家品項總額 − 付款合計，由前端算）
- *   RenoVendors     欄位: vendor | category | updatedAt（ensureSheet 自動建立；裝潢頁每家商家的類別：裝潢／家具／家電／其他；沒有那一列＝裝潢）
- *   HabitLog        欄位: id | habitId | periodKey | count | createdAt | exercise | synced
- *                   （exercise/synced 只有「每日運動挑戰」那個習慣會用到，其他習慣留空。舊的 cardId 欄位已經沒有用到，可以刪除）
- *   RecurringEvents 欄位: id | owner | title | time | notes | frequency | dayOfWeek | dayOfMonth | createdAt | endDate（選填，yyyy-MM-dd，含當天；空白=無限期）| endTime（選填，HH:mm，同一天內晚於 time）
- *   RecurringExceptions 欄位: id | recurringId | date | createdAt
- *   Trips           欄位: id | owner | title | date | endDate | notes | createdAt
- *                   （旅遊／寵物外宿等「跨天」行程，會同步成 Google 行事曆的跨天全天事件，ensureSheet 自動建立，寫死在 TRIP_HEADERS；date＝開始日、endDate＝結束日（含），單日填同一天；
- *                   owner 是 me／wife／shared 或寵物名字；owner 是 me／shared 的旅遊期間，「僅工作日」的每日習慣視為非工作日而略過）
- *   ShoppingList    欄位: id | item | done | createdAt | category（shopping/idea，空白視為 shopping）
- *   BloodPressure   欄位: id | date | period | systolic | diastolic | pulse | createdAt | note（選填，懷疑偏高的原因；note 欄要手動加在最後面）
- *   InBody          欄位: id | date | weight | height | bmi | bodyFat | fatMass | skeletalMuscle | muscleMass |
- *                         bodyWater | protein | bmr | visceralFat | bodyAge | whr | createdAt
- *                         ＋（選填，手動補在表頭最後面，舊資料不回補）四肢分段 15 欄：
- *                         muscleArmL | muscleArmR | muscleTrunk | muscleLegL | muscleLegR（肌肉量 kg）|
- *                         refArmL | refArmR | refTrunk | refLegL | refLegR（儀器相對參考值 %）|
- *                         fatArmL | fatArmR | fatTrunk | fatLegL | fatLegR（分區脂肪，照儀器）
- *                         沒補這 15 欄時，記體重與一般體組成照常；只有這次真的填了分段才會檢查這 15 欄表頭
- *   LabResults      欄位: id | date | glucose | hba1c | cholesterol | ldl | hdl | triglyceride | ast | alt |
- *                         creatinine | egfr | uricAcid | tsh | ck | bun | sodium | potassium | createdAt（除 date 外都可留空）
- *   LabExtra        欄位: id | date | name | value | unit | refLow | refHigh | createdAt
- *                         （驗血「其他項目」：報告上有、LabResults 沒列的項目，一個項目一列，自帶報告參考範圍）
- *   CreditCardBills 欄位: id | bank | billingMonth | date | fullAmount | lowestAmount | paidAmount | createdAt
- *   Recipes         欄位: id | name | tags | ingredients | steps | notes | rating | cookCount | lastCookedAt | createdAt
- *                   （用 ensureSheet 自動建立，欄位與順序寫死在 RECIPE_HEADERS；tags 是逗號分隔、rating 0–5（0=未評分））
- *   UtilityBills    欄位: id | type | billingMonth | months | amount | note | createdAt | usage
- *                   （水電瓦斯分項追蹤，ensureSheet 自動建立，寫死在 UTILITY_HEADERS；type 是 water/electric/gas，months 是計費月數，
- *                   趨勢用「每月均攤＝amount÷months」；同 type+billingMonth 只有一筆；usage 是用量（度，選填；
- *                   amount 與 usage 至少填一個，只有用量＝帳單附註的歷史用量），
- *                   這欄是後來加的，已存在的 UtilityBills 要手動在表頭最後面補上 usage）
- *   Places          欄位: id | name | country | city | area | tags | source | note | dishes | mapUrl | status | rating | visitedAt | review | createdAt
- *                   （想吃的店，食譜頁的「想吃的店」分頁；ensureSheet 自動建立，寫死在 PLACE_HEADERS；只有 name 必填，
- *                   country／city／area 是三層地區；status 是 want／visited；mapUrl 是 Google 地圖的店家連結，沒填就不顯示地圖鈕；營業時間不記，建議時段等寫在 note）
- *   SleepLog        欄位: id | date | bedtime | sleepTime | wakeTime | hours | quality | energy | cpap | nap | note | createdAt
- *                   （睡眠紀錄，健康頁「睡眠」分頁；ensureSheet 自動建立，寫死在 SLEEP_HEADERS；一天一列（date＝起床那天），重送同一天＝覆蓋；
- *                   bedtime／sleepTime／wakeTime 是 HH:mm，sleepTime（實際入睡）選填；hours 由後端算（入睡或上床→起床，跨午夜 +24h）；
- *                   quality 1–5、energy 1–10 選填；cpap 是 yes／no／空白；nap 是白天或晚間有沒有打瞌睡）
- *   MealLog         欄位: id | date | meal | desc | protein | kcal | eatOut | sugarDrink | note | complete | createdAt
- *                   （飲食紀錄，健康頁「今日」分頁；ensureSheet 自動建立，寫死在 MEAL_HEADERS；meal 是 breakfast／lunch／dinner／snack；
- *                   protein（g）、kcal 是「估計值」選填，空白＝未估計、不是 0；同一天某個餐別重送＝覆蓋那個餐別（snack 可多筆，重送整批覆蓋；complete 是「這天的餐都記完了」，同一天的列同值，沒勾就不納入每日熱量平均）
- *   ExerciseLog     欄位: id | date | type | minutes | rpe | kcal | note | createdAt
- *                   （運動紀錄，健康頁「今日」分頁；ensureSheet 自動建立，寫死在 EXERCISE_HEADERS；type 是 pickleball／lowimpact／strength／walk／other；
- *                   minutes 必填；rpe 自覺強度 1–10、kcal 估計消耗都選填；同一天同 type 重送＝覆蓋）
- *   WeekReview      欄位: id | weekStart | note | createdAt
- *                   （每週回顧的「教練備註」，健康頁「今日」分頁；ensureSheet 自動建立，寫死在 WEEK_REVIEW_HEADERS；
- *                   weekStart 是該週週一 yyyy-MM-dd，一週一列，重送＝覆蓋；note 是 Claude 分析後使用者貼回來的文字，最長 2000 字）
- *   TrainingPrograms  欄位: id | name | libraryVersion | startDate | weeks | pickleDays | status | note | createdAt
- *                   （訓練計畫，一期一列；pickleDays 是預設打球星期「2,5」（0＝日）；status: active/completed/archived，同時只有一個 active；
- *                   ensureSheet 自動建立，寫死在 TRAINING_PROGRAM_HEADERS）
- *   TrainingOverrides 欄位: id | programId | date | action | newDate | reason | createdAt
- *                   （訓練排程的單日例外；action: pickleOff（這天沒打球）／pickleOn（這天有打球）／move（居家菜單從 date 改到 newDate）／cancel（這次取消）；
- *                   打球與居家各自同一天只留一筆，回到預設＝刪除；ensureSheet）
- *   TrainingSessions  欄位: id | programId | date | kind | templateId | libraryVersion | painMorning | morningChange | painBefore | painAfter |
- *                         fatigue | poorSleep | warnings | suggestion | reasons | choice | plannedJson | adjustedJson | actualJson | status |
- *                         minutes | rpe | pickleJson | note | createdAt | updatedAt
- *                   （每天一列：每日評估、建議與原因、使用者的選擇、原定與調整後菜單快照、實際結果；足底疼痛三個時間點各一欄，空白＝未記錄；
- *                   status: completed/reduced/recovery/rest/skipped/stopped/pickleball；ensureSheet）
- *   TrainingTests     欄位: id | programId | weekIndex | date | testKey | side | value | unit | conditionsJson | note | createdAt
- *                   （成果測試，一個數值一列；沒測就沒有那一列；ensureSheet）
- *   ReactionLog     欄位: id | date | tool | mode | durationSec | commands | success | miss | statsJson | createdAt
- *                   （訓練頁「工具」分頁：tool 是 simple（簡單反應測試，一組 10 次有效、statsJson 存每次毫秒與提前點擊次數與平均／最快／中位數）／
- *                   choice（四方向選擇反應，mode＝easy／mid／fast，commands＝指令數，success／miss 是使用者自己輸入的，可空白）／
- *                   catch（拋接計數，mode＝C1～C4，success／miss 次數）；空白＝沒填，不是 0；ensureSheet 自動建立，寫死在 REACTION_HEADERS）
- *   ProgressionLog  欄位: id | programId | weekIndex | scope | targetId | state | reasons | confirmedAt | createdAt
- *                   （訓練頁週曆的「進階建議」使用者按了確認才寫：scope 是 template／exercise，targetId＝菜單字母或動作 id，
- *                   state 是 Progress／Maintain／Regress／Recovery／Rest；同一期同一週同一對象重送＝更新；只是參考，不會自動改菜單劑量；
- *                   ensureSheet 自動建立，寫死在 PROGRESSION_HEADERS）
- *   PetSkipped      欄位: id | eventId | createdAt
- *                   （寵物「待登記」清單裡按「略過」的事件 id，之後不再出現在待登記；ensureSheet 自動建立）
- *   PetLabs         欄位: id | pet | date | name | value | unit | refLow | refHigh | createdAt
- *                   （寵物驗血，一個項目一列、自帶報告上的參考範圍；ensureSheet 自動建立，寫死在 PET_LAB_HEADERS）
- *   PetLabPrefs     欄位: id | pet | name | mode | refLow | refHigh | note | createdAt
- *                   （某隻寵物某個驗血項目的個人化設定：mode=ok 醫師說無妨／range 自訂範圍；ensureSheet 自動建立）
- *   PetLog          欄位: id | pet | type | date | title | amount | note | sourceEventId | createdAt | finishedAt
- *                   （寵物購買／就醫紀錄，用 ensureSheet 自動建立，寫死在 PET_LOG_HEADERS；pet 是 PET_NAMES 之一，
- *                   type 是 PET_LOG_TYPES 之一；sourceEventId 是從舊 Events 搬來時的來源事件 id，用來避免重複搬；
- *                   finishedAt 是飼料／罐罐／貓砂「用完日」（空白=還沒用完），這欄是後來加的，已存在的 PetLog 要手動在表頭最後面補上 finishedAt）
+ * Sheet 分頁與欄位（標 * 的由 ensureSheet 自動建立；新分頁要登記在這裡，欄位說明見 README）：
+ *   Goals: id | date | text | done | createdAt
+ *   Events: id | date | owner | time | title | notes | createdAt | amount | hideFromCalendar | endTime
+ *     owner 是 me／wife／shared 或寵物名字；hideFromCalendar＝TRUE 只記帳，不進行事曆與 LINE 提醒
+ *   Habits: id | name | frequency | workdaysOnly | target | createdAt | skipOnTrip
+ *     frequency 是 daily／weekly／monthly；skipOnTrip 空白＝FALSE
+ *   HabitNotes*: habitId | detail | updatedAt
+ *   HabitPaused*: habitId | pausedAt（有這一列＝暫停中）
+ *   HabitLog: id | habitId | periodKey | count | createdAt | exercise | synced
+ *     periodKey 是當天／該週週一／該月（規則見 app.js 的 getPeriodKey）；exercise、synced 只有運動挑戰用
+ *   RecurringEvents: id | owner | title | time | notes | frequency | dayOfWeek | dayOfMonth | createdAt | endDate | endTime
+ *     只存規則，哪天出現由前後端即時算（app.js 的 matchesRecurringRule）；endDate 含當天，空白＝無限期
+ *   RecurringExceptions: id | recurringId | date | createdAt
+ *   Trips*: id | owner | title | date | endDate | notes | createdAt（endDate 含當天，單日填同一天）
+ *   ShoppingList: id | item | done | createdAt | category（shopping／idea，空白＝shopping）
+ *   BloodPressure: id | date | period | systolic | diastolic | pulse | createdAt | note
+ *   InBody: id | date | weight | height | bmi | bodyFat | fatMass | skeletalMuscle | muscleMass |
+ *     bodyWater | protein | bmr | visceralFat | bodyAge | whr | createdAt
+ *     選填的四肢分段 15 欄（手動補在表頭最後面，有填分段才檢查）：
+ *     muscleArmL | muscleArmR | muscleTrunk | muscleLegL | muscleLegR |
+ *     refArmL | refArmR | refTrunk | refLegL | refLegR |
+ *     fatArmL | fatArmR | fatTrunk | fatLegL | fatLegR
+ *   LabResults: id | date | glucose | hba1c | cholesterol | ldl | hdl | triglyceride | ast | alt |
+ *     creatinine | egfr | uricAcid | tsh | ck | bun | sodium | potassium | createdAt
+ *   LabExtra: id | date | name | value | unit | refLow | refHigh | createdAt（LabResults 沒列的驗血項目）
+ *   CreditCardBills: id | bank | billingMonth | date | fullAmount | lowestAmount | paidAmount | createdAt
+ *   UtilityBills*: id | type | billingMonth | months | amount | note | createdAt | usage
+ *     type 是 water／electric／gas；同 type＋billingMonth 只有一筆；amount 與 usage 至少一個
+ *   Recipes*: id | name | tags | ingredients | steps | notes | rating | cookCount | lastCookedAt | createdAt（rating 0＝未評分）
+ *   Places*: id | name | country | city | area | tags | source | note | dishes | mapUrl | status | rating | visitedAt | review | createdAt
+ *     status 是 want／visited
+ *   RenoItems*: id | vendor | name | qty | unit | listPrice | dealPrice | status | note | createdAt | updatedAt
+ *     價格是單價；status 是 quoted／signed／paid／dropped
+ *   RenoQuoteLog*: id | itemId | vendor | name | round | date | qty | unit | listPrice | dealPrice | note | createdAt（只新增不覆蓋）
+ *   RenoPayments*: id | vendor | kind | amount | date | note | createdAt（kind 是 deposit／installment／final／other）
+ *   RenoVendors*: vendor | category | updatedAt（沒有那一列＝裝潢）
+ *   SleepLog*: id | date | bedtime | sleepTime | wakeTime | hours | quality | energy | cpap | nap | note | createdAt
+ *     一天一列，date＝起床那天；hours 由後端算
+ *   MealLog*: id | date | meal | desc | protein | kcal | eatOut | sugarDrink | note | complete | createdAt
+ *     meal 是 breakfast／lunch／dinner／snack；protein、kcal 空白＝未估計；complete＝這天的餐都記完了（同一天同值）
+ *   ExerciseLog*: id | date | type | minutes | rpe | kcal | note | createdAt
+ *     type 是 pickleball／lowimpact／strength／walk／other；同一天同 type 一列
+ *   WeekReview*: id | weekStart | note | createdAt（weekStart 是該週週一，一週一列）
+ *   TrainingPrograms*: id | name | libraryVersion | startDate | weeks | pickleDays | status | note | createdAt
+ *     pickleDays 如「2,5」（0＝日）；status 是 active／completed／archived，同時只有一個 active
+ *   TrainingOverrides*: id | programId | date | action | newDate | reason | createdAt
+ *     action 是 pickleOff／pickleOn／move／cancel
+ *   TrainingSessions*: id | programId | date | kind | templateId | libraryVersion | painMorning | morningChange | painBefore | painAfter |
+ *     fatigue | poorSleep | warnings | suggestion | reasons | choice | plannedJson | adjustedJson | actualJson | status |
+ *     minutes | rpe | pickleJson | note | createdAt | updatedAt
+ *     一天一列；疼痛空白＝未記錄；status 是 completed／reduced／recovery／rest／skipped／stopped／pickleball
+ *   TrainingTests*: id | programId | weekIndex | date | testKey | side | value | unit | conditionsJson | note | createdAt
+ *   ReactionLog*: id | date | tool | mode | durationSec | commands | success | miss | statsJson | createdAt
+ *     tool 是 simple／choice／catch；success、miss 空白＝沒填
+ *   ProgressionLog*: id | programId | weekIndex | scope | targetId | state | reasons | confirmedAt | createdAt
+ *     scope 是 template／exercise；state 是 Progress／Maintain／Regress／Recovery／Rest
+ *   PetLog*: id | pet | type | date | title | amount | note | sourceEventId | createdAt | finishedAt
+ *     sourceEventId 用來避免重複登記；finishedAt 空白＝還沒用完
+ *   PetSkipped*: id | eventId | createdAt（待登記清單按「略過」的事件）
+ *   PetLabs*: id | pet | date | name | value | unit | refLow | refHigh | createdAt
+ *   PetLabPrefs*: id | pet | name | mode | refLow | refHigh | note | createdAt（mode 是 ok 醫師說無妨／range 自訂範圍）
  *
- * Events 的 owner 是 "me" / "wife" / "shared" / 寵物名字（PET_NAMES 陣列裡列的）
- * 其中一個——寵物照護紀錄跟人的行程現在是同一張表，用 owner 分辨這筆是誰的。
- * amount 是選填的花費金額（任何 owner 的事件都可以填，跟顯不顯示在行事曆無關）；
- * hideFromCalendar 是 boolean，true 代表這筆只是記帳用途、不該出現在行事曆/
- * 每日 LINE 提醒（例如買貓砂），預設 false。
- *
- * Habits 是「習慣定義」（例如每天手沖咖啡），frequency 是 daily/weekly/monthly；
- * HabitLog 是實際完成紀錄，periodKey 依 frequency 是當天日期/該週週一日期/該月，
- * 詳細規則見 app.js 的 getPeriodKey()。
- *
- * RecurringEvents 是「固定週期規則」（例如每週三打球、每月15號點藥），跟 Habits
- * 不同的地方是它是「固定哪一天」而不是「這期間做滿幾次」，只存規則本身，不會
- * 預先展開成很多列——實際「今天符不符合」是前端（日曆/當日清單）跟後端
- * （sendDailyNotifications）各自即時算出來的，詳細規則見 app.js 的
- * matchesRecurringRule()。
- *
- * 每日 LINE 通知：sendDailyNotifications()，需要另外設定時間驅動的觸發條件
- * （見 README.md），不會透過網頁前端呼叫。
- *
- * 台灣國定假日：getHolidays_() 讀 Google 內建的公開行事曆（不用自己維護清單），
- * 供前端 isWorkday() 判斷 workdaysOnly 的習慣要不要排除假日。第一次存檔或部署
- * 時會跳出要求授權 Calendar 讀取權限的視窗，允許即可。
- *
- * （一次性搬移／整理函式跑完就整段刪除，不留在這個檔案裡；需要參考的話到 git 歷史紀錄找：
- * migrateFromPetsSheet / fillBlankEventOwners / migratePetsIntoEvents / normalizeEventDates /
- * migrateBloodPressureFromPressure2026 / migrateCreditCardBillsFromBankSheet / mergeDuplicateHealthRows。
- * authorizeCalendar / installCalendarTriggers。目前保留的手動執行函式只有退場用的 clearSyncedCalendarEvents，
- * 見檔案最後面。）
+ * 國定假日讀 Google 公開行事曆（getHolidays_），首次執行要授權 Calendar。
  */
 
 var PET_NAMES = ["林萌", "咪嚕"]; // 之後又養新寵物，這裡加名字就好
 
-// 密碼與資料一律放 POST body（JSON 字串，前端用 text/plain 送，避免瀏覽器先發預檢請求），
-// 不放網址：網址會留在瀏覽器歷史、代理伺服器與各種紀錄裡。GET 一律拒絕，寫入也不再能用 GET 觸發。
+// 密碼與資料一律放 POST body，不放網址（會留在瀏覽器歷史與各種紀錄裡）；GET 一律拒絕。
 function doGet(e) {
   return respond({ ok: false, error: "請改用 POST" });
 }
@@ -403,8 +347,7 @@ function dispatch_(p) {
   }
 }
 
-// 後端版本：每次改 Code.gs 並且前端需要新行為時加一（前端 shared.js 的 BACKEND_MIN_VERSION 要跟著改），
-// 每個回應都帶 v，前端發現後端比它需要的舊就會提醒「還沒部署到新版本」。
+// 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
 var BACKEND_VERSION = "2026-12-24.1";
 
 function respond(obj) {
@@ -416,8 +359,7 @@ function respond(obj) {
 
 var TIME_ZONE = "Asia/Taipei"; // 寫死，不依賴這個 Apps Script 專案本身的時區設定
 
-// Google 內建的台灣國定假日公開行事曆，不用自己維護清單。只抓國定假日本身，
-// 不處理補班日（目前 workdaysOnly 的需求只要排除假日就好）。
+// Google 公開的台灣國定假日行事曆，不處理補班日。
 var HOLIDAY_CALENDAR_ID = "zh-tw.taiwan#holiday@group.v.calendar.google.com";
 
 function getHolidays_() {
@@ -447,9 +389,8 @@ function getSheet(name) {
   return sheet;
 }
 
-// 「新」分頁專用：找不到就自己建立、寫入表頭、凍結第一列；已經存在的分頁完全不動（不補欄位、不改表頭）。
-// 既有的分頁（Events、Habits、HabitLog…）繼續用 getSheet：缺分頁或缺欄位就丟錯，不要悄悄用對不上的表寫入、把資料寫錯位置。
-// 新增功能要有自己的分頁時用這個，這樣 Dean 不用手動建分頁與表頭（cheng-lingo 的 sheet_ 是同樣的做法）。
+// 「新」分頁專用：找不到就建立並寫表頭；已存在的完全不動。
+// 既有分頁用 getSheet：缺分頁或缺欄位就丟錯，避免資料寫錯位置。
 function ensureSheet(name, headers) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(name);
@@ -472,10 +413,7 @@ function sheetToObjects(sheet) {
         if (h === "time" || h === "endTime" || h === "bedtime" || h === "sleepTime" || h === "wakeTime") {
           v = Utilities.formatDate(v, TIME_ZONE, "HH:mm");
         } else if (h === "date" || h === "periodKey" || h === "endDate" || h === "lastCookedAt" || h === "finishedAt" || h === "visitedAt" || h === "weekStart") {
-          // periodKey 對 daily/weekly 習慣來說也是 yyyy-MM-dd 格式的日期字串，
-          // Google Sheets 常會把這種格子自動判斷成日期型態存，讀回來要轉回純
-          // 文字，不然跟前端送來的字串比對會對不起來（誤判成「還沒有這一列」
-          // 而新增重複列，不是遞增既有的）
+          // Sheets 可能把 periodKey 轉成日期型態，要轉回文字，否則比對不到既有列而重複新增。
           v = Utilities.formatDate(v, TIME_ZONE, "yyyy-MM-dd");
         } else if (h === "billingMonth") {
           v = Utilities.formatDate(v, TIME_ZONE, "yyyy-MM");
@@ -489,8 +427,7 @@ function sheetToObjects(sheet) {
   });
 }
 
-// keys 省略 = 全部（登入時整包讀）；寫入動作只傳自己動到的集合，不要每次都重讀七張表。
-// 前端 applyData 只覆蓋回傳裡有的欄位。
+// keys 省略＝全部；寫入動作只回傳自己動到的集合，前端 applyData 只覆蓋有回傳的欄位。
 var DATA_SHEETS_ = {
   goals: "Goals", events: "Events", habits: "Habits", habitLogs: "HabitLog",
   recurringEvents: "RecurringEvents", recurringExceptions: "RecurringExceptions", shoppingList: "ShoppingList",
@@ -504,7 +441,7 @@ function getData(keys) {
   if (!keys || keys.indexOf("habitNotes") >= 0) out.habitNotes = sheetToObjects(habitNotesSheet_());
   if (!keys || keys.indexOf("habitPaused") >= 0) out.habitPaused = sheetToObjects(habitPausedSheet_());
   if (!keys || keys.indexOf("trips") >= 0) out.trips = sheetToObjects(tripsSheet_());
-  // 首頁「今日訓練」習慣列要知道哪些天有安排：帶進行中的計畫，加上以前各期的期間（只給連續統計用）與它們的例外
+  // 首頁「今日訓練」用：進行中的計畫，加上以前各期的期間與例外（只給連續統計）
   if (!keys || keys.indexOf("training") >= 0) {
     var programs = trainingRows_("TrainingPrograms");
     var tp = programs.filter(function (p) { return p.status === "active"; })[0] || null;
@@ -519,8 +456,7 @@ function getData(keys) {
   return out;
 }
 
-// 假日抓取失敗（例如 Calendar 權限還沒授權、或 Google 那邊暫時出狀況）不該讓
-// 整個 App（包含登入）掛掉，失敗就當作沒有假日資料，其餘功能照常運作。
+// 假日抓取失敗就當作沒有假日資料，不能讓整個 App 掛掉。
 function getHolidaysSafe_() {
   try {
     return getHolidays_();
@@ -810,8 +746,7 @@ function deleteRecurringException(id) {
   return getData(["recurringExceptions"]);
 }
 
-// 「清單」有兩個分類：shopping（購物）跟 idea（想法），同一張表用 category 欄位區分。
-// 舊資料沒有 category 值，一律當 shopping。
+// 清單分類：shopping／idea；category 空白視為 shopping。
 function normalizeListCategory_(c) {
   return c === "idea" ? "idea" : "shopping";
 }
@@ -868,8 +803,7 @@ function deleteShoppingItem(id) {
   return getData(["shoppingList"]);
 }
 
-// 血壓頁面是獨立頁面、有自己專屬的 action，故意不回傳 getData()（不想讓主頁面
-// 每個操作都順便撈一份完全用不到的血壓資料）。
+// 血壓有專屬 action，不回傳 getData()，避免主頁面讀用不到的資料。
 function getBloodPressureData() {
   return sheetToObjects(getSheet("BloodPressure"));
 }
@@ -886,7 +820,7 @@ function addBloodPressureReading(date, period, systolic, diastolic, pulse, note)
     createdAt: new Date(),
     note: textArg_(note, "備註", { max: 200 }),
   };
-  // 依表頭名稱放進對應的欄（note 欄是後來手動加在最後面的）；有填備註卻沒有 note 欄就丟錯，不要悄悄丟掉或寫錯位置
+  // 依表頭名稱放值；有填備註卻沒有 note 欄就丟錯
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   if (vals.note && headers.indexOf("note") < 0) throw new Error("BloodPressure 分頁缺少 note 欄，請先在表頭最後面補上 note");
   appendRowSafe_(sheet, headers.map(function (h) { return Object.prototype.hasOwnProperty.call(vals, h) ? vals[h] : ""; }));
@@ -906,13 +840,11 @@ function deleteBloodPressureReading(id) {
 }
 
 // ====== 健康頁：體重（InBody）與驗血 ======
-// 跟血壓一樣是獨立 action、不經過 getData()。兩張表都依「表頭名稱」寫入（不依欄位順序），
-// 數值欄位都可以留空（InBody 只有 date、weight 必填；驗血只有 date 必填、至少一項數值）。
+// 獨立 action，不經過 getData()；依表頭名稱寫入，數值可留空（InBody 必填 weight；驗血至少一項）。
 var INBODY_FIELDS = ["weight", "height", "bmi", "bodyFat", "fatMass", "skeletalMuscle", "muscleMass",
   "bodyWater", "protein", "bmr", "visceralFat", "bodyAge", "whr"];
-// 四肢分段（選填）：手、軀幹、腿五區的肌肉量、儀器相對參考值、脂肪。表頭是後來才手動補在 InBody 最後面的，
-// 所以不放進 INBODY_FIELDS（它每次寫入都會檢查全部表頭）：只有這次真的有填分段數值才檢查這 15 個表頭，
-// 沒補表頭時記體重（含今日健康）和一般體組成照常成功。
+// 四肢分段（選填）。不能併進 INBODY_FIELDS（每次寫入都檢查全部表頭）：
+// 有填分段才檢查這 15 欄，沒補表頭時記體重照常成功。
 var INBODY_SEGMENT_FIELDS = ["muscleArmL", "muscleArmR", "muscleTrunk", "muscleLegL", "muscleLegR",
   "refArmL", "refArmR", "refTrunk", "refLegL", "refLegR", "fatArmL", "fatArmR", "fatTrunk", "fatLegL", "fatLegR"];
 
@@ -940,15 +872,7 @@ function parseNumStrict_(v) {
 }
 
 // ====== 欄位型別（輸入進來先驗證再寫入）======
-// 每個寫入 action 都要把使用者輸入「依欄位型別」過一遍，不能直接塞進 Sheet。型別一覽：
-//   數字   numArg_    金額、帳單金額、血壓/脈搏、體組成與驗血數值、目標次數、星期(0-6)、日期(1-31)
-//   文字   textArg_   待辦/事件/習慣/清單內容、備註、銀行名稱、驗血項目名稱與單位（另外有公式防護，見 appendRowSafe_）
-//   日期   dateArg_    yyyy-MM-dd（事件、待辦、帳單截止日、血壓日期、跳過日期、循環截止日）
-//   月份   monthArg_   yyyy-MM（帳單月份）
-//   時間   timeArg_    HH:mm，可空白（事件、循環行程）
-//   列舉   enumArg_    owner、frequency、血壓 period、清單 category
-//   布林   boolArg_    workdaysOnly、hideFromCalendar
-// 新增欄位時先決定它屬於哪一型，用對應的函式驗證（README「欄位型別」有對照表）。
+// 寫入前依欄位型別驗證（README「欄位型別」有對照表）：numArg_／textArg_／dateArg_／monthArg_／timeArg_／enumArg_／boolArg_
 
 function textArg_(v, label, opts) {
   opts = opts || {};
@@ -999,9 +923,8 @@ function boolArg_(v) {
   return v === true || v === "true" || v === "TRUE";
 }
 
-// 金額、次數、血壓等所有「使用者輸入的數字」寫入前都走這個：嚴格解析（允許千分位）、
-// 無效就丟錯讓前端顯示，不要偷偷存成 0 或截斷（parseFloat("1,000")=1、parseFloat("abc")||0=0）。
-// opts: emptyValue（空白時回傳的值；沒給就是必填）、int（必須整數）、min、max。
+// 嚴格解析數字，無效就丟錯。
+// opts: emptyValue（空白時的回傳值；沒給就是必填）、int、min、max
 function numArg_(v, label, opts) {
   opts = opts || {};
   var n = parseNumStrict_(v);
@@ -1016,9 +939,8 @@ function numArg_(v, label, opts) {
   return n;
 }
 
-// 使用者輸入的文字存進 Sheet 前的公式防護：開頭是 = + - @（或 Tab/換行）的字串會被 Sheets
-// 當成公式執行，所以這幾格先設成純文字格式再寫入。所有帶使用者文字的寫入都走這兩個函式，
-// 不要直接用 sheet.appendRow / range.setValue 寫字串。
+// 公式防護：= + - @、Tab、換行開頭的字串會被當公式執行，先設純文字格式再寫。
+// 使用者文字一律走這兩個函式，不要直接 appendRow／setValue。
 function needsTextGuard_(v) {
   return typeof v === "string" && /^[=+\-@\t\r]/.test(v);
 }
@@ -1058,9 +980,7 @@ function appendHealthRow_(sheetName, fields, p) {
   appendRowSafe_(sheet, row);
 }
 
-// 同一天已經有紀錄時：只更新這次有填的欄位（其他欄位保留），沒有紀錄才新增一列。
-// 用來修正舊資料、或補上同一天漏填的項目；不會把沒填的欄位清掉。
-// 回傳 true = 這次是新增一列、false = 更新了既有的那天（呼叫端靠這個決定要不要打卡）。
+// 同一天已有紀錄：只更新這次有填的欄位；沒有才新增。回傳 true＝新增（呼叫端據此打卡）。
 function upsertHealthRow_(sheetName, fields, p) {
   var sheet = getSheet(sheetName);
   var values = sheet.getDataRange().getValues();
@@ -1076,7 +996,7 @@ function upsertHealthRow_(sheetName, fields, p) {
   if (dateCol >= 0) {
     for (var i = 1; i < values.length; i++) {
       if (normalizeDateCell_(values[i][dateCol]) !== String(p.date)) continue;
-      // 整列在記憶體裡合併好，一次寫回（原本是一格一格 setValue，欄位多時很慢）
+      // 合併好整列一次寫回
       var row = values[i].slice();
       fields.forEach(function (f) {
         var col = headers.indexOf(f);
@@ -1132,9 +1052,8 @@ function periodKeyFor_(frequency, dateStr) {
   return Utilities.formatDate(d, TIME_ZONE, "yyyy-MM-dd");
 }
 
-// 幫某個習慣在 dateStr 所屬的週期「做一次」：target=1 是存在就算打勾；
-// target>1 則累計到目標為止，達標後再呼叫不會歸零（不同於手動點擊的循環邏輯）。
-// 習慣被刪掉了就什麼都不做。呼叫端已持有全域鎖，這裡不再鎖。
+// 習慣在該週期記一次：target=1 存在就算完成；target>1 累計到目標為止，不歸零。
+// 習慣不存在就略過。呼叫端已持有全域鎖。
 function markHabitProgress_(habitId, dateStr) {
   var habit = sheetToObjects(getSheet("Habits")).filter(function (h) { return h.id === habitId; })[0];
   if (!habit) return;
@@ -1258,8 +1177,7 @@ function deleteLabDay(date) {
   return getLabData();
 }
 
-// 信用卡帳單是獨立頁面，有自己專屬的 action，故意不回傳 getData()，理由跟
-// BloodPressure 一樣：不要讓主頁面每個操作都順便撈一份用不到的資料。
+// 專屬 action，不回傳 getData()。
 function getCreditCardBills() {
   return sheetToObjects(getSheet("CreditCardBills"));
 }
@@ -1377,9 +1295,7 @@ function addHabit(name, frequency, workdaysOnly, target, skipOnTrip) {
   return getData(["habits"]);
 }
 
-// 編輯習慣：可改名稱、daily 的「只算工作日」、weekly/monthly 的目標次數。
-// 故意不開放改 frequency——HabitLog 的 periodKey 格式依頻率而定（日期/週一/月份），
-// 改了之前的紀錄就對不起來，要換頻率請刪掉重加。daily 的 target 固定 1。
+// 不開放改 frequency：periodKey 格式依頻率而定，改了舊紀錄會對不上。daily 的 target 固定 1。
 function updateHabit(id, name, workdaysOnly, target, detail, skipOnTrip) {
   var sheet = getSheet("Habits");
   var skipCol = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].indexOf("skipOnTrip") + 1;
@@ -1417,19 +1333,9 @@ function deleteHabit(id) {
   return getData(["habits", "habitNotes", "habitPaused"]);
 }
 
-// 讀取現有列、決定要遞增/刪除還是新增一列、再寫回去——這整段「讀了再寫」如果
-// 同時有兩次呼叫重疊（連續點太快、網路延遲重試），兩邊都會在對方寫入前讀到
-// 「還沒有這一列」，結果各自新增一列造成重複資料。handleRequest 對所有寫入動作
-// 都加了全域鎖（LockService），同一時間只會有一個寫入在跑，這裡不用再自己鎖
-// （LockService 的鎖不能重入，內層再鎖會卡住）。
-//
-// target=1（目前固定是所有 daily 習慣）是「存在就算打勾」的二元狀態，不是
-// 累計次數：沒有列就新增一列（count 固定存 1），有列就直接刪掉——而且是刪掉
-// 「所有」符合 habitId+periodKey 的列，不只刪第一筆，這樣就算之前因為某個
-// bug（例如 periodKey 被 Sheets 誤判成日期型態比對失敗）意外產生過重複列，
-// 下一次取消打勾也會順便全部清乾淨，不用手動去 Sheet 處理。
-// target>1（weekly/monthly）維持原本的遞增/超過歸零邏輯，因為要追蹤的是
-// 「目前做到第幾次」，不是單純有沒有。
+// 靠 handleRequest 的全域鎖避免重複新增；LockService 不能重入，這裡不要再鎖。
+// target=1：沒有列就新增，有就刪掉「所有」符合的列（順便清掉重複列）。
+// target>1：遞增，超過目標歸零。
 function toggleHabitLog(habitId, periodKey, target) {
   if (habitId === CHALLENGE_HABIT_ID) throw new Error("每日運動挑戰請用抽卡/完成打卡，不能直接勾選");
   if (!/^\d{4}-\d{2}(-\d{2})?$/.test(String(periodKey))) throw new Error("週期格式錯誤");
@@ -1444,8 +1350,7 @@ function toggleHabitLog(habitId, periodKey, target) {
     var matchingRows = [];
     for (var i = 1; i < values.length; i++) {
       var rowKey = values[i][2];
-      // 這裡是原始 getValues()，periodKey 若被 Sheets 轉成 Date 型態，要先轉回
-      // 跟前端一致的字串再比對，否則找不到既有列，取消打勾會變成又新增一列
+      // periodKey 可能被轉成 Date，先轉回字串再比對，否則會重複新增
       if (Object.prototype.toString.call(rowKey) === "[object Date]") {
         rowKey = Utilities.formatDate(rowKey, TIME_ZONE, "yyyy-MM-dd");
       }
@@ -1479,20 +1384,13 @@ function toggleHabitLog(habitId, periodKey, target) {
 }
 
 // ====== 每日運動挑戰 ======
-// 朋友維護的運動挑戰站有自己的打卡 API（Google Apps Script web app，POST JSON）。
-// 這個挑戰在我們這邊用 HabitLog 存：同一個 habit（CHALLENGE_HABIT_ID）、一天一列，
-// 多用兩個欄位：exercise（抽到的運動）、synced（完成是否已成功回傳給朋友）。
-//   - 抽卡：先寫一列 count=0（佔位），再呼叫朋友的 draw，成功就把運動寫進 exercise，
-//     失敗就把佔位列刪掉讓使用者可重抽。朋友的 draw 同一天不能重複呼叫，所以結果
-//     一定要立刻存下來。
-//   - 完成：先記 count=1，再送 done 給朋友；成功才標 synced=TRUE（之後鎖死不能再按），
-//     失敗就還原成 count=0 讓使用者可重送。
-// 連線設定放「專案設定 → 指令碼屬性」（不能寫進程式，repo 是公開的）：
-//   CHALLENGE_URL（朋友的 web app 網址）、CHALLENGE_PLAYER（玩家名稱）、CHALLENGE_PIN（密碼）。
+// 朋友的挑戰站有自己的 API。一天一列 HabitLog（CHALLENGE_HABIT_ID），exercise＝抽到的運動、synced＝已回傳。
+//   抽卡：先寫 count=0 佔位再呼叫 draw，失敗就刪掉佔位列。draw 同一天不能重複呼叫，結果要立刻存。
+//   完成：先記 count=1 再送 done；成功標 synced=TRUE（鎖定），失敗還原成 count=0。
 var CHALLENGE_HABIT_ID = "85bf9ff2-7233-4b66-a301-f5a0c3ac36a6";
 
-// 朋友 draw 的回應格式：{"mine":{"date","player","ex","name":"伏地挺身（可跪姿）","amount":"3 組 × 5 下","done":false}}
-// 顯示用字串 = name・amount（沒有 amount 就只有 name）。
+// draw 的回應：{"mine":{"date","player","ex","name":"伏地挺身（可跪姿）","amount":"3 組 × 5 下","done":false}}
+// 顯示用字串＝name・amount
 function formatChallengeExercise_(res) {
   var m = (res && res.mine) || res || {};
   var name = String(m.name || "").trim();
@@ -1656,8 +1554,7 @@ function sendDailyNotifications() {
     });
   events = events.concat(recurringToday);
 
-  // 發送前先照時間排序（全天事件排最前面，之後由早到晚；同一時間維持原本順序）。
-  // 寵物與共同事件是合併成同一則訊息，所以合併後再排，不是各排各的。
+  // 寵物與共同事件合併後再依時間排序（全天在前）
   var isShared = function (e) { return PET_NAMES.indexOf(e.owner) !== -1 || e.owner === "shared"; };
   var sharedLines = sortEventsByTime_(events.filter(isShared)).map(formatEventLine_);
   var meLines = sortEventsByTime_(events.filter(function (e) { return e.owner === "me"; })).map(formatEventLine_);
@@ -1681,8 +1578,7 @@ function sendDailyNotifications() {
   }
 }
 
-// 鎖定畫面桌布用的精簡資料（唯讀）：今天、當月每天的行程數、今天的行程、今天還沒完成的每日習慣。
-// 只回桌布要畫的東西，不回整張表。行程規則與 sendDailyNotifications 一致（排除 hideFromCalendar、循環規則展開並略過例外）。
+// 桌布用的精簡資料（唯讀）。行程規則與 sendDailyNotifications 一致（排除 hideFromCalendar、展開循環規則並略過例外）。
 function getWallpaperData_() {
   var todayStr = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
   var y = Number(todayStr.slice(0, 4));
@@ -1748,7 +1644,7 @@ function getWallpaperData_() {
   };
 }
 
-// 依 time（HH:mm）由早到晚排；沒有 time 的（全天）排最前面。穩定排序：同一時間保持原本順序，不改動傳入的陣列。
+// 依 time 由早到晚排，全天在前；穩定排序，不改動傳入的陣列。
 function sortEventsByTime_(events) {
   return events
     .map(function (e, i) { return { e: e, i: i, t: e.time ? String(e.time) : "" }; })
@@ -1793,12 +1689,9 @@ function sendLinePush_(token, userId, text) {
 
 
 // ====== 同步到 Google 行事曆（單向：App → Google）======
-// 目標是 Dean 另外建的「承日常」行事曆（ID 放 Script Properties 的 CALENDAR_ID，不進 repo；沒設定 = 功能關閉）。
-// 做法是「對帳」：算出 App 裡「應該有」的事件（一次性事件 + 循環行程展開成單次），跟行事曆上
-// 「帶本 App 標記」的事件比對，只做差異（建立／更新／刪除）。只管理有標記的事件（CalendarEvent tag "dh"），
-// 別人在這個行事曆手動加的事件完全不碰。寫入 Events／循環行程時只設旗標 CAL_DIRTY（幾毫秒，不呼叫 Calendar），
-// 由每 5 分鐘的觸發器（calendarSyncTick）對帳；另有每天一次的完整對帳（calendarSyncDaily）把循環行程的視窗往前滾。
-// 設定步驟見 README「同步到 Google 行事曆」。
+// 目標行事曆是 Script Properties 的 CALENDAR_ID，沒設定＝功能關閉。
+// 對帳：比對 App 應有的事件與行事曆上帶標記（tag "dh"）的事件，只做差異；沒標記的事件完全不碰。
+// 寫入時只設旗標 CAL_DIRTY，由 calendarSyncTick（每 5 分鐘）對帳；calendarSyncDaily 每天完整對帳，把循環行程的視窗往前滾。
 
 var CAL_TAG = "dh";
 var CAL_DURATION_MIN = 60;      // 有時間的事件預設長度（分鐘）
@@ -1996,8 +1889,7 @@ function reconcileWith_(cal, data, todayStr, dryRun) {
   var desired = desiredCalendarEvents_(data.events, data.rules, data.exceptions, todayStr, data.trips);
   var existing = readExistingCalendarEvents_(cal, todayStr);
   var plan = planCalendarSync_(desired, existing);
-  // 保險：沒確認資料表讀取正常（data.verified）、desired 又全空卻要刪掉一堆事件，八成是讀取出問題，中止而不是清空行事曆。
-  // 分頁與表頭都讀到、只是真的沒有事件了（例如刪掉最後一條循環行程）= 正常刪除，data.verified 為 true 時放行。
+  // 保險：資料沒確認讀取正常（data.verified）、desired 全空卻要刪一堆事件時中止，避免清空行事曆。
   if (!dryRun && !data.verified && !desired.length && plan.del.length > 5) throw new Error("對帳會刪除全部 " + plan.del.length + " 個事件，疑似資料表讀取異常，已中止");
   if (!dryRun) applyCalendarPlan_(cal, plan);
   return summarizePlan_(plan, dryRun);
@@ -2049,8 +1941,7 @@ function getCalendarSyncStatus() {
   };
 }
 
-// 時間觸發器：每 5 分鐘（有待同步旗標才做事）、每天一次（完整對帳，循環行程視窗往前滾）。
-// 觸發器沒有走 handleRequest，要自己跟網頁的寫入搶同一把鎖。
+// 時間觸發器。沒有走 handleRequest，要自己搶同一把鎖。
 function runCalendarSyncSafely_(onlyIfDirty) {
   if (!calendarId_()) return;
   if (onlyIfDirty && PropertiesService.getScriptProperties().getProperty("CAL_DIRTY") !== "1") return;
@@ -2068,12 +1959,7 @@ function calendarSyncTick() { runCalendarSyncSafely_(true); }
 function calendarSyncDaily() { runCalendarSyncSafely_(false); }
 
 // ---- 手動執行的函式 ----
-// 一次性的設定函式 authorizeCalendar()（跳出授權視窗、確認 CALENDAR_ID）與 installCalendarTriggers()
-// （建立 calendarSyncTick 每 5 分鐘、calendarSyncDaily 每天 4 點兩個觸發器）已經執行完並移除。
-// 觸發器與授權都會留著，換新版部署也不受影響；需要重建時到 git 歷史找這兩個函式。
-//
-// 下面這個是退場／重來用的，等同步穩定了再決定要不要也刪掉。
-// 要退場或重來時：刪掉行事曆上所有帶本 App 標記的事件（別人手動加的不動）
+// 退場或重來用：刪掉行事曆上所有帶本 App 標記的事件（手動加的不動）
 function clearSyncedCalendarEvents() {
   var cal = CalendarApp.getCalendarById(calendarId_());
   var todayStr = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
@@ -2085,7 +1971,7 @@ function clearSyncedCalendarEvents() {
 }
 
 // ====== 食譜（recipes.html）======
-// 新分頁，用 ensureSheet 自動建立。欄位與順序寫死，不能改名或調整。
+// 欄位與順序寫死，不能改名或調整。
 var RECIPE_HEADERS = ["id", "name", "tags", "ingredients", "steps", "notes", "rating", "cookCount", "lastCookedAt", "createdAt"];
 
 function recipeSheet_() {
@@ -2174,7 +2060,7 @@ function deleteRecipe(id) {
 }
 
 // ====== 寵物頁（pets.html）======
-// 新分頁，用 ensureSheet 自動建立。欄位與順序寫死，不能改名或調整。
+// 欄位與順序寫死，不能改名或調整。
 var PET_LOG_HEADERS = ["id", "pet", "type", "date", "title", "amount", "note", "sourceEventId", "createdAt", "finishedAt"];
 var PET_LOG_TYPES = ["food", "litter", "vet", "medicine", "grooming", "daycare", "other"];
 var PET_SKIP_HEADERS = ["id", "eventId", "createdAt"];
@@ -2192,7 +2078,7 @@ function getPetData() {
   };
 }
 
-// 首頁判斷「有幾個寵物事件待登記」只需要這兩份 id（比整份 getPetData 輕）：已登記的來源事件 id、按過「略過」的事件 id
+// 首頁紅點用（比 getPetData 輕）：已登記的來源事件 id、按過「略過」的事件 id
 function getPetPendingInfo() {
   var done = [];
   var logValues = petLogSheet_().getDataRange().getValues();
@@ -2237,7 +2123,7 @@ function petLogFields_(p) {
   };
 }
 
-// 依表頭名稱放進對應的欄（舊的 PetLog 還沒有 finishedAt 欄也能照常寫入）
+// 依表頭名稱放值（沒有 finishedAt 欄也能寫入）
 function appendPetLogRow_(sheet, f, sourceEventId) {
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   var vals = {
@@ -2295,8 +2181,8 @@ function deletePetLog(id) {
   return getPetData();
 }
 
-// 舊寵物事件搬進 PetLog：前端把使用者確認過的項目送來 [{eventId, pet, type, date, title, amount, note}]。
-// 全部驗證過才寫（有一筆壞就整批不寫）；sourceEventId 已存在的略過，所以重複送不會重複搬。原事件不動。
+// 寵物事件搬進 PetLog：[{eventId, pet, type, date, title, amount, note}]。
+// 全部驗證過才寫；sourceEventId 已存在的略過。原事件不動。
 function importPetEvents(items) {
   if (typeof items === "string") {
     try { items = JSON.parse(items); } catch (e) { throw new Error("搬移資料格式錯誤"); }
@@ -2430,9 +2316,9 @@ function clearPetLabPref(pet, name) {
 }
 
 // ====== 睡眠（SleepLog）======
-// 一天一列，date ＝「起床那天」；同一天再送＝覆蓋（重打一次＝修正）。
-// 睡眠時數由後端算，不信任前端：從「實際入睡」（有填的話）否則「上床」算到起床，起床時間不晚於起點就視為跨午夜（+24h）。
-// 時間欄位一律存成純文字 HH:mm（不然 Sheets 會自動轉成時間型態）。
+// 一天一列，date＝起床那天；重送＝覆蓋。
+// 時數由後端算：從入睡（沒填用上床）到起床，起床不晚於起點視為跨午夜。
+// 時間存純文字 HH:mm，避免被 Sheets 轉型。
 var SLEEP_HEADERS = ["id", "date", "bedtime", "sleepTime", "wakeTime", "hours", "quality", "energy", "cpap", "nap", "note", "createdAt"];
 var SLEEP_CPAP = ["yes", "no"];
 
@@ -2517,8 +2403,8 @@ function deleteSleep(id) {
 }
 
 // ====== 飲食（MealLog）與「今日健康」單一入口 ======
-// 早上記睡眠＋體重、晚上貼餐點，都走 addDailyHealth 這一個 action（一次送：sleep、weight、meals 至少一項）。
-// 全部驗證過才寫；體重寫進既有的 InBody（同天合併，不另開體重表）；成功後幫「今日健康」習慣打卡（習慣沒建就略過）。
+// addDailyHealth 一次送 sleep、weight、meals 等（至少一項），全部驗證過才寫。
+// 體重寫進 InBody（同天合併）；成功後幫「今日健康」打卡。
 var MEAL_HEADERS = ["id", "date", "meal", "desc", "protein", "kcal", "eatOut", "sugarDrink", "note", "complete", "createdAt"];
 var MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"];
 var HEALTH_HABIT_ID = "daily-health"; // Habits 分頁裡「今日健康」那一列的 id（要手動在 Sheet 加一列，見 README）
@@ -2737,7 +2623,7 @@ function deleteMeal(id) {
 }
 
 // ====== 水電瓦斯分項追蹤（UtilityBills）======
-// 只看趨勢用，不加進信用卡帳單的任何總額（多半已經刷卡，會重複）。網路、電信、訂閱先不記。
+// 只看趨勢，不加進信用卡帳單總額（會重複計算）。
 var UTILITY_HEADERS = ["id", "type", "billingMonth", "months", "amount", "note", "createdAt", "usage"];
 var UTILITY_TYPES = ["water", "electric", "gas"];
 
@@ -2771,7 +2657,7 @@ function utilityHasValue_(f) {
   return f;
 }
 
-// 舊的 UtilityBills 可能還沒有 usage 欄：沒填用量就略過這個欄位、照常寫；有填用量卻沒有這一欄就報錯要求補欄位（不悄悄丟掉）
+// 沒有 usage 欄：沒填用量照常寫；有填就報錯要求補欄位
 function utilityFieldsForSheet_(f, headers) {
   if (headers.indexOf("usage") >= 0) return f;
   if (f.usage !== "") throw new Error("UtilityBills 分頁缺少 usage 欄，請先在表頭最後面補上 usage");
@@ -2789,7 +2675,7 @@ function findUtilityRow_(values, headers, type, month, exceptId) {
   return 0;
 }
 
-// 新增：同類型同月份已經有了就更新那一筆（重打一次＝修正）
+// 同類型同月份已有就更新那一筆
 function addUtilityBill(p) {
   var f = utilityHasValue_(utilityFields_(p));
   var sheet = utilitySheet_();
@@ -2807,7 +2693,7 @@ function addUtilityBill(p) {
   return getUtilityBills();
 }
 
-// 批次新增（歷史帳單一次貼上）：全部驗證過才寫，同批次內同類型同月份重複就整批不寫；已經有的同類型同月份＝更新
+// 批次新增：全部驗證過才寫；同批重複就整批不寫，已有的同類型同月份＝更新
 function addUtilityBills(items) {
   if (typeof items === "string") {
     try { items = JSON.parse(items); } catch (e) { throw new Error("匯入資料格式錯誤"); }
@@ -2852,9 +2738,8 @@ function deleteUtilityBill(id) {
 }
 
 // ====== 裝潢報價 ======
-// 一個品項一列（RenoItems，現況），每次報價內容有變就多記一列 RenoQuoteLog（history）。
-// 匯入依「商家＋品項名稱」比對：沒有就新增（第 1 輪）、有而且內容變了就更新現況並記下一輪、沒變就略過。
-// 價格欄位是單價（可為負數，給「整單折讓」這類品項用）；優惠價可空（沒優惠）、原價也可空（只有成交價）。至少要有一個。
+// RenoItems 是現況；內容有變就在 RenoQuoteLog 多記一列。匯入依「商家＋品項名稱」比對。
+// 價格是單價，可為負數（整單折讓）；原價、優惠價至少一個。
 var RENO_ITEM_HEADERS = ["id", "vendor", "name", "qty", "unit", "listPrice", "dealPrice", "status", "note", "createdAt", "updatedAt"];
 var RENO_LOG_HEADERS = ["id", "itemId", "vendor", "name", "round", "date", "qty", "unit", "listPrice", "dealPrice", "note", "createdAt"];
 var RENO_STATUSES = ["quoted", "signed", "paid", "dropped"];
@@ -3063,8 +2948,7 @@ function petLogHasSource_(sourceEventId) {
   return false;
 }
 
-// 把事件的欄位整理成 PetLog 的欄位並驗證（在寫入事件之前先呼叫，驗證不過整筆都不寫）。
-// 還沒到的預約不能登記（PetLog 記的是實際發生的）。
+// 把事件欄位整理成 PetLog 欄位並驗證（寫入事件之前先呼叫）。還沒到的預約不能登記。
 function petLogFieldsFromEvent_(p) {
   var owner = String(p.owner === undefined || p.owner === null ? "" : p.owner).trim();
   if (PET_NAMES.indexOf(owner) < 0) throw new Error("只有寵物的事件可以登記到寵物紀錄");
@@ -3097,7 +2981,7 @@ function updateEventWithPetLog_(p) {
 }
 
 // ====== 想吃的店（食譜頁的「想吃的店」分頁）======
-// 新分頁，用 ensureSheet 自動建立。欄位與順序寫死，不能改名或調整順序。只有 name 必填，其餘之後再補（可以請 Claude 整理第二層 JSON 匯入）。
+// 欄位與順序寫死，不能改名或調整。只有 name 必填。
 var PLACE_HEADERS = ["id", "name", "country", "city", "area", "tags", "source", "note", "dishes", "mapUrl", "status", "rating", "visitedAt", "review", "createdAt"];
 var PLACE_STATUS = ["want", "visited"];
 
@@ -3150,7 +3034,7 @@ function updatePlace(p) {
   return getPlaces();
 }
 
-// 「去過了」：status=visited 帶評分（0–5）、日期（預設今天）、心得；status=want 改回想去（清掉評分與日期，心得保留）
+// visited 帶評分、日期（預設今天）、心得；want 改回想去（清掉評分與日期，心得保留）
 function setPlaceVisit(p) {
   var id = textArg_(p.id, "店家", { required: true, max: 100 });
   var status = enumArg_(p.status, "狀態", PLACE_STATUS);
@@ -3185,9 +3069,8 @@ function placeKey_(name) {
   return String(name).trim().toLowerCase().replace(/\s+/g, "");
 }
 
-// 批次匯入（先放店名、之後請 Claude 整理第二層資料）：依店名比對已有的店（兩邊都有填縣市時，縣市也要一致）——
-// 找到就「補上空白欄位」（overwrite=true 才覆蓋已有內容；標籤是聯集），找不到就新增。全部驗證過才寫。
-// 回傳 { places, created, updated }
+// 批次匯入：依店名比對（兩邊都有縣市時縣市也要一致），找到就補空白欄位（overwrite=true 才覆蓋；標籤取聯集），
+// 找不到就新增。全部驗證過才寫。回傳 { places, created, updated }
 function importPlaces(items, overwrite) {
   if (typeof items === "string") {
     try { items = JSON.parse(items); } catch (e) { throw new Error("匯入資料格式錯誤"); }
@@ -3243,8 +3126,8 @@ function importPlaces(items, overwrite) {
 }
 
 // ====== 訓練（匹克球 8 週居家訓練；前端 training.html）======
-// 通用內容（動作庫、菜單）在前端 training-library.js；這裡只存個人資料。分頁都用 ensureSheet，欄位寫死不能改順序。
-// 排程不預先存：trainingDay_（跟前端 training-logic.js 的 trainingDay 同一條規則）由開始日＋每週固定＋例外即時算。
+// 動作庫與菜單在前端 training-library.js，這裡只存個人資料。欄位順序不能改。
+// 排程由 trainingDay_ 即時算，規則跟 training-logic.js 的 trainingDay 相同。
 var TRAINING_HABIT_ID = "training"; // Habits 分頁「今日訓練」那一列的 id（要手動加；前端 training-logic.js 同名常數要一致）
 var TRAINING_PROGRAM_HEADERS = ["id", "name", "libraryVersion", "startDate", "weeks", "pickleDays", "status", "note", "createdAt"];
 var TRAINING_OVERRIDE_HEADERS = ["id", "programId", "date", "action", "newDate", "reason", "createdAt"];
@@ -3304,7 +3187,7 @@ function trainingDay_(program, overrides, ds) {
   return { date: ds, week: Math.floor(diff / 7) + 1, templateId: templateId, baseTemplate: baseTemplate, movedFrom: movedFrom, pickle: pickle, active: !!(templateId || pickle) };
 }
 
-// 讀取路徑用：分頁還不存在就當成沒有資料（不建分頁；分頁只在寫入動作裡、持有全域鎖時才由 ensureSheet 建立）
+// 讀取用：分頁不存在就當沒有資料（只在寫入動作裡建分頁）
 function trainingRows_(name) {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
   return sheet ? sheetToObjects(sheet) : [];
@@ -3314,8 +3197,7 @@ function activeTrainingProgram_() {
   return trainingRows_("TrainingPrograms").filter(function (p) { return p.status === "active"; })[0] || null;
 }
 
-// 純函式：已結束的各期，首頁算「今日訓練」連續天數用。lastDate＝那一期最後一筆紀錄的日期：
-// 沒有另外存結束日，提早結束後沒做的日子不能算漏掉，所以只算到最後一筆紀錄；完全沒紀錄的那期不帶。
+// 已結束的各期，給首頁算連續天數。lastDate＝最後一筆紀錄的日期（提早結束後不算漏掉）；沒紀錄的那期不帶。
 function pastTrainingPrograms_(programs, sessions) {
   return programs.filter(function (p) { return p.status !== "active"; }).map(function (p) {
     var last = "";
@@ -3332,7 +3214,7 @@ function trainingActiveOn_(ds) {
   return !!(day && day.active);
 }
 
-// 新分頁的通用寫入：依表頭名稱放值；字串一律存成純文字（日期不被 Sheets 轉型、= + - @ 開頭不變公式）
+// 新分頁的通用寫入：依表頭放值，字串一律存成純文字（防轉型與公式）
 function trainingWriteRow_(sheet, rowIndex, obj) {
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   var r = rowIndex || sheet.getLastRow() + 1;
@@ -3377,7 +3259,7 @@ function createTrainingProgram(p) {
   var libraryVersion = textArg_(p.libraryVersion, "內容版本", { required: true, max: 40 });
   var note = textArg_(p.note, "備註", { max: 200 });
   if (activeTrainingProgram_()) throw new Error("已經有進行中的計畫，要先結束才能開新的一期");
-  // 開下一期：新的開始日要在所有舊紀錄之後（不然同一天會有兩期的紀錄，運動紀錄與打卡會互相覆蓋）
+  // 新一期的開始日要在所有舊紀錄之後，避免同一天有兩期紀錄互相覆蓋
   var lastRecorded = "";
   trainingRows_("TrainingSessions").forEach(function (s) { var d = String(s.date); if (d > lastRecorded) lastRecorded = d; });
   if (lastRecorded && startDate <= lastRecorded) throw new Error("開始日要在上一期最後一筆紀錄（" + lastRecorded + "）之後");
@@ -3428,7 +3310,7 @@ function setTrainingPickle(p) {
   return getTraining();
 }
 
-// 居家菜單改期／取消／恢復：date＝原本排的日子（星期固定的那一天）；mode = move（改到 newDate）／cancel（這次取消）／restore（回到原本）
+// date＝原本排的日子；mode = move（改到 newDate）／cancel／restore
 function setTrainingMove(p) {
   var program = trainingProgramById_(textArg_(p.programId, "計畫", { required: true, max: 100 }));
   var date = dateArg_(p.date, "原本的日期");
@@ -3470,8 +3352,7 @@ function setTrainingMove(p) {
   return getTraining();
 }
 
-// 存一天的結果（評估＋菜單快照＋實際），同一計畫同一天只有一列（重送＝更新）。
-// 同時寫 ExerciseLog（每週回顧會算到）、幫「今日訓練」習慣打卡（略過不打卡）。
+// 同一計畫同一天一列（重送＝更新）；同時寫 ExerciseLog、幫「今日訓練」打卡（略過不打卡）。
 function saveTrainingDay(p) {
   var program = trainingProgramById_(textArg_(p.programId, "計畫", { required: true, max: 100 }));
   var date = dateArg_(p.date, "日期");
@@ -3521,7 +3402,7 @@ function saveTrainingDay(p) {
   }
   if (!rowIndex) { f.id = Utilities.getUuid(); f.createdAt = new Date(); }
   trainingWriteRow_(sheet, rowIndex, f);
-  // 先清掉這天之前由訓練頁寫進 ExerciseLog 的列（改成休息／略過、A 改 E、拿掉打球時不殘留），再寫這次的
+  // 先清掉這天由訓練頁寫進 ExerciseLog 的列再寫，避免改選項後殘留
   removeTrainingExercise_(date);
   if (ex.length) writeExercise_(date, ex);
   if (f.status !== "skipped") {
@@ -3602,13 +3483,13 @@ function saveTrainingTests(p) {
 
 
 // ---- 工具分頁：反應測試／四方向選擇／拋接計數（ReactionLog）----
-// 這些是「螢幕點擊」與「自己數的次數」，不是測得的肢體反應時間；只存紀錄，不給任何評分或醫療判斷。
+// 是「螢幕點擊」與「自己數的次數」，不是測得的肢體反應時間；不給評分或醫療判斷。
 function reactionMedian_(arr) {
   var a = arr.slice().sort(function (x, y) { return x - y; });
   var m = Math.floor(a.length / 2);
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
-// 簡單反應測試：只算有效的 times（提前點擊不在裡面）；平均與中位數四捨五入到整數毫秒。前端 reactionStats 是同一個算法（回歸檢查比對）。
+// times 只含有效的（不含提前點擊）；算法與前端 reactionStats 相同（回歸檢查比對）。
 function reactionStatsFromTimes_(times, falseStarts) {
   var sum = times.reduce(function (a, b) { return a + b; }, 0);
   return {
@@ -3664,8 +3545,7 @@ function deleteReactionLog(id) {
   throw new Error("找不到這筆紀錄");
 }
 
-// ---- 進階建議：使用者按「確認」才記（ProgressionLog）。建議本身由前端 training-progress.js 的 suggestProgression 算；
-// 這裡只驗證並存下，不會因為確認就改菜單劑量（一期的菜單內容固定，確認結果只當之後的參考）。----
+// ---- 進階建議：使用者按「確認」才記（ProgressionLog），不會改菜單劑量。規則在 training-progress.js ----
 function confirmProgression(p) {
   var program = trainingProgramById_(textArg_(p.programId, "計畫", { required: true, max: 100 }));
   var weekIndex = numArg_(p.weekIndex, "週次", { int: true, min: 1, max: Number(program.weeks) || 8 });

@@ -1,8 +1,7 @@
 // ====== 健康頁：體組成分頁 ======
 // 共用工具（drawTimeChart / buildLevelBadge / toNum ...）在 health-charts.js。
-// 分級依據：BMI 用國健署成人標準；體脂率、腰臀比用男性標準；內臟脂肪用常見等級；
-// 身體年齡跟實際年齡比。（Dean 男、42 歲；設備是 Tokuyo 體脂計，不是 InBody，
-// 但 Sheet 分頁名稱維持 InBody。）
+// 分級依據：BMI 用國健署成人標準；體脂率、腰臀比用男性標準；內臟脂肪用常見等級；身體年齡跟實際年齡比。
+// 設備是 Tokuyo 體脂計，Sheet 分頁名稱叫 InBody。
 (function () {
   const TARGET_WEIGHT = HEALTH_GOALS.finalWeight; // 終極目標體重（kg），設定在 health-charts.js 的 HEALTH_GOALS
   const ACTUAL_AGE = 42; // 實際年齡（歲），身體年齡拿來比；生日過了要手動更新
@@ -64,7 +63,7 @@
     const tile = document.createElement("div");
     tile.className = "bp-stat-tile";
     if (opts.key) {
-      // 點方塊 = 下面的趨勢圖切到這一項（跟驗血的方塊一樣；下拉仍可選沒有方塊的項目）
+      // 點方塊＝下面的趨勢圖切到這一項
       tile.classList.add("clickable");
       if (opts.key === chartKey()) tile.classList.add("selected");
       tile.setAttribute("role", "button");
@@ -159,8 +158,7 @@
       .map(p => (classify ? { ...p, level: classify(p.value).level } : p));
   }
 
-  // 趨勢圖：一張圖 + 下拉切換項目（跟驗血同一種做法）。顏色依意義分組：
-  // 體重類藍、脂肪類紅、肌肉與代謝類綠；有分級的項目疊上色帶，點的顏色也跟著分級。
+  // 一張圖＋下拉切換項目。體重類藍、脂肪類紅、肌肉與代謝類綠；有分級的項目疊上色帶。
   const CHART_BLUE = "var(--series-systolic)";
   const CHART_RED = "var(--series-diastolic)";
   const CHART_GREEN = "var(--series-pulse)";
@@ -357,7 +355,7 @@
     updateForm();
   }
 
-  // 貼上匯入：{ date, values: {weight: 113.3, bodyFat: 39.0, ...} } 填進表單（不送出，核對後再按新增）
+  // 貼上匯入：{ date, values: { weight, bodyFat, ... } } 填進表單（不送出）
   document.getElementById("bodyImportBtn").addEventListener("click", () => {
     const msg = document.getElementById("bodyImportMsg");
     let data;
@@ -461,8 +459,7 @@
 
   document.getElementById("bodyChartItem").addEventListener("change", (e) => selectChart(e.target.value));
 
-  // 寫入（新增/刪除）的回應 version+1；背景載入（登入後才讀其他分頁）拿到結果時如果 version 變了，
-  // 代表使用者在載入期間已經寫入過，載入的是更舊的資料，要丟掉，不然剛新增的紀錄會「消失」
+  // 寫入的回應 version+1；背景載入拿到結果時 version 變了就丟掉，避免舊資料蓋掉剛寫入的紀錄
   function apply(data, fromLoader) {
     if (!fromLoader) state.version++;
     state.readings = data || [];
@@ -475,7 +472,7 @@
     prefillForm();
   }
 
-  // 「今日」分頁登記體重時，把後端回傳的最新體組成直接套用，體組成分頁就不會是舊的
+  // 「今日」分頁登記體重時，直接套用後端回傳的最新體組成
   window.addEventListener("health:inbody", (e) => { apply(e.detail); renderAll(); });
 
   window.healthLoaders = window.healthLoaders || [];

@@ -1,7 +1,5 @@
 // ====== 訓練頁（匹克球 8 週居家訓練）======
-// 內容在 training-library.js、規則在 training-logic.js、圖解在 training-svg.js；api／登入／彈窗在 shared.js。
-// 個人資料（計畫、評估、紀錄、測試）只在 Sheet：後端 getTraining／createTrainingProgram／setTrainingPickle／saveTrainingDay／saveTrainingTests。
-// 網址 #day=yyyy-MM-dd 直接開那一天（首頁「今日訓練」習慣列的「練」連到這裡）；#week、#tests 開對應分頁。
+// 網址 #day=yyyy-MM-dd 直接開那一天；#week、#tests 開對應分頁。
 
 const tr = {
   programs: [], overrides: [], sessions: [], tests: [], reactions: [], progressions: [], sleep: [], exercise: [], bp: [],
@@ -78,8 +76,7 @@ document.querySelectorAll("#trTabs .health-tab-btn").forEach(b => b.addEventList
 }));
 
 // ---- 建立計畫／開下一期 ----
-// 已經有舊的一期（結束後）→ 「開下一期」：預設帶上一期的打球星期，開始日由使用者選（預設是之後的第一個週一，且要在所有舊紀錄之後）；
-// 動作庫還是同一份（TRAINING_LIBRARY_VERSION），舊紀錄全部保留在 Sheet。
+// 已結束一期 → 「開下一期」：預設帶上一期的打球星期；開始日要在所有舊紀錄之後。
 function lastRecordedDate() {
   return tr.sessions.reduce((m, x) => (String(x.date) > m ? String(x.date) : m), "");
 }
@@ -1063,7 +1060,7 @@ function renderTestInputs() {
       <input type="number" inputmode="decimal" min="0" ${f.max ? `max="${f.max}"` : ""} data-key="${f.key}" data-side="${f.side}" value="${v === null ? "" : v}"></label>`;
   }).join("");
   const any = tr.tests.find(x => x.programId === tr.program.id && Number(x.weekIndex) === week);
-  // 這週已經測過：沿用那次的測試日期（不然補填一項會把其他舊值的日期都改成今天）
+  // 這週已經測過：沿用那次的測試日期，不然補填一項會改掉其他值的日期
   const t = todayStr(), end = trDateAdd(String(tr.program.startDate), (Number(tr.program.weeks) || 8) * 7 - 1);
   $t("trTestDate").value = any ? String(any.date) : (t < String(tr.program.startDate) ? String(tr.program.startDate) : t > end ? end : t);
   const cond = any ? parseJson(any.conditionsJson) || {} : {};

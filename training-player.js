@@ -1,7 +1,6 @@
 // ====== 訓練：逐步模式（一次一個動作＋計時）======
-// 步驟由 training-logic.js 的 buildPlayerSteps 產生；這裡只管畫面、計時、聲音與記下每個動作穩不穩。
-// 計時一律用「階段結束的時間戳」算剩餘秒數：畫面離開再回來（或手機鎖屏回來）剩餘時間仍然正確。
-// 鎖屏期間不會響、iPhone 不支援震動：已知限制，不特別處理。
+// 步驟由 training-logic.js 的 buildPlayerSteps 產生；這裡管畫面、計時、聲音與記下穩不穩。
+// 計時一律用「階段結束的時間戳」算，離開畫面或鎖屏回來仍正確。
 
 const trPlayer = {
   steps: [], si: 0, pi: 0, phaseEnd: 0, paused: false, pausedLeft: 0, timer: null,
@@ -21,7 +20,7 @@ function playerBeep(freq = 880, ms = 120) {
   } catch (e) { /* 不支援就安靜 */ }
 }
 
-// 語音（不用看手機）：只在聲音開著時念；iPhone 要在使用者點擊之後第一次念才會解鎖，所以「開始」那一下先念一次。
+// 語音只在聲音開著時念；iPhone 要在點擊之後第一次念才會解鎖，所以「開始」時先念一次。
 function trSpeak(text) {
   if (!soundOn() || typeof speechSynthesis === "undefined") return;
   try {
@@ -43,7 +42,7 @@ document.addEventListener("visibilitychange", () => {
   if ((p && !p.classList.contains("hidden")) || trWake.want) trKeepAwake();
 });
 
-// 隨機方向的動作（C4 一個人做、C5）：做的那段時間由 App 隨機念方向，不用拿手機點。C5 預設開、C4 預設關（有搭檔就用搭檔放球）。
+// 隨機方向的動作（C4、C5）：由 App 隨機念方向。C5 預設開、C4 預設關（有搭檔就用搭檔放球）。
 const VOICE_DIR = { C4: false, C5: true };
 function voiceDirOn(id) { return Object.prototype.hasOwnProperty.call(VOICE_DIR, id) && VOICE_DIR[id]; }
 function setupCue() {

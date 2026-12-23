@@ -1,7 +1,6 @@
 // ====== 健康頁：「今日」分頁（睡眠＋體重＋餐點，單一入口）======
-// 早上記睡眠與體重、晚上記餐點，都在同一張表單，送一個 action（addDailyHealth）。
-// 體重寫進既有的 InBody（同天合併），登記後用 "health:inbody" 事件通知體組成分頁更新。
-// 缺資料一律是「未記錄」，不當 0。熱量、蛋白質是估計值。共用工具在 health-charts.js / shared.js。
+// 一張表單送一個 action（addDailyHealth）。體重寫進 InBody，用 "health:inbody" 事件通知體組成分頁。
+// 缺資料一律是「未記錄」，不當 0；熱量、蛋白質是估計值。
 
 const MEAL_LABELS = { breakfast: "早餐", lunch: "午餐", dinner: "晚餐", snack: "點心" };
 const MEAL_ORDER = ["breakfast", "lunch", "dinner", "snack"];
@@ -22,7 +21,7 @@ function sleepHoursOf(start, wake) {
   return Math.round((diff / 60) * 100) / 100;
 }
 
-// 上床時間換成「從傍晚 18:00 起算的分鐘數」，23:30 與 01:00 才會是相鄰的兩個值，平均、標準差才不會被午夜切斷
+// 上床時間換成從 18:00 起算的分鐘數，平均與標準差才不會被午夜切斷
 function eveningMinutes(hhmm) {
   const m = hhmmToMin(hhmm);
   if (m === null) return null;
@@ -53,8 +52,7 @@ function avgWeightIn(readings, endDate, days) {
   return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
 }
 
-// 每天的餐點合計：只加有填的數字；有餐點沒估熱量就標 partial（合計只是下限，不是完整的一天）；
-// complete＝使用者勾了「這天的餐都記完了」，沒勾的日子不能當成完整的一天（少拍一餐會讓平均偏低）
+// 每天的餐點合計：只加有填的數字；有餐點沒估熱量標 partial。complete＝「這天的餐都記完了」，沒勾不能當成完整的一天
 function mealDayTotals(meals) {
   const byDate = {};
   meals.forEach(m => {
@@ -68,14 +66,13 @@ function mealDayTotals(meals) {
   return byDate;
 }
 
-// 打球消耗的粗估（kcal）：6 人一面場輪替，實際跑動約一半時間；以 110 kg 估約每分鐘 3.75 kcal（2 小時 ≈ 450）。只是參考，可手改
+// 打球消耗粗估（kcal）：每分鐘 3.75（2 小時 ≈ 450），只是參考，可手改
 function pickleKcalEstimate(minutes) {
   const m = Number(minutes);
   return Number.isFinite(m) && m > 0 ? Math.round(m * 3.75) : null;
 }
 
-// 點心匯入：加到表單原本的點心後面（描述用「；」連起來、熱量與蛋白質相加，只加有數字的；旗標取聯集）；
-// 原本已經有同樣的內容就略過（同一份 JSON 貼兩次不會重複加）。回傳 { row, skipped }
+// 點心匯入：加到表單的點心後面（描述用「；」連、數字相加、旗標取聯集）；內容相同就略過。回傳 { row, skipped }
 function mergeSnack(old, add) {
   if (!old || !old.desc) return { row: add, skipped: false };
   const parts = old.desc.split("；");
@@ -101,8 +98,7 @@ function dateAddDays(dateStr, n) {
 
 // ====== UI ======
 (function () {
-  // 上床／起床／入睡的 type="time" 換成 24 小時制的「時」「分」下拉（全站一律 24 小時制，見 shared.js initTimeSelects）；
-  // 要在下面綁事件之前換，換完同 id 的元素仍有 .value（"HH:mm" 或 ""）
+  // type="time" 換成 24 小時制下拉（shared.js initTimeSelects），要在綁事件之前換
   initTimeSelects();
   const state = { sleep: [], meals: [], exercise: [], inbody: [], range: 7, chartKey: "sleep", version: 0, loadedDate: "" };
   const $ = (id) => document.getElementById(id);

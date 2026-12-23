@@ -1309,7 +1309,7 @@ console.log("訓練：排程、評估、降量（前後端同一條規則）");
   check("改做恢復＝E 菜單", tl.buildDayPlan("B", "recovery").templateId === "E" && tl.planSeconds(tl.buildDayPlan("B", "recovery")) === 1200);
   check("每套原定都是 20 分鐘（含 C／E 分段）", ["A", "B", "C", "D", "E"].every(t => tl.planSeconds(tl.buildDayPlan(t, "normal")) === 1200));
 
-  // codex review 20261130-cheng-daily-training-1 採納的修正
+  // 訓練：邊界情況
   const pa = tl.buildDayPlan("B", "normal"), pb = tl.buildDayPlan("B", "normal");
   check("菜單快照：劑量是複製的，不跟動作庫或別的快照共用", pa.items.filter(i => i.perRound).every(i => i.dose !== EX[i.id].dose && i.dose !== pb.items.find(x => x.id === i.id).dose)
     && (pb.items.find(i => i.id === "B1").dose.reps[0] = 99, EX.B1.dose.reps[0] === 8 && pa.items.find(i => i.id === "B1").dose.reps[0] === 8));
@@ -1318,7 +1318,7 @@ console.log("訓練：排程、評估、降量（前後端同一條規則）");
     && tl.effectiveChoice(d8off, "rest") === "rest" && tl.effectiveChoice(d8off, "normal") === "recovery" && tl.effectiveChoice(days[0], "normal") === "normal");
   check("純打球日：可選照常打球／打輕一點／休息；STOP 只能停止", tl.dayChoiceOptions(dPk, "NORMAL").map(o => o[0]).join() === "normal,reduced,rest" && tl.dayChoiceOptions(dPk, "STOP").map(o => o[0]).join() === "stop");
 
-  // 首頁：今日訓練習慣列只在有安排的日子出現  // 首頁：今日訓練習慣列只在有安排的日子出現
+  // 首頁：今日訓練習慣列只在有安排的日子出現
   const home = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======", "2026-12-08T12:00:00");
   vm.runInContext(`state.trainingProgram = ${JSON.stringify(prog)}; state.trainingOverrides = ${JSON.stringify(off)};`, home);
   check("首頁：12/08 打球取消 → 今日訓練不出現；12/09 出現；計畫外不出現", !home.habitActiveOn({ id: "training", frequency: "daily" }, "2026-12-08")
@@ -1591,7 +1591,7 @@ console.log("訓練 P4：反應工具、進階建議、開下一期");
   check("進階：動作穩但完成率不到 80%（3 完成＋2 降量）→ 不 Progress", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "D" || t === "E" ? { status: "reduced" } : {}))), 2)).length === 0);
   check("進階：依評估休息不算缺課（4 完成＋1 休息 → 4/4）→ 可以進階", progressOf(run(mkWeek(1).concat(mkWeek(2, t => (t === "E" ? { status: "rest", actualJson: "" } : {}))), 2)).length > 0);
   check("進階：完成率剛好 80%（4 完成＋1 降量 → 4/5）→ 可以進階；79% 以下不行（見上一條 3/5）", (() => { const r = run(mkWeek(1).concat(mkWeek(2, t => (t === "E" ? { status: "reduced" } : {}))), 2); return r.stats.rate === 0.8 && progressOf(r).length > 0; })());
-  // codex review 20261201-cheng-daily-training-2 採納的修正
+  // 進階建議：邊界情況
   check("進階：整週都沒記足底疼痛 → 不進階並說明（沒記錄不是沒痛）", (() => { const r = run(mkWeek(1).concat(mkWeek(2, { painMorning: "", painBefore: "", painAfter: "" })), 2); return progressOf(r).length === 0 && r.blockers.some(b => b.includes("沒有記足底疼痛")); })());
   check("進階：肌力日都沒記 RPE → 不進階並說明", (() => { const r = run(mkWeek(1).concat(mkWeek(2, t => (["A", "B", "D"].includes(t) ? { rpe: "" } : {}))), 2); return progressOf(r).length === 0 && r.blockers.some(b => b.includes("RPE")); })());
   check("進階：「略過」那天記的疼痛 3 與晨起較痛照樣算 → 不進階", (() => { const skipDay = { programId: "p1", date: F.trDateAdd("2026-12-07", 7 + 1), templateId: "", status: "skipped", painMorning: 3, morningChange: "worse" }; const r = run(mkWeek(1).concat(mkWeek(2), [skipDay]), 2); return progressOf(r).length === 0 && r.stats.painMax === 3 && r.stats.morningWorse === 1; })());
@@ -1712,7 +1712,7 @@ console.log("訓練 P4：反應工具、進階建議、開下一期");
   const gtSrc = read("apps-script/Code.gs"); const gt = gtSrc.slice(gtSrc.indexOf("function getTraining()"), gtSrc.indexOf("function createTrainingProgram"));
   check("getTraining 一併回傳 reactions／progressions，而且走讀取路徑（不建分頁）", /reactions: trainingRows_\("ReactionLog"\)/.test(gt) && /progressions: trainingRows_\("ProgressionLog"\)/.test(gt) && !/ensureSheet|Sheet_\(\)/.test(gt.replace(/getSleepData|getExerciseData|getBloodPressureData/g, "")));
   check("新分頁欄位寫死且登記在 Code.gs 開頭清單", be.REACTION_HEADERS.join("|") === "id|date|tool|mode|durationSec|commands|success|miss|statsJson|createdAt" && be.PROGRESSION_HEADERS.join("|") === "id|programId|weekIndex|scope|targetId|state|reasons|confirmedAt|createdAt"
-    && gtSrc.includes("ReactionLog     欄位: id | date | tool | mode | durationSec | commands | success | miss | statsJson | createdAt") && gtSrc.includes("ProgressionLog  欄位: id | programId | weekIndex | scope | targetId | state | reasons | confirmedAt | createdAt"));
+    && gtSrc.includes("ReactionLog*: id | date | tool | mode | durationSec | commands | success | miss | statsJson | createdAt") && gtSrc.includes("ProgressionLog*: id | programId | weekIndex | scope | targetId | state | reasons | confirmedAt | createdAt"));
 
   // ---- 頁面 ----
   const html4 = read("training.html"), js4 = read("training.js"), tools4 = read("training-tools.js");

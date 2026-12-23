@@ -1,6 +1,5 @@
 // ====== index.html / health.html 共用：設定、工具、API、登入流程、確認彈窗 ======
-// 每個頁面各自的 <script> 要先定義 window.loadPageData（讀資料＋畫面渲染的
-// 入口），再呼叫這裡的 initAuth()。
+// 各頁要先定義 window.loadPageData，再呼叫 initAuth()。
 
 const WEBAPP_URL = "https://script.google.com/macros/s/AKfycbw-_yrxEFqaCI8WIKAPKgMnHW0qUKhQxIw9on9_dwZeeeSznsKdPypk_XjWESKuLvem/exec";
 
@@ -36,8 +35,7 @@ function guessPetType(title) {
   return "other";
 }
 
-// 前端需要的後端最低版本（Code.gs 的 BACKEND_VERSION）。後端比這個舊 = Dean 還沒把新版 Code.gs 部署成新版本，
-// 會跳一次提醒，不用等到畫面出現怪現象才發現。改了後端行為、前端依賴時，兩邊一起加版本。
+// 前端需要的後端最低版本；後端較舊時提醒重新部署。改了後端行為、前端依賴時，跟 Code.gs 的 BACKEND_VERSION 一起改。
 const BACKEND_MIN_VERSION = "2026-12-24.1";
 let backendWarned = false;
 
@@ -52,8 +50,7 @@ function setStatus(msg, isError) {
   const el = document.getElementById("statusLine");
   el.textContent = msg || "";
   el.style.color = isError ? "var(--danger)" : "var(--text-dim)";
-  // 狀態列在頁面最底下，錯誤寫在那裡使用者根本看不到（只覺得按了新增沒反應），
-  // 所以錯誤一律同時用頂部的紅色提示顯示，停留久一點
+  // 狀態列在頁面最底下容易看不到，錯誤一律同時用頂部紅色提示
   if (isError && msg) showToast(msg, { error: true });
 }
 
@@ -70,8 +67,7 @@ function showToast(msg, opts = {}) {
   }, opts.error ? 5000 : 1800);
 }
 
-// 表單送出中（data-busy）：就算按鈕被別的程式（重畫畫面順手呼叫的「判斷按鈕該不該亮」之類）改回可按，
-// 再按一次或按 Enter 也不會重複送出。用 document 的 capture 階段攔，比各表單自己的 submit 處理函式更早。
+// 表單送出中（data-busy）：就算按鈕被別的程式改回可按，也不會重複送出。用 capture 階段攔，早於各表單的 submit。
 function blockBusySubmit(e) {
   const form = e.target;
   if (form && form.dataset && form.dataset.busy === "1") {
@@ -105,13 +101,9 @@ function setFormBusy(form, busy) {
   }
 }
 
-// 列表裡單一項目（勾選、刪除、改金額等）的操作：呼叫後端期間把那一列的
-// 所有控制項鎖住，回來前不能再點，避免連點送出重複請求。
-//
-// 鎖要「跟著資料走」，不能只綁在畫面上的那一列：寫入是排隊送的，前一筆回來會把整份清單重畫，
-// 這時還在排隊的那一筆對應的新 <li> 是全新的、沒有鎖，可以再點一次造成重複計次。
-// 所以有 data-lock-key 的列（render 時設成「類型:id」，習慣是「習慣id|週期」）會把處理中狀態存在 pendingKeys，
-// 重畫後用 lockIfPending(li) 重新鎖上；操作結束（或 releasePending 提前釋放）時一併解開。
+// 列表單一項目的操作：呼叫後端期間鎖住那一列，避免重複送出。
+// 寫入是排隊送的，前一筆回來會重畫整份清單，所以鎖要跟著資料走：有 data-lock-key 的列
+// （「類型:id」，習慣是「習慣id|週期」）把狀態存在 pendingKeys，重畫後用 lockIfPending(li) 重新鎖上。
 const pendingKeys = new Set();
 const pendingRows = new Map(); // key → 重畫後被重新鎖上的 <li>
 
@@ -190,8 +182,7 @@ function escapeHtml(s) {
 // ====== API ======
 async function apiRequest(action, params) {
   const password = localStorage.getItem(PASSWORD_KEY);
-  // 全部用 POST，密碼與資料放 body 不放網址。Content-Type 用 text/plain 是為了不觸發 CORS 預檢，
-  // Apps Script 不處理 OPTIONS；後端自己 JSON.parse(postData.contents)。值一律轉成字串，維持跟以前網址參數相同的型別。
+  // text/plain 是為了不觸發 CORS 預檢（Apps Script 不處理 OPTIONS）。值一律轉成字串。
   const body = { action, password: password || "" };
   Object.entries(params).forEach(([k, v]) => { body[k] = String(v); });
 
@@ -202,7 +193,7 @@ async function apiRequest(action, params) {
     body: JSON.stringify(body),
   });
   const json = await res.json();
-  // 量測：每次 API 的耗時，開瀏覽器 console 看 apiTimings（要判斷哪裡慢、要不要加快取時用）
+  // 每次 API 的耗時，在 console 看 apiTimings
   (window.apiTimings ||= []).push({ action, ms: Math.round(performance.now() - t0) });
   window.backendVersion = json.v || "";
   if (typeof renderVersionLine === "function" && document.getElementById("versionLine")) renderVersionLine();
@@ -214,9 +205,7 @@ async function apiRequest(action, params) {
   return json.data;
 }
 
-// 寫入（不是 get 開頭的 action）一個接一個送：前一個回來才送下一個。
-// 這樣回應一定照操作順序到達，快速連點時舊回應不會蓋掉新畫面，也不會有兩個寫入同時在飛；
-// 讀取不排隊。後端另外有 LockService 擋住多個裝置同時寫。
+// 寫入一個接一個送，回應才會照操作順序到達，舊回應不會蓋掉新畫面。讀取不排隊。
 let writeChain = Promise.resolve();
 function api(action, params = {}) {
   if (action.startsWith("get")) return apiRequest(action, params);
@@ -251,8 +240,7 @@ function showApp() {
   renderVersionLine();
 }
 
-// 頁面最底下一行很小的版本資訊：前端版本（script 網址的 ?v=）與後端版本。
-// 畫面怪怪的（例如新功能沒出現）時先看這裡，就知道是手機還在用舊的快取，還是後端沒部署到新版本。
+// 頁面最底的版本資訊：前端（?v=）與後端版本，用來判斷是快取還是後端沒部署。
 function renderVersionLine() {
   const status = document.getElementById("statusLine");
   if (!status) return;
@@ -307,9 +295,8 @@ document.getElementById("logoutBtn").addEventListener("click", () => {
 });
 
 // ====== 24 小時制的時間選擇 ======
-// <input type="time"> 的顯示格式跟著瀏覽器／系統（常常是上午／下午 12 小時制），網頁沒辦法強制。
-// 所以把頁面上的 type="time" 換成「時」「分」兩個下拉（00–23、每 5 分鐘），一律 24 小時制；
-// 換掉之後那個元素（同 id）仍然有 .value（"HH:mm" 或 ""），其他程式碼照舊用 .value 讀寫。
+// <input type="time"> 的顯示格式跟著系統、無法強制 24 小時制，所以換成「時」「分」下拉（每 5 分鐘）。
+// 同 id 的元素仍有 .value（"HH:mm" 或 ""）。
 function initTimeSelects() {
   document.querySelectorAll('input[type="time"]').forEach(input => {
     const wrap = document.createElement("span");
@@ -333,7 +320,7 @@ function initTimeSelects() {
       get: () => (hour.value && minute.value ? hour.value + ":" + minute.value : ""),
       set: (v) => {
         const m = /^(\d{2}):(\d{2})$/.exec(String(v || ""));
-        // 舊資料可能不是 5 的倍數（08:32、23:59）：臨時補一個分鐘選項，不然讀回會變空字串、編輯儲存後變成全天事件
+        // 不是 5 的倍數的分鐘：臨時補選項，不然讀回會變空字串
         minute.querySelectorAll("option[data-extra]").forEach(o => o.remove());
         if (m && ![...minute.options].some(o => o.value === m[2])) {
           const o = document.createElement("option");
@@ -351,8 +338,7 @@ function initTimeSelects() {
   });
 }
 
-// ====== 確認/輸入 modal（取代原生 confirm()/prompt()，手機瀏覽器對話框關閉後
-// 有時不會立刻重繪畫面，且外觀跟整個 App 風格不一致） ======
+// ====== 確認/輸入 modal（取代原生 confirm()/prompt()）======
 let dialogResolve = null;
 let dialogIsPrompt = false;
 
@@ -401,9 +387,8 @@ document.getElementById("dialogModal").addEventListener("click", (e) => {
   if (e.target.id === "dialogModal") resolveDialog(false);
 });
 
-// 待登記的寵物事件：owner 是寵物、還沒登記或略過（doneIds 是 PetLog 的 sourceEventId 加上 PetSkipped 的 eventId）、
-// 日期已經到了（還沒到的預約不能登記），預設再限定「有花費或標題看得出類型」；all=true 時列出所有寵物事件。
-// 寵物頁的「待登記」清單與首頁寵物圖示上的紅點共用。
+// 待登記的寵物事件：還沒登記或略過（doneIds）、日期已到；預設只列有花費或標題看得出類型的，all=true 列全部。
+// 寵物頁清單與首頁紅點共用。
 function migrationCandidates(events, doneIds, opts) {
   const o = opts || {};
   const today = o.today || toDateStr(new Date());
@@ -417,8 +402,7 @@ function migrationCandidates(events, doneIds, opts) {
 }
 
 // ====== 全站共用的功能導覽（每頁 <body data-page="…">）======
-// 首頁的表頭是只有圖示的一排（跟「清單」「登出」放一起）；其他頁面在表頭下面多一列「圖示＋文字」的導覽，
-// 目前所在的那一頁反白。新增頁面時只要在這裡加一筆、該頁 body 加 data-page，所有頁面就同步多一個入口。
+// 首頁是表頭裡的一排圖示，其他頁在表頭下方一列「圖示＋文字」。新增頁面在這裡加一筆，該頁 body 加 data-page。
 const APP_NAV = [
   { key: "home", href: "index.html", label: "首頁", title: "首頁", svg: '<path d="M4 11.5 12 4.5l8 7M6 10.5V20h4.5v-5.5h3V20H18v-9.5"/>' },
   { key: "health", href: "health.html", label: "健康", title: "健康記錄", svg: '<path d="M2.8 12.5h4.2l2.2-5.5 4.2 10.5 2.4-6.2 1.2 1.2h4.2"/>' },
@@ -503,9 +487,7 @@ function initAppNav() {
 initAppNav();
 
 // ====== 全站關掉瀏覽器的「表單歷史記憶」（輸入框下拉出現以前填過的值）======
-// 每個輸入框與表單都補 autocomplete="off"（已經自己寫了的不動；密碼欄不動，留給密碼管理員）。
-// 之後動態產生的輸入框（驗血的項目列等）由 MutationObserver 補上。
-// 注意：<datalist> 是我們刻意提供的建議（食譜標籤、驗血項目名稱），不受這個影響，仍然會出現。
+// 輸入框與表單補 autocomplete="off"（已寫的與密碼欄不動），動態產生的由 MutationObserver 補。不影響 <datalist>。
 function disableInputHistory(root) {
   if (!root || typeof root.querySelectorAll !== "function") return;
   root.querySelectorAll("input, textarea, form").forEach(el => {

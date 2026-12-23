@@ -1,7 +1,6 @@
 // ====== 訓練：純邏輯（排程、每日評估、降量）======
-// 首頁（「今日訓練」習慣列）也載入這支，所以這裡不能依賴 training-library.js 以外的頁面程式；
-// 用到動作庫的函式（buildDayPlan）只在訓練頁呼叫。
-// 排程規則跟 Code.gs 的 trainingDay_ 是同一條（回歸檢查比對兩邊）。
+// 首頁也載入這支，不能依賴頁面程式；用到動作庫的函式（buildDayPlan）只在訓練頁呼叫。
+// 排程規則跟 Code.gs 的 trainingDay_ 相同（回歸檢查比對兩邊）。
 
 // 每週固定：一 A、三 B、四 C、六 D、日 E（JS 的 getDay：0＝日）；打球日由計畫設定（預設二、五），可單日調整。
 const TRAINING_WEEKDAY_TEMPLATE = { 1: "A", 3: "B", 4: "C", 6: "D", 0: "E" };

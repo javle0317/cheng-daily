@@ -1,6 +1,5 @@
 // ====== 食譜頁：想吃的店 ======
-// 共用：shared.js（api、showConfirm…）、recipes.js（splitTags、state.tab）。Sheet 分頁 Places 由後端 ensureSheet 自動建立。
-// 只有店名必填；地區是三層（國家 → 縣市／城市 → 區域），選項只列實際記過的，之後出國也不用改程式。
+// 依賴 shared.js、recipes.js（splitTags、state.tab）。只有店名必填；地區三層的選項只列實際記過的。
 
 const pl = {
   places: [],
@@ -33,7 +32,7 @@ function placeTags(p) {
   return splitTags(p.tags);
 }
 
-// Google 地圖店家連結：只用使用者（或整理好的匯入資料）給的確切連結；沒有就回傳空字串（不顯示地圖鈕，不自動組搜尋連結）
+// 只用確切的 Google 地圖店家連結；沒有就回傳空字串，不自動組搜尋連結
 function placeMapUrl(p) {
   return /^https?:\/\/\S+$/i.test(String(p.mapUrl || "")) ? String(p.mapUrl) : "";
 }
@@ -294,7 +293,7 @@ document.getElementById("placeTag").addEventListener("change", (e) => { pl.tag =
 // ====== 新增／編輯 ======
 const PLACE_FIELDS = { name: "placeName", country: "placeCountryInput", city: "placeCityInput", area: "placeAreaInput", tags: "placeTags", dishes: "placeDishes", source: "placeSource", mapUrl: "placeMapUrl", note: "placeNote" };
 
-// 底下的「新增」鈕：填了店名，或貼了批次匯入的資料，就可以按（貼了匯入資料時按它＝執行匯入）
+// 填了店名或貼了匯入資料就可以按「新增」
 function updatePlaceFormValidity() {
   const hasImport = !document.getElementById("placeImportBox").classList.contains("hidden") && document.getElementById("placeImportText").value.trim() !== "";
   document.getElementById("placeSubmit").disabled = !(document.getElementById("placeName").value.trim() || hasImport);
@@ -331,7 +330,7 @@ document.getElementById("placeForm").addEventListener("submit", async (e) => {
   const params = {};
   Object.entries(PLACE_FIELDS).forEach(([key, id]) => { params[key] = document.getElementById(id).value; });
   if (!params.name.trim()) {
-    // 沒填店名但貼了批次匯入資料：按「新增」就是執行匯入（不然看起來按了沒反應）
+    // 沒填店名但貼了匯入資料：按「新增」就是執行匯入
     if (document.getElementById("placeImportText").value.trim() !== "") document.getElementById("placeImportBtn").click();
     return;
   }

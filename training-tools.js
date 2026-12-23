@@ -1,9 +1,7 @@
 // ====== 訓練頁「工具」分頁：簡單反應測試、四方向選擇反應、拋接計數器 ======
-// 統計與指令排程在 training-stats.js（純函式、回歸檢查會測）；這裡只有畫面與計時。
-// 計時一律用時間戳（performance.now／事件的 timeStamp）算，不靠 setInterval 累加；離開畫面或切到背景就中斷這一次（不計成績）。
-// 這些都是「螢幕點擊」與「自己數的次數」：不是測得的肢體反應時間，也不是球場反應能力。
-// 載入順序：在 training.js 之後（用到它的 tr／$t／applyTraining／render；頂層只綁事件，函式都等登入後才被呼叫）。
-// 已知限制（不特別處理）：iPhone 沒有震動、鎖屏不會響。存檔：addReactionLog（ReactionLog 分頁）。
+// 計時一律用時間戳算；離開畫面或切到背景就中斷這一次（不計成績）。
+// 都是「螢幕點擊」與「自己數的次數」，不是測得的肢體反應時間，也不是球場反應能力。
+// 在 training.js 之後載入（用到它的 tr／$t／applyTraining／render）。
 
 const trTool = {
   tool: "simple",

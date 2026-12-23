@@ -519,7 +519,7 @@ document.getElementById("petMigrateSubmit").addEventListener("click", async (e) 
   }
 });
 
-// 不用登記的（例如已經自己手動記過、或只是提醒）：略過後不再出現在待登記
+// 不用登記的：略過後不再出現在待登記
 document.getElementById("petMigrateSkip").addEventListener("click", async (e) => {
   const btn = e.currentTarget; // 要在第一個 await 之前取：await 之後事件已經結束，currentTarget 會變成 null
   const picked = migrateRows.filter(r => r.check.checked);

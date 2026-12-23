@@ -3,10 +3,10 @@
 使用者的體脂計是 Tokuyo，App 的「測量結果」截圖會分好幾張，數字都在上面。
 
 ```json
-{ "date": "2026-10-07", "values": { "weight": 113.3, "height": 175, "bodyFat": 39.0, "fatMass": 44.2, "skeletalMuscle": 35.1, "muscleMass": 66.0, "bodyWater": 45.0, "protein": 14.2, "bmr": 1900, "visceralFat": 18, "bodyAge": 50, "whr": 0.98,
-  "muscleArmL": 3.2, "muscleArmR": 3.4, "muscleTrunk": 24.5, "muscleLegL": 9.1, "muscleLegR": 9.3,
-  "refArmL": 96, "refArmR": 101, "refTrunk": 98, "refLegL": 92, "refLegR": 94,
-  "fatArmL": 2.1, "fatArmR": 2.2, "fatTrunk": 20.4, "fatLegL": 6.3, "fatLegR": 6.5 } }
+{ "date": "2026-10-07", "values": { "weight": 70.5, "height": 170, "bodyFat": 22.0, "fatMass": 15.5, "skeletalMuscle": 30.0, "muscleMass": 52.0, "bodyWater": 38.0, "protein": 10.5, "bmr": 1550, "visceralFat": 8, "bodyAge": 40, "whr": 0.88,
+  "muscleArmL": 2.8, "muscleArmR": 2.9, "muscleTrunk": 23.0, "muscleLegL": 8.0, "muscleLegR": 8.1,
+  "refArmL": 98, "refArmR": 100, "refTrunk": 99, "refLegL": 97, "refLegR": 98,
+  "fatArmL": 0.9, "fatArmR": 0.9, "fatTrunk": 8.0, "fatLegL": 2.5, "fatLegR": 2.5 } }
 ```
 
 ## 欄位對照（截圖上的名稱 → 鍵）
@@ -36,10 +36,8 @@
 
 - 左右要看清楚：截圖的人形是**正面**，畫面左邊通常是被量者的**右**側；標示「左手」「右手」的以文字為準，沒標示清楚就問使用者。
 - 缺的格子**省略**那個鍵，不要填 0。同一個部位只看得到其中一種數值也可以只給那幾個鍵。
-- **有填分段數值，Sheet 的 InBody 分頁要先補好這 15 個表頭**（`muscleArmL`…`fatLegR`），否則新增會失敗並提示缺哪個欄位；沒有分段數值就不影響。舊紀錄不會回補。
-- 分段欄位沒有日期不能存：本來就要有 `date`（見下面「日期」）。
 
-沒有對應欄位、**不要放進去**：骨量、去脂體重、BMI（App 用體重和身高自己算）、心率、皮下脂肪、肥胖程度、健康評分、建議攝取熱量等。（「各部位脂肪」現在改放上面的 `fatXxx` 分段欄位。）
+沒有對應欄位、**不要放進去**：骨量、去脂體重、BMI（App 用體重和身高自己算）、心率、皮下脂肪、肥胖程度、健康評分、建議攝取熱量等。
 
 ## 日期：先問，不要自己填（為什麼：記錯日期會多出一天的紀錄，還會讓「週活動」自動多打一次卡）
 - 體脂計截圖**只有手機時間、沒有測量日期**。使用者沒有明確說是哪一天，**先問一句「這是哪一天量的？」再給 JSON**，不要直接填今天。也不要因為使用者丟的是截圖就假設是今天量的，可能是舊的截圖。

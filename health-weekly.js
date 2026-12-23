@@ -1,9 +1,6 @@
 // ====== 健康頁「今日」分頁：每週回顧 ======
-// 週一到週日為一週（跟週期習慣的週一一致）。頁面負責「算數字＋寫出計算依據」，
-// 解讀與建議交給 Claude：按「複製本週摘要」把純文字（只有日期與數字）貼給 Claude，
-// 分析後把「教練備註」貼回來，存進 Sheet（WeekReview）累積成歷史。
-// 缺資料一律是「未記錄」，不當 0；建議只是規則式提醒，不是醫療診斷。
-// 依賴 health-charts.js（toNum / roundTo / toDateStr）與 health-today.js（bedtimeStats / mealDayTotals / dateAddDays / HEALTH_GOALS）。
+// 週一到週日為一週。頁面只算數字與計算依據；解讀交給 Claude（複製本週摘要 → 分析 → 教練備註貼回 WeekReview）。
+// 缺資料一律是「未記錄」，不當 0。依賴 health-charts.js 與 health-today.js。
 
 const isTrueVal = (v) => v === true || v === "true" || v === "TRUE";
 

@@ -31,10 +31,8 @@ window.loadPageData = async function () {
 };
 
 // ====== 純邏輯（regression-check 會測）======
-// 同商家、同名稱（忽略空白、全形半形、大小寫）只該有一個品項；Sheet 裡如果有重複的列
-// （匯入時名稱寫法微差、同時匯入…），一律以「最新」的那一列為準，舊的列併進它的 ids / olds，
-// 報價紀錄也一起看。最新 = updatedAt（沒有就 createdAt）較晚者；一樣晚就取 Sheet 後面的列。
-// 若報價紀錄裡有比品項列更新的一筆（品項列沒跟上），數量／價格／備註也以紀錄為準。
+// 同商家同名稱（忽略空白、全半形、大小寫）視為一個品項：重複的列以最新的為準，舊的併進 ids / olds。
+// 最新＝updatedAt（沒有就 createdAt）較晚者，一樣晚取後面的列。報價紀錄比品項列新時，以紀錄為準。
 function renoNameKey(s) {
   return String(s === undefined || s === null ? "" : s).normalize("NFKC").replace(/\s+/g, "").toLowerCase();
 }
@@ -149,9 +147,9 @@ function renoCategorySummary(items, payments, vendors) {
   return RENO_CATEGORIES.filter(c => out[c]).map(c => Object.assign({ category: c }, out[c]));
 }
 
-// 確定／估算：品項狀態「已簽約、已付款」算確定，「報價中」算估算（備選不計）。
-// 已付款先沖確定的部分、多出來的才沖估算；工程（類別「裝潢」）的估算部分另外預留 buffer（變動空間，預設 15%）。
-// 商家狀態：還有估算品項＝estimating；全部確定且付清（已付 ≥ 確定總額）＝settled；其餘＝certain。類別取最不確定的那個。
+// 「已簽約、已付款」算確定，「報價中」算估算（備選不計）。已付款先沖確定、再沖估算；
+// 類別「裝潢」的估算另外預留 buffer（預設 15%）。
+// 商家狀態：有估算品項＝estimating；全部確定且付清＝settled；其餘＝certain。類別取最不確定的那個。
 const RENO_BUFFER = 0.15;
 function renoCertainty(items, payments, vendors, buffer) {
   const v = {};
@@ -391,8 +389,7 @@ function renderRenoVendors() {
   if (reno.items.length && !any) host.appendChild(el("p", "progress-line", "這個狀態下沒有品項"));
 }
 
-// 商家小卡：平常只看到「商家名＋優惠後總額」，點標題列展開看付款與品項（展開狀態記在 reno.open；
-// 商家下拉選了單一商家時直接展開）。類別下拉與「刪除」在展開後的第一列，避免點到就收合。
+// 商家小卡：點標題列展開（狀態記在 reno.open；下拉選了單一商家時直接展開）。
 function renderRenoVendor(vendor, all, shown) {
   const box = el("div", "reno-vendor");
   const sum = renoSummarize(shown);

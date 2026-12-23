@@ -1,6 +1,5 @@
 // ====== 帳單頁：水電瓦斯分項追蹤 ======
-// 只看趨勢，不加進信用卡帳單的合計。圖上是「每月均攤＝金額 ÷ 計費月數」，兩個月一期和一個月一期才比得起來。
-// 共用工具在 shared.js、health-charts.js（drawTimeChart）；載入由 bills.js 的 loadPageData 呼叫 loadUtilityBills()。
+// 只看趨勢，不加進信用卡帳單的合計。圖上是每月均攤（金額 ÷ 計費月數）。由 bills.js 的 loadPageData 載入。
 
 const UTIL_TYPES = [
   { key: "water", label: "水費", icon: "💧", months: 2 },
@@ -281,7 +280,7 @@ function renderUtilList() {
     box.innerHTML = `<p class="empty-hint">還沒有${utilTypeMeta(util.type).label}帳單，按右上角「＋」新增</p>`;
     return;
   }
-  // 只先列最近 5 筆（上方趨勢圖已涵蓋最近 6 期），更早的按鈕展開（資料會一年一年變多）；切換類型各自記憶
+  // 只先列最近 5 筆，其餘按鈕展開；切換類型各自記憶
   const key = "util:" + util.type;
   const shown = limitRows(key, rows, UTIL_LIST_LIMIT);
   const ul = document.createElement("ul");

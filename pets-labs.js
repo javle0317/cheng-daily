@@ -46,8 +46,7 @@ function petLabBands(low, high, pref) {
   return [];
 }
 
-// 項目介面跟 health-labs.js 的「其他項目」一致（history／classifyPoint／refLabel／bandList），
-// 這樣 renderLabExplain、drawTimeChart 可以共用
+// 項目介面跟 health-labs.js 的「其他項目」一致，才能共用 renderLabExplain、drawTimeChart
 function petLabItem(pet, name) {
   const pref = petLabPref(pet, name);
   const hist = () => petLabHistory(pet, name);

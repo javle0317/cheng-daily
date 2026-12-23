@@ -42,8 +42,7 @@ window.loadPageData = async function () {
     setStatus(msg, true);
     showAlert(msg);
   };
-  // 先等「正在看的分頁」載完就進畫面，其他分頁在背景繼續載（切過去時多半已經好了）。
-  // 驗證失敗（密碼錯）要丟出去讓登入流程留在登入頁。
+  // 先等目前分頁載完就進畫面，其他在背景載。密碼錯要丟出去，讓登入流程留在登入頁。
   const first = loaders.filter(l => l.tab === current);
   const rest = loaders.filter(l => l.tab !== current);
   // 其他分頁同時在背景開始載，只是不等它們
@@ -65,8 +64,8 @@ window.loadPageData = async function () {
   // 當前分頁整個失敗但密碼是對的：仍進畫面（其他分頁可用），錯誤由上面的提示顯示
 };
 
-// ====== 新增表單的彈窗（血壓、體組成、驗血各一個，表單本身的欄位 id 與送出邏輯不變）======
-// 約定同首頁：多欄位的輸入用彈窗，進頁面先看資料與圖表。錯誤用 Toast（層級在彈窗之上），成功才關閉。
+// ====== 新增表單的彈窗（血壓、體組成、驗血各一個）======
+// 錯誤用 Toast，成功才關閉。
 function openFormModal(id) { document.getElementById(id).classList.remove("hidden"); }
 function closeFormModal(id) { document.getElementById(id).classList.add("hidden"); }
 [["bpFormModal", "bpFormClose", "openBpForm"], ["bodyFormModal", "bodyFormClose", "openBodyForm"], ["labFormModal", "labFormClose", "openLabForm"]].forEach(([modal, closeBtn, openBtn]) => {
@@ -209,8 +208,7 @@ document.getElementById("bpCompareToggle").addEventListener("change", (e) => {
   renderBpAll();
 });
 
-// 只看最近 7 天的平均（單次量測偶發偏高沒有意義），對照衛教常見門檻給提示文字。
-// 一律附「僅供參考，請以醫生診斷為準」，避免看起來像在做醫療診斷。
+// 只看最近 7 天平均，對照常見門檻給提示；一律附「僅供參考，請以醫生診斷為準」。
 function renderAlertBanner() {
   const banner = document.getElementById("bpAlertBanner");
   const todayStr = toDateStr(new Date());
@@ -349,8 +347,7 @@ function renderChart() {
   const xScale = x => marginLeft + ((x - 1) / Math.max(1, bucketCount - 1)) * plotW;
   const yScale = y => marginTop + plotH - ((Math.min(Math.max(y, yMin), yMax) - yMin) / (yMax - yMin)) * plotH;
 
-  // 血壓分級色帶（門檻跟 7 天提示共用同一套標準），色塊本身不代表意義，一定要
-  // 搭配右側文字標籤（狀態色不能只靠顏色傳達）
+  // 血壓分級色帶（門檻跟 7 天提示相同），一定要搭配文字標籤，不能只靠顏色
   const bands = [
     { from: 140, to: yMax, status: "critical", label: "高血壓二期+" },
     { from: 130, to: 140, status: "serious", label: "高血壓一期" },
