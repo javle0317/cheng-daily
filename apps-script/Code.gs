@@ -405,7 +405,7 @@ function dispatch_(p) {
 
 // 後端版本：每次改 Code.gs 並且前端需要新行為時加一（前端 shared.js 的 BACKEND_MIN_VERSION 要跟著改），
 // 每個回應都帶 v，前端發現後端比它需要的舊就會提醒「還沒部署到新版本」。
-var BACKEND_VERSION = "2026-12-01.4";
+var BACKEND_VERSION = "2026-12-24.1";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -504,11 +504,16 @@ function getData(keys) {
   if (!keys || keys.indexOf("habitNotes") >= 0) out.habitNotes = sheetToObjects(habitNotesSheet_());
   if (!keys || keys.indexOf("habitPaused") >= 0) out.habitPaused = sheetToObjects(habitPausedSheet_());
   if (!keys || keys.indexOf("trips") >= 0) out.trips = sheetToObjects(tripsSheet_());
-  // 首頁「今日訓練」習慣列要知道哪些天有安排：只帶進行中的計畫與它的例外（很小）
+  // 首頁「今日訓練」習慣列要知道哪些天有安排：帶進行中的計畫，加上以前各期的期間（只給連續統計用）與它們的例外
   if (!keys || keys.indexOf("training") >= 0) {
-    var tp = activeTrainingProgram_();
+    var programs = trainingRows_("TrainingPrograms");
+    var tp = programs.filter(function (p) { return p.status === "active"; })[0] || null;
+    // 還沒有舊的一期時不用讀 TrainingSessions（那張表比較大）
+    var past = programs.some(function (p) { return p.status !== "active"; }) ? pastTrainingPrograms_(programs, trainingRows_("TrainingSessions")) : [];
+    var ids = past.concat(tp || []).map(function (p) { return p.id; });
     out.trainingProgram = tp;
-    out.trainingOverrides = tp ? trainingRows_("TrainingOverrides").filter(function (o) { return o.programId === tp.id; }) : [];
+    out.trainingPast = past;
+    out.trainingOverrides = ids.length ? trainingRows_("TrainingOverrides").filter(function (o) { return ids.indexOf(o.programId) >= 0; }) : [];
   }
   if (!keys || keys.indexOf("holidays") >= 0) out.holidays = getHolidaysSafe_();
   return out;
@@ -3307,6 +3312,16 @@ function trainingRows_(name) {
 
 function activeTrainingProgram_() {
   return trainingRows_("TrainingPrograms").filter(function (p) { return p.status === "active"; })[0] || null;
+}
+
+// 純函式：已結束的各期，首頁算「今日訓練」連續天數用。lastDate＝那一期最後一筆紀錄的日期：
+// 沒有另外存結束日，提早結束後沒做的日子不能算漏掉，所以只算到最後一筆紀錄；完全沒紀錄的那期不帶。
+function pastTrainingPrograms_(programs, sessions) {
+  return programs.filter(function (p) { return p.status !== "active"; }).map(function (p) {
+    var last = "";
+    sessions.forEach(function (s) { if (s.programId === p.id && String(s.date) > last) last = String(s.date); });
+    return { id: p.id, startDate: p.startDate, weeks: p.weeks, pickleDays: p.pickleDays, lastDate: last };
+  }).filter(function (p) { return p.lastDate; });
 }
 
 // 今天「今日訓練」習慣要不要出現（桌布頁用；首頁在前端算）

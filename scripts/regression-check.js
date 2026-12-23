@@ -1325,6 +1325,40 @@ console.log("訓練：排程、評估、降量（前後端同一條規則）");
     && home.habitActiveOn({ id: "training", frequency: "daily" }, "2026-12-09") && !home.habitActiveOn({ id: "training", frequency: "daily" }, "2027-02-01"));
 }
 
+console.log("訓練：開下一期後，連續統計要連以前各期一起算");
+{
+  const p1 = { id: "p1", startDate: "2026-12-07", weeks: 8, pickleDays: "", status: "completed" };
+  const p2 = { id: "p2", startDate: "2027-01-11", weeks: 8, pickleDays: "", status: "active" };
+  // 第一期做了兩週（一三四六日，共 10 次）後提早結束；第二期第一週做了週一、漏週三、做週四，今天週五
+  const w1 = ["2026-12-07", "2026-12-09", "2026-12-10", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-17", "2026-12-19", "2026-12-20"];
+  const sessions = [...w1].reverse().map(date => ({ programId: "p1", date, status: "completed" }));
+  const realRows = be.trainingRows_;
+  const reads = [];
+  let programs = [p1, p2];
+  be.trainingRows_ = name => { reads.push(name); return name === "TrainingPrograms" ? programs : name === "TrainingSessions" ? sessions : [{ programId: "p1", date: "x" }, { programId: "p2", date: "x" }, { programId: "gone", date: "x" }]; };
+  const data = JSON.parse(JSON.stringify(be.getData(["training"])));
+  check("後端 getData：帶舊的一期（到最後一筆紀錄）與兩期的例外", data.trainingProgram.id === "p2" && data.trainingPast.length === 1 && data.trainingPast[0].lastDate === "2026-12-20" && data.trainingOverrides.map(o => o.programId).join() === "p1,p2", data);
+  programs = [p2]; reads.length = 0;
+  const only = be.getData(["training"]);
+  check("後端 getData：沒有舊的一期時不讀 TrainingSessions", only.trainingPast.length === 0 && !reads.includes("TrainingSessions") && only.trainingOverrides.length === 1);
+  check("後端：完全沒紀錄的舊一期不帶", be.pastTrainingPrograms_([p1], []).length === 0);
+  be.trainingRows_ = realRows;
+
+  const T = { id: "training", frequency: "daily", target: 1 };
+  const load = (today, done, d) => {
+    const h = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======", today + "T12:00:00");
+    vm.runInContext(`applyData(${JSON.stringify({ ...d, trainingOverrides: [], habitLogs: done.map(k => ({ habitId: "training", periodKey: k, count: 1 })) })});`, h);
+    return h;
+  };
+  const h = load("2027-01-15", [...w1, "2027-01-11", "2027-01-14"], data);
+  check("歷史最長：第一期 10 次接第二期第一次＝11，漏一天後目前連續 1", h.computeHabitStats(T).longest === 11 && h.computeStreak(T) === 1, [h.computeHabitStats(T), h.computeStreak(T)]);
+  const gap = load("2027-01-15", [...w1.filter(d => d !== "2026-12-16"), "2027-01-11", "2027-01-14"], data);
+  check("歷史最長：第一期中間漏做仍然會斷（6 次）", gap.computeHabitStats(T).longest === 6, gap.computeHabitStats(T));
+  check("畫面：舊的一期的日子不會讓今日訓練習慣列出現", !h.habitActiveOn(T, "2026-12-14") && h.habitActiveOn(T, "2026-12-14", true) && !h.habitActiveOn(T, "2026-12-21", true));
+  const oldBe = load("2027-01-15", ["2027-01-11"], { trainingProgram: p2 });
+  check("後端還沒部署新版（沒有 trainingPast）時不會壞", oldBe.computeHabitStats(T).longest === 1);
+}
+
 console.log("訓練：review 修正（首頁防呆、後端讀取不建分頁、測試驗證）");
 {
   const noLogic = loadFrontend(["shared.js", "app.js"], "// ====== Boot ======");

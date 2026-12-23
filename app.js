@@ -22,6 +22,7 @@ let state = {
   recurringExceptions: [],
   trips: [],
   trainingProgram: null, // 進行中的訓練計畫（training.html）；首頁只用來判斷「今日訓練」哪天要出現
+  trainingPast: [], // 已結束的各期（含 lastDate＝最後一筆紀錄），只給連續統計用
   trainingOverrides: [],
   shoppingList: [],
   shoppingLoaded: false,
@@ -89,9 +90,10 @@ function habitSkipsOnTrip(habit) {
 
 // 這個每日習慣在這天要不要做：僅工作日 → 要是工作日；旅遊期間略過 → 不能在旅遊。
 // 不要做的日子不顯示、不計入、也不斷連續。Code.gs 的 habitActiveToday_ 是同一條規則。
-function habitActiveOn(habit, dateStr) {
+// includePast：連續統計要連已結束的訓練期一起算；畫面要不要顯示習慣則只看進行中的那一期。
+function habitActiveOn(habit, dateStr, includePast = false) {
   // 「今日訓練」只在訓練計畫裡有安排的日子出現（Code.gs 的 habitActiveToday_ 同一條規則）
-  if (habit.id === TRAINING_ID && !trainingDayOn(dateStr)?.active) return false;
+  if (habit.id === TRAINING_ID && !trainingDayOn(dateStr, includePast)?.active) return false;
   if (isTruthy(habit.workdaysOnly) && !isWorkday(dateStr)) return false;
   if (habitSkipsOnTrip(habit) && isTripDay(dateStr)) return false;
   return true;
@@ -99,9 +101,13 @@ function habitActiveOn(habit, dateStr) {
 
 // training-logic.js（首頁也載入）萬一沒載到：一般習慣照常，今日訓練不顯示，首頁不能因此整個壞掉
 const TRAINING_ID = typeof TRAINING_HABIT_ID === "string" ? TRAINING_HABIT_ID : "training";
-function trainingDayOn(dateStr) {
+function trainingDayOn(dateStr, includePast = false) {
   if (typeof trainingDay !== "function") return null;
-  return trainingDay(state.trainingProgram, state.trainingOverrides, dateStr);
+  const day = trainingDay(state.trainingProgram, state.trainingOverrides, dateStr);
+  if (day || !includePast) return day;
+  // 舊的一期只算到最後一筆紀錄，提早結束後沒做的日子不算漏掉
+  const past = state.trainingPast.find(p => dateStr >= String(p.startDate) && dateStr <= String(p.lastDate));
+  return past ? trainingDay(past, state.trainingOverrides, dateStr) : null;
 }
 
 function getWeekStart(dateStr) {
@@ -162,7 +168,7 @@ function computeStreak(habit) {
   const todayStr = toDateStr(cursor);
   for (let i = 0; i < 365; i++) {
     const dateStr = toDateStr(cursor);
-    if (!habitActiveOn(habit, dateStr)) {
+    if (!habitActiveOn(habit, dateStr, true)) {
       cursor.setDate(cursor.getDate() - 1);
       continue;
     }
@@ -198,7 +204,7 @@ function computeHabitStats(habit) {
   for (let guard = 0; guard < 3700; guard++) {
     const dateStr = toDateStr(cursor);
     if (dateStr > todayStr) break;
-    if (habitActiveOn(habit, dateStr)) {
+    if (habitActiveOn(habit, dateStr, true)) {
       if (doneDates.has(dateStr)) {
         run++;
         if (run > longest) longest = run;
@@ -300,6 +306,7 @@ function applyData(data) {
   if (data.recurringExceptions) state.recurringExceptions = data.recurringExceptions;
   if (data.trips) state.trips = data.trips;
   if ("trainingProgram" in data) state.trainingProgram = data.trainingProgram;
+  if (data.trainingPast) state.trainingPast = data.trainingPast;
   if (data.trainingOverrides) state.trainingOverrides = data.trainingOverrides;
   if (data.shoppingList) { state.shoppingList = data.shoppingList; state.shoppingLoaded = true; }
   if (data.holidays) state.holidayDates = new Set(data.holidays.map(h => h.date));
