@@ -126,7 +126,7 @@ function handleRequest(p) {
   }
 }
 
-var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep"];
+var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "moveBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep"];
 
 // 每個動作都回 { messages: [要貼到 Discord 的文字] }
 function dispatchBot_(p) {
@@ -135,6 +135,8 @@ function dispatchBot_(p) {
       return respond({ ok: true, data: getBotSchedule_(p.date) });
     case "addBotEvent":
       return respond({ ok: true, data: addBotEvent_(p) });
+    case "moveBotEvent":
+      return respond({ ok: true, data: moveBotEvent_(p) });
     case "addBotTrip":
       return respond({ ok: true, data: addBotTrip_(p) });
     case "addBotBloodPressure":
@@ -370,7 +372,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-27.2";
+var BACKEND_VERSION = "2026-12-27.3";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -1560,19 +1562,23 @@ function sendDailyNotifications() {
   if (webhookUrl && !sentByLine) throw new Error("每日通知沒有送出：Discord 發送失敗，LINE 也沒有設定");
 }
 
-// 某天的行程文字（排除 hideFromCalendar、展開循環規則並略過例外），每日通知與 Discord 的 /行程 共用。
-// 寵物併在 shared；各組依時間排序，全天在前。
-function scheduleLines_(dateStr) {
+// 某天的行程（排除 hideFromCalendar、展開循環規則並略過例外），循環行程多帶 recurring: true
+function eventsOn_(dateStr) {
   var dateObj = new Date(dateStr + "T00:00:00");
   var skipped = {};
   sheetToObjects(getSheet("RecurringExceptions")).forEach(function (ex) {
     if (ex.date === dateStr) skipped[ex.recurringId] = true;
   });
-  var events = sheetToObjects(getSheet("Events")).filter(function (e) {
+  return sheetToObjects(getSheet("Events")).filter(function (e) {
     return e.date === dateStr && !e.hideFromCalendar;
   }).concat(sheetToObjects(getSheet("RecurringEvents")).filter(function (r) {
     return matchesRecurringRule_(r, dateObj, dateStr) && !skipped[r.id];
-  }));
+  }).map(function (r) { return Object.assign({ recurring: true }, r); }));
+}
+
+// 某天的行程文字，每日通知與 Discord 的 /行程 共用。寵物併在 shared；各組依時間排序，全天在前。
+function scheduleLines_(dateStr) {
+  var events = eventsOn_(dateStr);
   var linesOf = function (test) { return sortEventsByTime_(events.filter(test)).map(formatEventLine_); };
   return {
     shared: linesOf(function (e) { return e.owner === "shared" || PET_NAMES.indexOf(e.owner) !== -1; }),
@@ -1605,11 +1611,88 @@ function dateWithWeekday_(dateStr) {
   return dateStr + "（" + "日一二三四五六".charAt(calWeekday_(dateStr)) + "）";
 }
 
+// 時間重疊的行程。沒填結束時間當作 CAL_DURATION_MIN 分鐘；全天的不算。
+// me 與 wife 各自的行程不互相衝突，其他對象（一起、寵物）跟兩人都比。
+function conflictingEvents_(ev, exceptId) {
+  var range = function (e) {
+    var start = hhmmToMinutes_(e.time);
+    if (start === null) return null;
+    var end = hhmmToMinutes_(e.endTime);
+    return { start: start, end: end === null ? start + CAL_DURATION_MIN : end };
+  };
+  var personal = function (owner) { return owner === "me" || owner === "wife"; };
+  var mine = range(ev);
+  if (!mine) return [];
+  return sortEventsByTime_(eventsOn_(ev.date).filter(function (e) {
+    var other = range(e);
+    if (!other || (exceptId && e.id === exceptId)) return false;
+    if (personal(ev.owner) && personal(e.owner) && ev.owner !== e.owner) return false;
+    return mine.start < other.end && other.start < mine.end;
+  }));
+}
+
+function eventBrief_(e) {
+  var owner = CAL_OWNER_LABELS[e.owner] || e.owner || CAL_OWNER_LABELS.shared;
+  return "【" + owner + "】" + shortTitle_(e.title) + " " + timeRangeText_(e) + (e.recurring ? "（循環行程）" : "");
+}
+
+function timeRangeText_(e) {
+  return e.time ? e.time + (e.endTime ? "–" + e.endTime : "") : "全天";
+}
+
+function shortTitle_(title) {
+  var t = String(title || "");
+  return t.length > 40 ? t.slice(0, 39) + "…" : t;
+}
+
+// promptId 是衝突提示那則訊息的 id：同一則只能新增一次，兩人同時按也不會重複
+function assertPromptOpen_(promptId) {
+  if (promptId && CacheService.getScriptCache().get("botPrompt:" + promptId)) throw new Error("這則提示已經處理過了");
+}
+
+// 有衝突而且沒帶 force 就不寫入，回 conflicts 讓 discord-worker 附按鈕。
 function addBotEvent_(p) {
+  assertPromptOpen_(p.promptId);
+  dateArg_(p.date, "事件");
+  endTimeArg_(p.time, p.endTime, "事件");
+  var conflicts = boolArg_(p.force) ? [] : conflictingEvents_(p);
+  if (conflicts.length) {
+    var shown = conflicts.slice(0, 5).map(function (e) { return "• " + eventBrief_(e); });
+    if (conflicts.length > shown.length) shown.push("• 還有 " + (conflicts.length - shown.length) + " 筆");
+    return {
+      messages: ["⚠️ **" + dateWithWeekday_(p.date) + " 這個時間已經有行程，還沒新增**\n" + shown.join("\n")],
+      conflicts: conflicts.map(function (e) {
+        return { id: e.id, title: shortTitle_(e.title), date: p.date, time: e.time, endTime: e.endTime || "", recurring: !!e.recurring };
+      }),
+    };
+  }
   addEventRow_(p.date, p.time, p.title, p.notes, p.owner, "", false, p.endTime);
-  var lines = {};
-  lines[p.owner === "me" || p.owner === "wife" ? p.owner : "shared"] = [formatEventLine_(p)];
-  return { messages: discordScheduleMessages_("✅ 已新增行程 " + dateWithWeekday_(p.date), lines) };
+  if (p.promptId) CacheService.getScriptCache().put("botPrompt:" + p.promptId, "1", 21600);
+  // 新增完直接列出那天全部的行程
+  var messages = getBotSchedule_(p.date).messages;
+  messages[0] = "✅ 已新增「" + shortTitle_(p.title) + "」\n\n" + messages[0];
+  return { messages: messages };
+}
+
+// 改原有行程的時間，再照 addBotEvent_ 新增原本要加的那筆（還有衝突就再提示一次）。
+// from* 是提示當時的時間：不一樣代表那筆後來被改過，不覆蓋。
+function moveBotEvent_(p) {
+  assertPromptOpen_(p.promptId);
+  var to = { date: dateArg_(p.moveDate, "事件"), time: timeArg_(p.moveTime, "事件"), endTime: endTimeArg_(p.moveTime, p.moveEndTime, "事件") };
+  var old = sheetToObjects(getSheet("Events")).filter(function (e) { return e.id === p.moveId; })[0];
+  if (!old) throw new Error("找不到原有行程，可能已經被刪除");
+  if (old.date !== p.fromDate || String(old.time || "") !== p.fromTime || String(old.endTime || "") !== p.fromEndTime) {
+    throw new Error("原有行程剛才被改過了，請重新用 /新增行程");
+  }
+  updateRowByHeaders_("Events", p.moveId, to);
+  markCalendarDirty_();
+  var moved = Object.assign({}, old, to);
+  var text = "✅ 已更改「" + shortTitle_(old.title) + "」為 " + dateWithWeekday_(to.date) + " " + timeRangeText_(to);
+  var clash = conflictingEvents_(moved, old.id);
+  if (clash.length) text += "\n（注意：新時間跟 " + eventBrief_(clash[0]) + (clash.length > 1 ? " 等 " + clash.length + " 筆" : "") + " 重疊）";
+  var result = addBotEvent_(p);
+  result.messages[0] = text + "\n" + result.messages[0];
+  return result;
 }
 
 function addBotTrip_(p) {
@@ -1644,8 +1727,8 @@ function addBotSleep_(p) {
   return { messages: ["✅ 已登記 " + dateWithWeekday_(p.date) + "睡眠"] };
 }
 
-// Discord 一則上限 2000 字，超過就在行程之間切開
-var DISCORD_MAX_CHARS = 1900;
+// Discord 一則上限 2000 字，超過就在行程之間切開（留空間給 Bot 在最前面加「已新增」「已更改」）
+var DISCORD_MAX_CHARS = 1700;
 
 // lines 的每一組都可以省略；每日通知不帶 trips（不含旅遊）
 function discordScheduleMessages_(title, lines) {

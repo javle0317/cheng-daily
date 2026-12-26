@@ -34,8 +34,13 @@ export default {
 
     // Discord 要求 3 秒內回應，Apps Script 不一定來得及：先回「處理中」，有結果再補上
     const later = (params, retry) => {
-      ctx.waitUntil(runBackend(interaction, params, env, retry));
+      ctx.waitUntil(runBackend(interaction, params, env, { retry }));
       return Response.json({ type: 5 });
+    };
+    // 同上，但結果改寫在按鈕所在的那則訊息
+    const laterInPlace = params => {
+      ctx.waitUntil(runBackend(interaction, params, env, { inPlace: true }));
+      return Response.json({ type: 6 });
     };
 
     if (interaction.type === 2) {
@@ -51,6 +56,23 @@ export default {
         case "睡眠": return blocked(FORMS.sleep) || openForm("sleep", { date: today });
       }
       return reply("還不支援這個指令");
+    }
+
+    const conflict = [3, 5].includes(interaction.type) ? parseConflictId(interaction.data.custom_id) : null;
+    if (conflict) {
+      const added = { ...FORMS.event.params(valuesFromMessage("event", interaction.message)), promptId: interaction.message.id };
+      if (interaction.type === 5) {
+        const { date, time } = formValues(interaction);
+        const range = parseTimeRange(time);
+        if (!parseDay(date) || !range) return reply("⚠️ 還沒更改：日期請用 2027-01-05，時間請用 1900 或 1900-2030。請再按一次按鈕");
+        return laterInPlace({
+          ...added, action: "moveBotEvent", moveId: conflict.id, moveDate: date, moveTime: range.time, moveEndTime: range.endTime,
+          fromDate: conflict.date, fromTime: conflict.time, fromEndTime: conflict.endTime,
+        });
+      }
+      if (conflict.choice === "keep") return laterInPlace({ ...added, force: true });
+      if (conflict.choice === "move") return openMoveForm(interaction.data.custom_id, conflict);
+      return Response.json({ type: 7, data: { content: "已取消，沒有新增", embeds: [], components: [] } });
     }
 
     if (interaction.type === 5) {
@@ -207,13 +229,17 @@ function formValues(interaction) {
 // errors 是 { 欄位 id: 說明 }，重開時那幾格留空；後端擋下時不知道是哪一格，id 用空字串＝全部帶回。
 // 填過的內容放在訊息的 embed 欄位，按按鈕時 Discord 會把訊息一起送回來，不用另外存。
 function retryMessage(formId, values, errors) {
-  const label = f => (f.options ? f.options.find(o => o[1] === values[f.id])?.[0] : values[f.id]);
   return {
     flags: EPHEMERAL,
     content: "⚠️ 還沒新增：\n" + Object.values(errors).map(e => "• " + e).join("\n"),
-    embeds: [{ fields: FORMS[formId].fields.filter(label).map(f => ({ name: f.label, value: label(f) })) }],
+    embeds: [valuesEmbed(formId, values)],
     components: [{ type: 1, components: [{ type: 2, style: 1, label: "修正後重送", custom_id: `retry:${formId}:${Object.keys(errors).join(",")}` }] }],
   };
+}
+
+function valuesEmbed(formId, values, title) {
+  const label = f => (f.options ? f.options.find(o => o[1] === values[f.id])?.[0] : values[f.id]);
+  return { title, fields: FORMS[formId].fields.filter(label).map(f => ({ name: f.label, value: label(f) })) };
 }
 
 function valuesFromMessage(formId, message) {
@@ -223,6 +249,41 @@ function valuesFromMessage(formId, message) {
     if (field) values[field.id] = field.options ? field.options.find(o => o[0] === value)?.[1] : value;
   }
   return values;
+}
+
+// ====== 行程衝突的提示 ======
+// 要新增的那筆放在訊息的 embed，原有行程的 id 與時間放在按鈕的 custom_id（上限 100 字），都不另外存。
+
+function conflictMessage(params, { messages, conflicts }) {
+  const time = params.endTime ? `${params.time}-${params.endTime}` : params.time;
+  const button = (label, id, style = 2) => ({ type: 2, style, label, custom_id: id });
+  const movable = conflicts.filter(c => !c.recurring)
+    .map(c => ({ ...c, customId: ["conflict", "move", c.id, c.date, c.time, c.endTime].join("|") }))
+    .filter(c => c.customId.length <= 100).slice(0, 3);
+  const hint = conflicts.some(c => c.recurring) ? "\n循環行程要到網頁更改。" : "";
+  return {
+    flags: 0,
+    content: messages[0] + hint,
+    embeds: [valuesEmbed("event", { ...params, time }, "要新增的行程")],
+    components: [{ type: 1, components: [
+      ...movable.map(c => button(conflicts.length > 1 ? `更改「${c.title}」` : "更改原有行程", c.customId, 1)),
+      button("都保留", "conflict|keep"),
+      button("取消", "conflict|cancel"),
+    ] }],
+  };
+}
+
+function parseConflictId(customId) {
+  const [kind, choice, id, date, time, endTime] = customId.split("|");
+  return kind === "conflict" ? { choice, id, date, time, endTime } : null;
+}
+
+function openMoveForm(customId, { date, time, endTime }) {
+  return Response.json({ type: 9, data: { custom_id: customId, title: "更改原有行程的時間", components: [
+    { type: 18, label: "日期", description: DATE_HINT, component: { type: 4, custom_id: "date", style: 1, required: true, max_length: 10, value: date } },
+    { type: 18, label: "時間", description: "1900 或 1900-2030（冒號可省略），空白＝全天", component: {
+      type: 4, custom_id: "time", style: 1, required: false, max_length: 20, value: endTime ? `${time}-${endTime}` : time } },
+  ] } });
 }
 
 function reply(content) {
@@ -246,20 +307,26 @@ function hexToBytes(hex) {
   return Uint8Array.from(hex.match(/../g), h => parseInt(h, 16));
 }
 
-// retry(說明) 產生「修正後重送」訊息；只有後端明確擋下（沒寫入）時才附
-async function runBackend(interaction, params, env, retry) {
-  let messages, retryData;
+// retry(說明) 產生「修正後重送」訊息，只有後端明確擋下（沒寫入）時才附。
+// inPlace：結果改寫按鈕所在的訊息；後端明確擋下時保留按鈕，原因只給按的人看。
+async function runBackend(interaction, params, env, { retry, inPlace = false } = {}) {
+  const webhook = `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}`;
+  const original = `${webhook}/messages/@original`;
+  const clear = inPlace ? { embeds: [], components: [] } : {};
+  let data;
   try {
-    messages = (await callBackend(env, params)).messages;
+    data = await callBackend(env, params);
   } catch (err) {
     console.error(err.message);
-    messages = [`⚠️ ${err.message}`];
-    if (err.rejected && retry) retryData = retry(err.message);
+    const content = `⚠️ ${err.message}`;
+    if (inPlace && err.rejected) return sendDiscord("POST", webhook, { content, flags: EPHEMERAL });
+    await sendDiscord("PATCH", original, { content, ...clear });
+    if (err.rejected && retry) await sendDiscord("POST", webhook, retry(err.message));
+    return;
   }
-  const webhook = `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}`;
-  await sendDiscord("PATCH", `${webhook}/messages/@original`, { content: messages[0] });
-  for (const text of messages.slice(1)) await sendDiscord("POST", webhook, { content: text });
-  if (retryData) await sendDiscord("POST", webhook, retryData);
+  if (data.conflicts) return sendDiscord("PATCH", original, conflictMessage(params, data));
+  await sendDiscord("PATCH", original, { content: data.messages[0], ...clear });
+  for (const text of data.messages.slice(1)) await sendDiscord("POST", webhook, { content: text });
 }
 
 async function callBackend(env, params) {
@@ -273,7 +340,7 @@ async function callBackend(env, params) {
     json = await res.json();
   } catch (err) {
     // 新增時沒收到回應，資料可能已經寫進去了，不能直接叫人重試
-    if (params.action.startsWith("add")) {
+    if (!params.action.startsWith("get")) {
       const where = ["addBotBloodPressure", "addBotSleep"].includes(params.action) ? "到網頁的健康頁看" : "用 /行程 查那天";
       throw new Error(`沒收到後端回應，不確定有沒有新增成功。請先${where}，沒有再重新新增`);
     }

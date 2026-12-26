@@ -1192,7 +1192,6 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
   const add = o => { calls.locks = 0; calls.unlocks = 0; return out(ctx.doPost({ postData: { contents: JSON.stringify({ botKey: "secret", ...o }) } })); };
   const ev = add({ action: "addBotEvent", title: "看牙醫", date: "2027-01-05", time: "19:00", endTime: "20:30", owner: "wife", notes: "診所" });
   check("/新增行程：欄位寫對位置、不算只記帳、取鎖並標記同步行事曆", ev.ok && rows.length === 1 && JSON.stringify([rows[0][0], ...rows[0].slice(2, 7), rows[0][8], rows[0][9], rows[0][10]]) === JSON.stringify(["Events", "2027-01-05", "wife", "19:00", "看牙醫", "診所", "", false, "20:30"]) && calls.locks === 1 && calls.unlocks === 1 && rows.dirty === 1, rows);
-  check("/新增行程：回覆含日期星期、對象、時間", ev.data.messages.join() === "**✅ 已新增行程 2027-01-05（二）**\n\n**【君君】**\n📅 看牙醫\n⏰ 時間：19:00–20:30\n📍 診所", ev.data);
   const tr = add({ action: "addBotTrip", title: "東京", date: "2026-12-30", endDate: "2027-01-03", owner: "shared", notes: "" });
   check("/新增旅遊：寫進 Trips，回覆含天數", tr.ok && rows[1][0] === "Trips" && JSON.stringify(rows[1].slice(2, 6)) === JSON.stringify(["shared", "東京", "2026-12-30", "2027-01-03"]) && tr.data.messages.join().includes("✈️ [一起] 東京（12/30–1/3，共 5 天）"), tr);
   const bpRows = [];
@@ -1246,6 +1245,52 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
   grid[2][ctx.SLEEP_HEADERS.indexOf("nap")] = false;
   post({ date: "2027-01-05", wakeTime: "08:00", quality: "2" });
   check("/睡眠 實際寫入：不同天各一列；同一天再送是覆蓋那一列、不動別天，讀回既有的精神與沒打瞌睡", grid.length === 3 && row(1).date === "2027-01-04" && row(1).wakeTime === "07:00" && row(2).wakeTime === "08:00" && row(2).hours === 8.5 && row(2).quality === 2 && row(2).energy === 6 && row(2).nap === false, grid);
+}
+
+console.log("後端：Discord 新增行程的衝突判斷");
+{
+  // 有狀態的假 Events：新增與修改會反映在下一次讀取
+  const setup = (events, recurring = []) => {
+    const cache = {};
+    const ctx = vm.createContext(Object.assign({ console, Date, JSON }, gs, { CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; } }) } }));
+    vm.runInContext(read("apps-script/Code.gs"), ctx, { filename: "Code.gs" });
+    const data = { Events: events, RecurringEvents: recurring, RecurringExceptions: [], Trips: [] };
+    ctx.getSheet = ctx.ensureSheet = name => name;
+    ctx.sheetToObjects = name => data[name].map(r => ({ ...r }));
+    ctx.addEventRow_ = (date, time, title, notes, owner, amount, hide, endTime) => { data.Events.push({ id: "n" + data.Events.length, date, time, title, notes, owner, endTime }); };
+    ctx.updateRowByHeaders_ = (sheet, id, f) => Object.assign(data[sheet].find(r => r.id === id), f);
+    ctx.markCalendarDirty_ = () => {};
+    return { data, call: o => out(ctx.doPost({ postData: { contents: JSON.stringify({ botKey: "secret", action: "addBotEvent", title: "吃飯", date: "2027-01-05", time: "19:30", endTime: "21:00", owner: "shared", ...o }) } })) };
+  };
+  const dentist = o => ({ id: "e1", date: "2027-01-05", owner: "me", title: "看牙醫", time: "19:00", endTime: "20:00", notes: "", ...o });
+  const hits = (old, o) => !!setup([dentist(old)]).call(o).data.conflicts;
+  check("衝突：重疊才算，頭尾相接不算；沒填結束時間當 1 小時", hits({}, {}) && !hits({}, { time: "20:00" }) && !hits({}, { time: "18:00", endTime: "19:00" }) && hits({ endTime: "" }, { time: "19:59" }) && !hits({ endTime: "" }, { time: "20:00" }) && hits({}, { time: "18:30", endTime: "" }) && !hits({}, { time: "18:00", endTime: "" }));
+  check("衝突：全天、只記帳、別天不算", !hits({ time: "", endTime: "" }, {}) && !hits({}, { time: "", endTime: "" }) && !hits({ hideFromCalendar: true }, {}) && !hits({ date: "2027-01-06" }, {}));
+  check("衝突：兩人各自的不算，一起與寵物跟兩人都比", !hits({}, { owner: "wife" }) && hits({}, { owner: "me" }) && hits({ owner: "shared" }, { owner: "wife" }) && hits({}, { owner: "咪嚕" }) && hits({ owner: "" }, { owner: "wife" }));
+
+  const a = setup([dentist()]);
+  const asked = a.call({ promptId: "m1" });
+  check("有衝突 → 不寫入，列出原有行程", a.data.Events.length === 1 && asked.data.messages[0] === "⚠️ **2027-01-05（二） 這個時間已經有行程，還沒新增**\n• 【承承】看牙醫 19:00–20:00" && JSON.stringify(asked.data.conflicts) === JSON.stringify([{ id: "e1", title: "看牙醫", date: "2027-01-05", time: "19:00", endTime: "20:00", recurring: false }]), asked.data);
+  const kept = a.call({ promptId: "m1", force: true });
+  check("都保留 → 新增，並列出那天全部行程", a.data.Events.length === 2 && kept.data.messages[0].startsWith("✅ 已新增「吃飯」\n\n**行程 2027-01-05（二）**") && kept.data.messages[0].includes("看牙醫") && kept.data.messages[0].includes("⏰ 時間：19:30–21:00"), kept.data);
+  const move = o => ({ action: "moveBotEvent", promptId: "m2", moveId: "e1", moveDate: "2027-01-06", moveTime: "10:00", moveEndTime: "11:00", fromDate: "2027-01-05", fromTime: "19:00", fromEndTime: "20:00", ...o });
+  check("同一則提示只能處理一次：再按都保留、或送出改時間都擋，原行程不動", a.call({ promptId: "m1", force: true }).ok === false && a.call(move({ promptId: "m1" })).ok === false && a.data.Events.length === 2 && a.data.Events[0].time === "19:00");
+
+  const b = setup([dentist({ notes: "帶健保卡" })]);
+  const moved = b.call(move());
+  check("更改原有行程 → 只改日期時間、其他不動，並新增新的那筆", b.data.Events.length === 2 && JSON.stringify(b.data.Events[0]) === JSON.stringify(dentist({ notes: "帶健保卡", date: "2027-01-06", time: "10:00", endTime: "11:00" })) && b.data.Events[1].title === "吃飯" && moved.data.messages[0].startsWith("✅ 已更改「看牙醫」為 2027-01-06（三） 10:00–11:00\n✅ 已新增「吃飯」"), moved.data);
+  const c = setup([dentist()]);
+  const still = c.call(move({ moveDate: "2027-01-05", moveTime: "20:30", moveEndTime: "21:30" }));
+  check("改完還是重疊 → 原行程已改、新的還沒新增，再問一次（帶新的時間）", c.data.Events.length === 1 && c.data.Events[0].time === "20:30" && still.data.messages[0].includes("已更改") && still.data.conflicts[0].time === "20:30");
+  check("再問一次之後按都保留 → 可以新增", c.call({ promptId: "m2", force: true }).ok && c.data.Events.length === 2);
+  const d = setup([dentist({ time: "18:00", endTime: "19:00" })]);
+  check("原行程後來被改過、被刪、或新時間無效 → 都不寫入", [d.call(move()), d.call(move({ moveId: "gone" })), d.call(move({ fromTime: "18:00", fromEndTime: "19:00", moveTime: "11:00", moveEndTime: "10:00" }))].every(r => r.ok === false) && d.data.Events.length === 1 && d.data.Events[0].time === "18:00");
+  const e = setup([dentist(), dentist({ id: "e2", date: "2027-01-06", title: "開會", time: "10:30", endTime: "12:00" })]);
+  check("原行程的新時間又撞到別的 → 照改，但提醒", e.call(move()).data.messages[0].includes("注意：新時間跟 【承承】開會 10:30–12:00 重疊"));
+  const f = setup([], [{ id: "r1", owner: "me", title: "瑜珈", time: "20:00", endTime: "21:00", frequency: "weekly", dayOfWeek: 2 }]).call({});
+  check("撞到循環行程 → 提示並標明是循環行程", f.data.conflicts[0].recurring === true && f.data.messages[0].includes("（循環行程）"), f.data);
+  const g = setup(Array.from({ length: 8 }, (_, i) => dentist({ id: "x" + i, title: "長".repeat(200) }))).call({});
+  check("衝突很多、標題很長時訊息仍在 Discord 上限內", g.data.conflicts.length === 8 && g.data.messages[0].includes("還有 3 筆") && g.data.messages[0].length < 1900);
 }
 
 console.log("後端：登記體組成自動幫週活動習慣打卡");
@@ -2055,6 +2100,33 @@ async function checkDiscordWorker() {
   const lateAgain = await send(dm("1", { type: 3, data: { custom_id: lateRetry.components[0].components[0].custom_id }, message: { embeds: lateRetry.embeds } }));
   check("後端擋下 → 說明原因，另附只有本人看得到的重送按鈕，內容全部帶回", late.sent.length === 3 && late.sent[1].body.content === "⚠️ 睡眠時數不合理" && !late.sent[1].body.embeds && late.sent[2].method === "POST" && lateRetry.flags === 64 && JSON.stringify(fieldsOf(lateAgain)) === JSON.stringify({ ...slValues }), late.sent);
   check("沒收到回應或密鑰不符時不附重送按鈕（可能已寫入，或重送也沒用）", (await send(dm("1", slSubmit(slValues)), { backend: "down" })).sent.length === 2 && (await send(dm("1", slSubmit(slValues)), { backend: { ok: false, error: "unauthorized" } })).sent.length === 2);
+  // 行程衝突：提示 → 按鈕 → 表單
+  const cf = { id: "11111111-2222-3333-4444-555555555555", title: "看牙醫", date: "2027-01-05", time: "19:00", endTime: "20:00", recurring: false };
+  const ask = async (conflicts, v = evForm) => (await submit("1", "event", v, { backend: { ok: true, data: { messages: ["⚠️ 衝突"], conflicts } } })).sent[1];
+  const prompt = await ask([cf]);
+  const buttons = prompt.body.components[0].components;
+  check("衝突提示：改寫原訊息、看得到要新增的那筆、三顆按鈕", prompt.method === "PATCH" && prompt.body.flags === 0 && prompt.body.embeds[0].fields.some(x => x.value === "看牙醫") && buttons.map(x => x.label).join() === "更改原有行程,都保留,取消" && buttons.every(x => x.custom_id.length <= 100));
+  const many2 = await ask([cf, { ...cf, id: "b", title: "開會" }, { ...cf, id: "c", recurring: true }, { ...cf, id: "d" }, { ...cf, id: "e" }]);
+  const onlyRecurring = await ask([{ ...cf, recurring: true }]);
+  check("衝突提示：多筆時按鈕寫明是哪一筆、最多 5 顆；循環行程沒有更改按鈕並說明去網頁改", many2.body.components[0].components.length === 5 && many2.body.components[0].components[1].label === "更改「開會」" && onlyRecurring.body.components[0].components.length === 2 && onlyRecurring.body.content.includes("網頁"));
+  const click = (customId, extra = {}, opts) => send({ application_id: "app", token: "tok", member: { user: { id: "2" } }, message: { id: "msg1", embeds: prompt.body.embeds }, type: 3, data: { custom_id: customId }, ...extra }, opts);
+  const same = { title: "看牙醫", date: "2027-01-05", time: "19:00", endTime: "20:30", owner: "me", promptId: "msg1" };
+  const keep = await click("conflict|keep");
+  const pick = (o, keys) => JSON.stringify(Object.fromEntries(keys.map(k => [k, o[k]])));
+  check("都保留：帶回原本填的內容強制新增，完成後按鈕消失", keep.json.type === 6 && keep.sent[0].body.action === "addBotEvent" && keep.sent[0].body.force === true && pick(keep.sent[0].body, Object.keys(same)) === JSON.stringify(same) && keep.sent[1].method === "PATCH" && keep.sent[1].body.components.length === 0 && keep.sent[1].body.embeds.length === 0, keep.sent);
+  const cancel = await click("conflict|cancel");
+  check("取消：不碰後端，按鈕消失", cancel.json.type === 7 && cancel.sent.length === 0 && cancel.json.data.components.length === 0);
+  const moveForm = await click(buttons[0].custom_id);
+  check("更改原有行程：表單只有日期與時間，帶入原行程的", moveForm.json.type === 9 && JSON.stringify(fieldsOf(moveForm)) === JSON.stringify({ date: "2027-01-05", time: "19:00-20:00" }));
+  const submitMove = (time, opts) => click("", { type: 5, data: { custom_id: moveForm.json.data.custom_id, components: [["date", "2027-01-06"], ["time", time]].map(([k, value]) => ({ type: 18, component: { type: 4, custom_id: k, value } })) } }, opts);
+  const mv = await submitMove("1000-1100");
+  const want = { action: "moveBotEvent", moveId: cf.id, moveDate: "2027-01-06", moveTime: "10:00", moveEndTime: "11:00", fromDate: "2027-01-05", fromTime: "19:00", fromEndTime: "20:00", ...same };
+  check("更改原有行程：送出時帶原行程的新舊時間與要新增的那筆", mv.json.type === 6 && pick(mv.sent[0].body, Object.keys(want)) === JSON.stringify(want) && !mv.sent[0].body.force, mv.sent[0]);
+  const mvBad = await submitMove("2500");
+  const mvRejected = await submitMove("1000", { backend: { ok: false, error: "Error: 原有行程剛才被改過了" } });
+  const mvDown = await submitMove("1000", { backend: "down" });
+  check("更改原有行程：格式錯不碰後端；後端擋下時按鈕保留、只跟按的人說；沒回應就收掉按鈕並請人先查", mvBad.sent.length === 0 && mvBad.json.data.flags === 64 && mvRejected.sent.length === 2 && mvRejected.sent[1].method === "POST" && mvRejected.sent[1].body.flags === 64 && mvDown.sent[1].method === "PATCH" && mvDown.sent[1].body.components.length === 0 && mvDown.sent[1].body.content.includes("先用 /行程 查"));
+  check("衝突按鈕：其他人按 → 拒絕", (await click("conflict|keep", { member: { user: { id: "999" } } })).sent.length === 0);
   check("其他人送表單 → 拒絕", (await submit("999", "event", evForm)).sent.length === 0);
   check("新增時後端沒回應 → 請人先查，不叫人直接重試", (await submit("1", "event", evForm, { backend: "down" })).sent[1].body.content.includes("先用 /行程 查"));
   const range = t => JSON.stringify(w.parseTimeRange(t));

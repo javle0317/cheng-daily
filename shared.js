@@ -36,7 +36,7 @@ function guessPetType(title) {
 }
 
 // 前端需要的後端最低版本；後端較舊時提醒重新部署。改了後端行為、前端依賴時，跟 Code.gs 的 BACKEND_VERSION 一起改。
-const BACKEND_MIN_VERSION = "2026-12-27.2";
+const BACKEND_MIN_VERSION = "2026-12-27.3";
 let backendWarned = false;
 
 function toDateStr(d) {
