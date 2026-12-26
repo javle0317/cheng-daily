@@ -298,6 +298,7 @@ icon、顏色可以跟這些內部值不一樣（例如 `me` 顯示成「承承�
    （值都自己記住，不要寫進任何程式碼或 commit 裡）：
    - `PASSWORD` — 網頁前端的密碼
    - `DISCORD_WEBHOOK_URL` — 每日通知要發到的 Discord 頻道 Webhook 網址（頻道設定 → 整合 → Webhook）。拿到的人都能發訊息到頻道，當密碼保管
+   - `BOT_KEY` — Discord Bot 查詢用的密鑰（見下方「Discord Bot」），不是 Discord 的 Bot Token
    - `LINE_TOKEN` — LINE Messaging API 的 channel access token
    - `LINE_MY_ID` — 你的 LINE 使用者 ID
    - `LINE_WIFE_ID` — 太太的 LINE 使用者 ID
@@ -351,7 +352,7 @@ Repo 的 Settings → Pages → Source 選 `main` 分支 `/ (root)`，存檔後�
 | 項目 | 在哪裡 | 要做什麼 |
 |---|---|---|
 | 後端網址 | [shared.js](shared.js) 最上面的 `WEBAPP_URL` | 換成你自己部署出來的 `.../exec`（步驟 4）。不換就會連到別人的後端 |
-| Script Properties | Apps Script「指令碼屬性」 | 至少設 `PASSWORD`；要桌布頁再設 `WALLPAPER_TOKEN`；要每日通知再設 `DISCORD_WEBHOOK_URL`，或 `LINE_TOKEN`／`LINE_MY_ID`／`LINE_WIFE_ID`（都沒設就不會發通知）；不需要的功能（`CHALLENGE_*`、`CALENDAR_ID`）不設 = 功能關閉 |
+| Script Properties | Apps Script「指令碼屬性」 | 至少設 `PASSWORD`；要桌布頁再設 `WALLPAPER_TOKEN`；要每日通知再設 `DISCORD_WEBHOOK_URL`，或 `LINE_TOKEN`／`LINE_MY_ID`／`LINE_WIFE_ID`（都沒設就不會發通知）；要 Discord 的 `/行程` 再設 `BOT_KEY`；不需要的功能（`CHALLENGE_*`、`CALENDAR_ID`）不設 = 功能關閉 |
 | 練字／語言的連結 | [app.js](app.js) 的 `LINGO_URL` | 指向原作者的英日語練習站。沒有自己的就把它指到你想連的網址，或到 `app.js` 用到 `LINGO_URL` 的地方（習慣列的「字」「語」連結）拿掉 |
 
 ### 家人與寵物名字
@@ -437,6 +438,7 @@ Repo 目前是公開的（免費方案的 Pages 需要），所以**原始碼與
 （健康數值、帳單、密碼、網址以外的金鑰）：資料只存在 Google Sheet，程式碼只放邏輯。
 一次性搬移／匯入資料的函式跑完就整段刪掉，不要留在 `Code.gs` 裡 commit。
 另有唯讀的 `WALLPAPER_TOKEN`（只給鎖定畫面桌布頁，見下方「鎖定畫面桌布」），外洩也只能讀到當月行程與今日未完成習慣。
+Discord Bot 用的 `BOT_KEY` 同樣是獨立密鑰，只能呼叫 `getBotSchedule`，外洩也只能讀到行程。
 
 ## 鎖定畫面桌布（wallpaper.html）
 
@@ -479,6 +481,22 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 兩邊的行程會疊在同一個畫面、不同顏色，有重疊一眼看得到。之後如果公司允許對外共用「只顯示忙碌／空閒」，
 有兩個可以再加的做法：把「承日常」以只顯示忙碌的方式共用給工作帳號；或讓 App 讀取公司行事曆的忙碌／空閒（不存任何內容）在新增行程時提示衝突。
 **第二階段**（還沒做）：唯讀讀取 Google 行事曆（Dean 指定的幾個行事曆 ID）顯示在首頁日曆，排除本 App 同步出去的事件。
+
+## Discord Bot（`discord-worker/`）
+
+在 Discord 伺服器打 `/行程` 查今天，`/行程 日期:2027-01-05` 查那一天（日期只收這種格式）。回覆在頻道裡，兩人都看得到；內容跟每日通知同一套（`scheduleLines_`：排除只記帳、展開循環行程；不含旅遊），分「一起／承承／君君」三段。
+
+流程：Discord → Cloudflare Worker（`discord-worker/worker.mjs`）→ Apps Script `getBotSchedule` → Sheet。Apps Script 讀不到 Discord 的簽章標頭，所以要有 Worker 這一層：驗簽章、只放行兩人的使用者 ID、3 秒內先回「處理中」，查到再補上內容。
+
+設定（Bot 已加入伺服器、Worker 已建立之後）：
+
+1. 產生一串長亂碼當 `BOT_KEY`（例如 `openssl rand -hex 32`），存進 Apps Script 指令碼屬性，`Code.gs` 重新部署。
+2. Cloudflare Worker → Edit code，貼上整份 `discord-worker/worker.mjs` → Deploy。
+3. Worker → Settings → Variables and Secrets，加上這五個（值不進 repo）：`DISCORD_PUBLIC_KEY`、`USER_ME`、`USER_WIFE`、`APPS_SCRIPT_URL`（同 `shared.js` 的 `WEBAPP_URL`）、`BOT_KEY`（選 Secret，跟第 1 步相同）。
+4. Discord Developer Portal → General Information → Interactions Endpoint URL 填 Worker 網址並儲存；Discord 會當場驗證，前三步沒做好會存不了。
+5. `node scripts/register-discord-commands.mjs`，照提示貼 Bot Token。指令的名稱、說明或參數改了才要重跑。
+
+改了 `worker.mjs` 要重做第 2 步，push 不會自動部署。
 
 ## 練字字帖
 

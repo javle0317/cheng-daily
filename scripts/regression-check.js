@@ -26,7 +26,7 @@ function loadFrontend(files, cutAt, fixedNow) {
     document: stub, window: {}, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
     addEventListener() {}, dispatchEvent() {}, CustomEvent: class {},
     location: stub, performance: { now: () => 0 }, console, URL, fetch: () => Promise.reject(new Error("no network in tests")),
-    setTimeout, clearTimeout, Intl, Date: fixedNow ? class extends Date { constructor(...a) { super(...(a.length ? a : [fixedNow])); } static now() { return new Date(fixedNow).getTime(); } } : Date, Math, JSON, Set, Map, Promise, Object, Array, String, Number,
+    requestAnimationFrame() {}, setTimeout, clearTimeout, Intl, Date: fixedNow ? class extends Date { constructor(...a) { super(...(a.length ? a : [fixedNow])); } static now() { return new Date(fixedNow).getTime(); } } : Date, Math, JSON, Set, Map, Promise, Object, Array, String, Number,
   };
   ctx.window = ctx;
   vm.createContext(ctx);
@@ -1152,6 +1152,25 @@ console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）
   check("超過 Discord 單則上限會切成多則，行程不漏", many.discord.length > 1 && many.discord.every(m => m.content.length <= 2000) && Array.from({ length: 60 }, (_, i) => all.includes(`行程${i}號`)).every(Boolean));
 }
 
+console.log("後端：Discord /行程（getBotSchedule）");
+check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wpPost({ action: "getBotSchedule", password: "secret", date: "2026-12-28" }).error === "unauthorized" && wpPost({ action: "getBotSchedule", botKey: "bad" }).error === "unauthorized" && wpPost({ action: "getData", botKey: "secret" }).error === "unauthorized");
+{
+  const sheets = {
+    Events: [{ date: "2026-12-28", owner: "林萌", title: "回診", time: "10:00" }, { date: "2026-12-28", owner: "me", title: "記帳", hideFromCalendar: true }],
+    RecurringEvents: [{ id: "r1", owner: "wife", title: "瑜珈", time: "20:00", frequency: "weekly", dayOfWeek: 1 }],
+    RecurringExceptions: [{ recurringId: "r1", date: "2027-01-04" }],
+  };
+  const ctx = vm.createContext(Object.assign({ console, Date, JSON }, gs));
+  vm.runInContext(read("apps-script/Code.gs"), ctx, { filename: "Code.gs" });
+  ctx.getSheet = name => name;
+  ctx.sheetToObjects = name => sheets[name];
+  const ask = date => out(ctx.doPost({ postData: { contents: JSON.stringify({ action: "getBotSchedule", botKey: "secret", date }) } }));
+  const day = ask("2026-12-28").data.messages.join();
+  check("/行程：標題有星期、含寵物與循環行程、不含只記帳", day.includes("行程 2026-12-28（一）") && day.includes("林萌：回診") && day.includes("瑜珈") && !day.includes("記帳"), day);
+  check("/行程：循環行程略過的那天 → 沒有行程", ask("2027-01-04").data.messages.join().includes("這天沒有行程"));
+  check("/行程：日期格式錯 → 失敗", ask("明天").ok === false);
+}
+
 console.log("後端：登記體組成自動幫週活動習慣打卡");
 {
   const realUtilities = be.Utilities, realGetSheet = be.getSheet, realToObjects = be.sheetToObjects;
@@ -1850,5 +1869,45 @@ console.log("訓練：P2–P4 review 修正（改期、逐步模式、首頁標�
   check("逐步模式：提早結束時，正在做的動作（做了 30 秒）與有選穩不穩的動作都不算跳過；沒碰的才算", P("trPlayer.items.A2.skipped") === false && P("trPlayer.items.A3.skipped") === false && P("trPlayer.items.A5.skipped") === true);
 }
 
-console.log(failed ? `\n${failed} 項失敗` : "\n全部通過");
-process.exit(failed ? 1 : 0);
+async function checkDiscordWorker() {
+  console.log("Discord Worker：簽章、權限、日期、回覆");
+  const w = await import("../discord-worker/worker.mjs");
+  const keys = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const env = {
+    DISCORD_PUBLIC_KEY: Buffer.from(await crypto.subtle.exportKey("raw", keys.publicKey)).toString("hex"),
+    USER_ME: "1", USER_WIFE: "2", APPS_SCRIPT_URL: "https://backend.test/exec", BOT_KEY: "k",
+  };
+  const realFetch = globalThis.fetch;
+  // 送一個互動進 Worker，回傳它的回應與對外請求
+  const send = async (payload, { tamper = false, backend = { ok: true, data: { messages: ["A", "B"] } } } = {}) => {
+    const body = JSON.stringify(payload), ts = "1700000000", sent = [], jobs = [];
+    const sig = Buffer.from(await crypto.subtle.sign({ name: "Ed25519" }, keys.privateKey, Buffer.from(ts + body))).toString("hex");
+    globalThis.fetch = async (url, o) => {
+      sent.push({ url: String(url), method: o.method, body: JSON.parse(o.body) });
+      return String(url).startsWith(env.APPS_SCRIPT_URL) ? Response.json(backend) : new Response("{}");
+    };
+    try {
+      const res = await w.default.fetch(new Request("https://w.test", { method: "POST", body: tamper ? body + " " : body, headers: { "X-Signature-Ed25519": sig, "X-Signature-Timestamp": ts } }), env, { waitUntil: p => jobs.push(p) });
+      await Promise.all(jobs);
+      return { status: res.status, json: res.status === 200 ? await res.json() : null, sent };
+    } finally { globalThis.fetch = realFetch; }
+  };
+  const cmd = (id, date) => ({ type: 2, application_id: "app", token: "tok", member: { user: { id } }, data: { name: "行程", options: date === undefined ? [] : [{ name: "日期", value: date }] } });
+  const unsigned = await w.default.fetch(new Request("https://w.test", { method: "POST", body: "{}" }), env, {});
+  check("簽章：沒有簽章或內容被改過 → 401", unsigned.status === 401 && (await send({ type: 1 }, { tamper: true })).status === 401);
+  check("Discord 檢查網址（PING）→ PONG", (await send({ type: 1 })).json.type === 1);
+  const stranger = await send(cmd("999"));
+  check("其他人 → 拒絕，且不碰後端", stranger.json.data.content.includes("沒有使用權限") && stranger.json.data.flags === 64 && stranger.sent.length === 0);
+  const good = await send(cmd("2", "2027-01-05"));
+  check("查詢：先回處理中，帶 BOT_KEY 查那天，第一則改原訊息、其餘另發", good.json.type === 5 && good.sent[0].body.date === "2027-01-05" && good.sent[0].body.botKey === "k" && good.sent[1].method === "PATCH" && good.sent[1].body.content === "A" && good.sent[2].method === "POST" && good.sent[2].body.content === "B", good.sent);
+  check("沒填日期＝台北的今天（UTC 16:00 起算隔天）", (await send(cmd("1"))).sent[0].body.date === w.taipeiToday() && w.taipeiToday(new Date("2026-12-31T16:00:00Z")) === "2027-01-01");
+  const bad = await send(cmd("1", "明天"));
+  check("日期只收 2027-01-05 格式，不存在的日期也擋", bad.json.type === 4 && bad.sent.length === 0 && w.parseDay("2027-02-30", "x") === null && w.parseDay("2027-13-01", "x") === null && w.parseDay("2027/1/5", "x") === null && w.parseDay(" 2028-02-29 ", "x") === "2028-02-29");
+  const denied = await send(cmd("1"), { backend: { ok: false, error: "unauthorized" } });
+  check("後端拒絕 → 頻道裡看得到原因", denied.sent[1].body.content.includes("BOT_KEY"));
+}
+
+checkDiscordWorker().catch(err => check("Discord Worker 檢查執行失敗：" + err.message, false)).then(() => {
+  console.log(failed ? `\n${failed} 項失敗` : "\n全部通過");
+  process.exit(failed ? 1 : 0);
+});

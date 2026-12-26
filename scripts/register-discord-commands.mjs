@@ -1,0 +1,43 @@
+// 把斜線指令註冊到 Discord 伺服器：node scripts/register-discord-commands.mjs
+// 指令的名稱、說明或參數改了才要重跑。Bot Token 在提示時貼上，不顯示也不存檔。
+import readline from "node:readline";
+import { Writable } from "node:stream";
+
+const COMMANDS = [
+  {
+    name: "行程",
+    description: "查某一天的行程",
+    options: [{ type: 3, name: "日期", description: "格式 2027-01-05，不填＝今天", required: false }],
+  },
+];
+
+function askToken() {
+  process.stdout.write("貼上 Bot Token 後按 Enter（畫面不會顯示）：");
+  const muted = new Writable({ write: (chunk, enc, done) => done() });
+  const rl = readline.createInterface({ input: process.stdin, output: muted, terminal: true });
+  return new Promise(resolve => rl.question("", answer => { rl.close(); console.log(); resolve(answer.trim()); }));
+}
+
+async function api(token, method, path, body) {
+  const res = await fetch("https://discord.com/api/v10" + path, {
+    method,
+    headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json", "User-Agent": "DiscordBot (https://discord.com, 1.0)" },
+    body: body && JSON.stringify(body),
+  });
+  if (res.status === 401) throw new Error("Bot Token 不正確（到 Developer Portal 的 Bot 頁重設後再試）");
+  if (!res.ok) throw new Error(`Discord 回應 ${res.status}：${await res.text()}`);
+  return res.json();
+}
+
+try {
+  const token = await askToken();
+  if (!token) throw new Error("沒有輸入 Bot Token");
+  const app = await api(token, "GET", "/applications/@me");
+  const guilds = await api(token, "GET", "/users/@me/guilds");
+  if (guilds.length !== 1) throw new Error(`Bot 應該只在一個伺服器裡，目前是 ${guilds.length} 個`);
+  const done = await api(token, "PUT", `/applications/${app.id}/guilds/${guilds[0].id}/commands`, COMMANDS);
+  console.log(`已註冊到「${guilds[0].name}」：${done.map(c => "/" + c.name).join("、")}`);
+} catch (err) {
+  console.error("失敗：" + err.message);
+  process.exitCode = 1;
+}

@@ -5,6 +5,7 @@
  *   PASSWORD         網頁前端的密碼
  *   WALLPAPER_TOKEN  桌布頁專用的唯讀 token，只能呼叫 getWallpaperData
  *   DISCORD_WEBHOOK_URL  每日行程通知要發到的 Discord 頻道 Webhook（沒設就走 LINE）
+ *   BOT_KEY          Discord Bot（discord-worker/）專用的密鑰，只能呼叫 getBotSchedule；不是 Discord 的 Bot Token
  *   LINE_TOKEN       LINE Messaging API 的 channel access token（Discord 沒設或發送失敗時用）
  *   LINE_MY_ID / LINE_WIFE_ID  兩人的 LINE 使用者 ID
  *   CHALLENGE_URL / CHALLENGE_PLAYER / CHALLENGE_PIN  每日運動挑戰站的網址、玩家名稱、密碼
@@ -100,6 +101,12 @@ function handleRequest(p) {
       var wt = PropertiesService.getScriptProperties().getProperty("WALLPAPER_TOKEN");
       if (!wt || p.token !== wt) return respond({ ok: false, error: "unauthorized" });
       return respond({ ok: true, data: getWallpaperData_() });
+    }
+    // Discord Bot 專用：只認 BOT_KEY（不能用來呼叫其他動作），使用者身分由 discord-worker 檢查。
+    if (p.action === "getBotSchedule") {
+      var bk = PropertiesService.getScriptProperties().getProperty("BOT_KEY");
+      if (!bk || p.botKey !== bk) return respond({ ok: false, error: "unauthorized" });
+      return respond({ ok: true, data: getBotSchedule_(p.date) });
     }
     var stored = PropertiesService.getScriptProperties().getProperty("PASSWORD");
     if (!stored || p.password !== stored) {
@@ -349,7 +356,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-26.1";
+var BACKEND_VERSION = "2026-12-26.2";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -1523,57 +1530,64 @@ function completeChallenge() {
 function sendDailyNotifications() {
   var props = PropertiesService.getScriptProperties();
   var todayStr = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
-  var events = sheetToObjects(getSheet("Events")).filter(function (e) {
-    return e.date === todayStr;
-  });
-
-  events = events.filter(function (e) { return !e.hideFromCalendar; });
-
-  var todayDate = new Date(todayStr + "T00:00:00");
-  var skippedToday = {};
-  sheetToObjects(getSheet("RecurringExceptions")).forEach(function (ex) {
-    if (ex.date === todayStr) skippedToday[ex.recurringId] = true;
-  });
-  var recurringToday = sheetToObjects(getSheet("RecurringEvents"))
-    .filter(function (r) { return matchesRecurringRule_(r, todayDate, todayStr) && !skippedToday[r.id]; })
-    .map(function (r) {
-      return { date: todayStr, owner: r.owner, time: r.time, endTime: r.endTime, title: r.title, notes: r.notes };
-    });
-  events = events.concat(recurringToday);
-
-  // 寵物與共同事件合併後再依時間排序（全天在前）
-  var isShared = function (e) { return PET_NAMES.indexOf(e.owner) !== -1 || e.owner === "shared"; };
-  var sharedLines = sortEventsByTime_(events.filter(isShared)).map(formatEventLine_);
-  var meLines = sortEventsByTime_(events.filter(function (e) { return e.owner === "me"; })).map(formatEventLine_);
-  var wifeLines = sortEventsByTime_(events.filter(function (e) { return e.owner === "wife"; })).map(formatEventLine_);
-
-  if (!sharedLines.length && !meLines.length && !wifeLines.length) {
+  var lines = scheduleLines_(todayStr);
+  if (!lines.shared.length && !lines.me.length && !lines.wife.length) {
     Logger.log("今天沒有行程，不發通知");
     return;
   }
 
   var webhookUrl = props.getProperty("DISCORD_WEBHOOK_URL");
   if (webhookUrl) {
-    if (sendDiscord_(webhookUrl, discordDailyMessages_(todayStr, sharedLines, meLines, wifeLines))) return;
+    if (sendDiscord_(webhookUrl, discordScheduleMessages_("每日提醒 " + todayStr, lines))) return;
     Logger.log("Discord 發送失敗，改用 LINE");
   }
-  var sentByLine = sendDailyLine_(props, todayStr, sharedLines, meLines, wifeLines);
+  var sentByLine = sendDailyLine_(props, todayStr, lines.shared, lines.me, lines.wife);
   // 兩邊都沒送出就讓這次執行失敗，Apps Script 才會寄失敗通知
   if (webhookUrl && !sentByLine) throw new Error("每日通知沒有送出：Discord 發送失敗，LINE 也沒有設定");
+}
+
+// 某天的行程文字（排除 hideFromCalendar、展開循環規則並略過例外），每日通知與 Discord 的 /行程 共用。
+// 寵物併在 shared；各組依時間排序，全天在前。
+function scheduleLines_(dateStr) {
+  var dateObj = new Date(dateStr + "T00:00:00");
+  var skipped = {};
+  sheetToObjects(getSheet("RecurringExceptions")).forEach(function (ex) {
+    if (ex.date === dateStr) skipped[ex.recurringId] = true;
+  });
+  var events = sheetToObjects(getSheet("Events")).filter(function (e) {
+    return e.date === dateStr && !e.hideFromCalendar;
+  }).concat(sheetToObjects(getSheet("RecurringEvents")).filter(function (r) {
+    return matchesRecurringRule_(r, dateObj, dateStr) && !skipped[r.id];
+  }));
+  var linesOf = function (test) { return sortEventsByTime_(events.filter(test)).map(formatEventLine_); };
+  return {
+    shared: linesOf(function (e) { return e.owner === "shared" || PET_NAMES.indexOf(e.owner) !== -1; }),
+    me: linesOf(function (e) { return e.owner === "me"; }),
+    wife: linesOf(function (e) { return e.owner === "wife"; }),
+  };
+}
+
+function getBotSchedule_(date) {
+  var dateStr = String(date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) throw new Error("日期格式錯誤");
+  var lines = scheduleLines_(dateStr);
+  var title = "行程 " + dateStr + "（" + "日一二三四五六".charAt(calWeekday_(dateStr)) + "）";
+  var empty = !lines.shared.length && !lines.me.length && !lines.wife.length;
+  return { messages: empty ? ["**" + title + "**\n\n這天沒有行程"] : discordScheduleMessages_(title, lines) };
 }
 
 // Discord 一則上限 2000 字，超過就在行程之間切開
 var DISCORD_MAX_CHARS = 1900;
 
-function discordDailyMessages_(todayStr, sharedLines, meLines, wifeLines) {
+function discordScheduleMessages_(title, lines) {
   var blocks = [];
-  [["shared", sharedLines], ["me", meLines], ["wife", wifeLines]].forEach(function (group) {
-    group[1].forEach(function (line, i) {
-      blocks.push((i === 0 ? "**【" + CAL_OWNER_LABELS[group[0]] + "】**\n" : "") + line);
+  ["shared", "me", "wife"].forEach(function (owner) {
+    lines[owner].forEach(function (line, i) {
+      blocks.push((i === 0 ? "**【" + CAL_OWNER_LABELS[owner] + "】**\n" : "") + line);
     });
   });
   var messages = [];
-  var current = "**每日提醒 " + todayStr + "**";
+  var current = "**" + title + "**";
   blocks.forEach(function (block) {
     var text = block.length > DISCORD_MAX_CHARS ? block.slice(0, DISCORD_MAX_CHARS - 1) + "…" : block;
     if (current.length + 2 + text.length > DISCORD_MAX_CHARS) {
