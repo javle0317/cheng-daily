@@ -1119,7 +1119,8 @@ console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）
       PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null }) },
       UrlFetchApp: { fetch: (url, o) => {
         const body = JSON.parse(o.payload);
-        if (url !== HOOK) { r.line.push(body); return; }
+        if (url === "https://api.line.me/v2/bot/message/push") { r.line.push(body); return; }
+        if (url !== HOOK) throw new Error("不該呼叫的網址 " + url);
         r.discord.push(body);
         const code = codes.length ? codes.shift() : 204;
         if (code === "throw") throw new Error("Address unavailable: " + url);
@@ -1147,7 +1148,11 @@ console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）
   const gone = run({ DISCORD_WEBHOOK_URL: HOOK }, EVENTS, [404]);
   check("Webhook 失效（404）不重試；LINE 也沒設就讓執行失敗", gone.discord.length === 1 && gone.error.includes("沒有送出") && !gone.error.includes("hook-secret"));
   const lineOnly = run(LINE, EVENTS);
-  check("沒設 Discord → 只走 LINE，個人行程只發給本人", lineOnly.discord.length === 0 && lineOnly.line.length === 4 && !lineOnly.line.filter(m => m.to === "wife").some(m => m.messages[0].text.includes("早的事")));
+  // 每一則 LINE：收件人＋包含哪些行程
+  const TITLES = ["一起的事", "早的事", "晚的事", "太太的事"];
+  const lineMap = r => r.line.map(m => m.to + ":" + TITLES.filter(t => m.messages[0].text.includes(t)).join("+")).sort().join(" ");
+  const LINE_EXPECTED = ["my:一起的事", "my:早的事+晚的事", "wife:一起的事", "wife:太太的事"].sort().join(" ");
+  check("LINE（沒設 Discord、或 Discord 失敗）：共同行程發兩人，個人行程只發給本人", lineOnly.discord.length === 0 && lineMap(lineOnly) === LINE_EXPECTED && lineMap(down) === LINE_EXPECTED, [lineMap(lineOnly), lineMap(down)]);
   const many = run({ DISCORD_WEBHOOK_URL: HOOK }, Array.from({ length: 60 }, (_, i) => ({ date: "2026-12-28", owner: "me", title: `行程${i}號` + "長".repeat(80), time: "" })));
   const all = many.discord.map(m => m.content).join("\n");
   check("超過 Discord 單則上限會切成多則，行程不漏", many.discord.length > 1 && many.discord.every(m => m.content.length <= 2000) && Array.from({ length: 60 }, (_, i) => all.includes(`行程${i}號`)).every(Boolean));
@@ -1212,6 +1217,35 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
     { action: "addBotEvent", title: "x", date: "2027-02-30", owner: "me" }, { action: "addBotEvent", title: "x", date: "2027-01-05", time: "25:00", owner: "me" },
     { action: "addBotEvent", title: "x", date: "2027-01-05", owner: "路人" }, { action: "addBotEvent", title: " ", date: "2027-01-05", owner: "me" },
     { action: "addBotTrip", title: "x", date: "2027-01-05", endDate: "2027-01-04", owner: "me" }].every(o => add(o).ok === false) && rows.length === n);
+}
+
+{
+  // 每個屬性給不同的值，才驗得出有沒有讀對密鑰
+  const ctx = vm.createContext(Object.assign({ console, Date, JSON }, gs, { PropertiesService: { getScriptProperties: () => ({ getProperty: k => "值-" + k }) } }));
+  vm.runInContext(read("apps-script/Code.gs"), ctx, { filename: "Code.gs" });
+  ctx.dispatch_ = ctx.dispatchBot_ = () => ctx.respond({ ok: true });
+  const ok = o => out(ctx.doPost({ postData: { contents: JSON.stringify(o) } })).ok;
+  check("BOT_KEY 與 PASSWORD 是兩把不同的密鑰，互相不能代替", ctx.BOT_ACTIONS.every(action => ok({ action, botKey: "值-BOT_KEY" }) && !ok({ action, botKey: "值-PASSWORD" }) && !ok({ action, password: "值-PASSWORD" })) && ok({ action: "getData", password: "值-PASSWORD" }) && !ok({ action: "getData", password: "值-BOT_KEY" }) && !ok({ action: "getData", botKey: "值-BOT_KEY" }));
+}
+{
+  // 用假分頁跑真正的 getSleepData／writeSleep_
+  const ctx = vm.createContext(Object.assign({ console, Date, JSON }, gs));
+  vm.runInContext(read("apps-script/Code.gs"), ctx, { filename: "Code.gs" });
+  const grid = [[...ctx.SLEEP_HEADERS]];
+  const sheet = {
+    getDataRange: () => ({ getValues: () => grid.map(r => [...r]) }), getLastRow: () => grid.length,
+    getRange: (r, c) => ({ setNumberFormat() {}, setValues: v => { grid[r - 1] = grid[r - 1] || []; v[0].forEach((x, i) => { grid[r - 1][c - 1 + i] = x; }); } }),
+  };
+  ctx.ensureSheet = () => sheet;
+  ctx.markHabitProgress_ = () => {};
+  const post = o => out(ctx.doPost({ postData: { contents: JSON.stringify({ action: "addBotSleep", botKey: "secret", bedtime: "23:30", wakeTime: "07:00", cpap: "yes", quality: "4", ...o }) } }));
+  const row = i => Object.fromEntries(ctx.SLEEP_HEADERS.map((h, c) => [h, grid[i][c]]));
+  post({ date: "2027-01-04" });
+  post({ date: "2027-01-05" });
+  grid[2][ctx.SLEEP_HEADERS.indexOf("energy")] = 6;
+  grid[2][ctx.SLEEP_HEADERS.indexOf("nap")] = false;
+  post({ date: "2027-01-05", wakeTime: "08:00", quality: "2" });
+  check("/睡眠 實際寫入：不同天各一列；同一天再送是覆蓋那一列、不動別天，讀回既有的精神與沒打瞌睡", grid.length === 3 && row(1).date === "2027-01-04" && row(1).wakeTime === "07:00" && row(2).wakeTime === "08:00" && row(2).hours === 8.5 && row(2).quality === 2 && row(2).energy === 6 && row(2).nap === false, grid);
 }
 
 console.log("後端：登記體組成自動幫週活動習慣打卡");
@@ -1944,7 +1978,7 @@ async function checkDiscordWorker() {
   const stranger = await send(cmd("999"));
   check("其他人 → 拒絕，且不碰後端", stranger.json.data.content.includes("沒有使用權限") && stranger.json.data.flags === 64 && stranger.sent.length === 0);
   const good = await send(cmd("2", "2027-01-05"));
-  check("查詢：先回處理中，帶 BOT_KEY 查那天，第一則改原訊息、其餘另發", good.json.type === 5 && good.sent[0].body.date === "2027-01-05" && good.sent[0].body.botKey === "k" && good.sent[1].method === "PATCH" && good.sent[1].body.content === "A" && good.sent[2].method === "POST" && good.sent[2].body.content === "B", good.sent);
+  check("查詢：先回處理中，回覆整個頻道都看得到，帶 BOT_KEY 查那天，第一則改原訊息、其餘另發", good.json.type === 5 && !good.json.data?.flags && good.sent[1].url.endsWith("/webhooks/app/tok/messages/@original") && good.sent[2].url.endsWith("/webhooks/app/tok") && good.sent.slice(1).every(r => !(r.body.flags & 64)) && good.sent[0].body.date === "2027-01-05" && good.sent[0].body.botKey === "k" && good.sent[1].method === "PATCH" && good.sent[1].body.content === "A" && good.sent[2].method === "POST" && good.sent[2].body.content === "B", good.sent);
   check("沒填日期＝台北的今天（UTC 16:00 起算隔天）", (await send(cmd("1"))).sent[0].body.date === w.taipeiToday() && w.taipeiToday(new Date("2026-12-31T16:00:00Z")) === "2027-01-01");
   const bad = await send(cmd("1", "明天"));
   check("日期只收 2027-01-05 格式，不存在的日期也擋", bad.json.type === 4 && bad.sent.length === 0 && w.parseDay("2027-02-30") === null && w.parseDay("2027-13-01") === null && w.parseDay("2027/1/5") === null && w.parseDay(" 2028-02-29 ") === "2028-02-29");
@@ -1993,6 +2027,13 @@ async function checkDiscordWorker() {
   const badPulse = [];
   for (const pulse of ["", "7", "abc"]) badPulse.push(await send(dm("1", bpSubmit({ ...bpValues, pulse }))));
   check("/血壓：脈搏必填（跟網頁一致）且要在合理範圍", badPulse.every(r => r.sent.length === 0 && r.json.data.content.includes("脈搏")));
+  const accepts = f => { try { f(); return true; } catch { return false; } };
+  const edges = [[29, 25], [30, 20], [30, 19], [300, 200], [301, 200], [250, 201]];
+  check("血壓範圍：Worker 跟後端 addBloodPressureReading 的上下限一致", edges.every(([s, d]) => !!w.parseBloodPressure(`${s}/${d}`) === accepts(() => {
+    const src = String(be.addBloodPressureReading);
+    const range = label => { const m = new RegExp(label + '", \\{ int: true, min: (\\d+), max: (\\d+)').exec(src); return { int: true, min: +m[1], max: +m[2] }; };
+    be.numArg_(s, "收縮壓", range("收縮壓")); be.numArg_(d, "舒張壓", range("舒張壓"));
+  })));
   check("血壓解析", JSON.stringify(w.parseBloodPressure("111 77")) === '{"systolic":111,"diastolic":77}' && ["11177", "111", "111/", "400/80", "80/80", "111/77/66", "abc"].every(t => w.parseBloodPressure(t) === null));
   const def = t => JSON.stringify(w.bloodPressureDefaults(new Date(t)));
   check("/血壓 預填（台北時間）：早上＝起床、晚上＝睡前、凌晨＝昨天睡前", def("2027-01-04T23:00:00Z") === '{"date":"2027-01-05","period":"morning"}' && def("2027-01-05T14:00:00Z") === '{"date":"2027-01-05","period":"evening"}' && def("2027-01-05T17:00:00Z") === '{"date":"2027-01-05","period":"evening"}');
@@ -2005,7 +2046,15 @@ async function checkDiscordWorker() {
   const slBad = await send(dm("1", slSubmit({ ...slValues, wakeTime: "2560" })));
   const slAgain = await send(dm("1", { type: 3, data: { custom_id: slBad.json.data.components[0].components[0].custom_id }, message: { embeds: slBad.json.data.embeds } }));
   check("/睡眠：填錯重送，只有起床時間留空、選過的選項保留", slBad.sent.length === 0 && JSON.stringify(fieldsOf(slAgain)) === JSON.stringify({ date: "2027-01-05", bedtime: "130", cpap: "no", quality: "3" }), slAgain.json);
-  check("/睡眠：超過 16 小時、上床＝起床都擋；太太或伺服器裡拒絕", (await send(dm("1", slSubmit({ ...slValues, wakeTime: "1800" })))).sent.length === 0 && (await send(dm("1", slSubmit({ ...slValues, wakeTime: "0130" })))).sent.length === 0 && (await send(dm("2", slSubmit(slValues)))).sent.length === 0 && (await send(dm("1", { ...slSubmit(slValues), guild_id: "g" }))).sent.length === 0);
+  check("/睡眠：上床＝起床在 Worker 就擋；時數上限交給後端判斷", (await send(dm("1", slSubmit({ ...slValues, wakeTime: "0130" })))).sent.length === 0 && (await send(dm("1", slSubmit({ ...slValues, wakeTime: "1800" })))).sent[0].body.wakeTime === "18:00");
+  const slRefused = [];
+  for (const p of [{ type: 2, data: { name: "睡眠" } }, slSubmit(slValues), { type: 3, data: { custom_id: "retry:sleep:date" }, message: { embeds: [] } }]) { slRefused.push(await send(dm("2", p))); slRefused.push(await send(dm("1", { ...p, guild_id: "g" }))); }
+  check("/睡眠：太太、或在伺服器裡 → 指令、送表單、按鈕都拒絕且不碰後端", slRefused.length === 6 && slRefused.every(r => r.json.type === 4 && r.json.data.flags === 64 && r.sent.length === 0));
+  const late = await send(dm("1", slSubmit(slValues)), { backend: { ok: false, error: "Error: 睡眠時數不合理" } });
+  const lateRetry = late.sent[2].body;
+  const lateAgain = await send(dm("1", { type: 3, data: { custom_id: lateRetry.components[0].components[0].custom_id }, message: { embeds: lateRetry.embeds } }));
+  check("後端擋下 → 說明原因，另附只有本人看得到的重送按鈕，內容全部帶回", late.sent.length === 3 && late.sent[1].body.content === "⚠️ 睡眠時數不合理" && !late.sent[1].body.embeds && late.sent[2].method === "POST" && lateRetry.flags === 64 && JSON.stringify(fieldsOf(lateAgain)) === JSON.stringify({ ...slValues }), late.sent);
+  check("沒收到回應或密鑰不符時不附重送按鈕（可能已寫入，或重送也沒用）", (await send(dm("1", slSubmit(slValues)), { backend: "down" })).sent.length === 2 && (await send(dm("1", slSubmit(slValues)), { backend: { ok: false, error: "unauthorized" } })).sent.length === 2);
   check("其他人送表單 → 拒絕", (await submit("999", "event", evForm)).sent.length === 0);
   check("新增時後端沒回應 → 請人先查，不叫人直接重試", (await submit("1", "event", evForm, { backend: "down" })).sent[1].body.content.includes("先用 /行程 查"));
   const range = t => JSON.stringify(w.parseTimeRange(t));

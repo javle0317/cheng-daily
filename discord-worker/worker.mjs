@@ -33,8 +33,8 @@ export default {
       : interaction.guild_id ? reply("這個指令請私訊 Bot 使用") : null);
 
     // Discord 要求 3 秒內回應，Apps Script 不一定來得及：先回「處理中」，有結果再補上
-    const later = params => {
-      ctx.waitUntil(runBackend(interaction, params, env));
+    const later = (params, retry) => {
+      ctx.waitUntil(runBackend(interaction, params, env, retry));
       return Response.json({ type: 5 });
     };
 
@@ -60,8 +60,10 @@ export default {
       if (refusal) return refusal;
       const values = formValues(interaction);
       const errors = form.check(values);
-      if (Object.keys(errors).length) return retryReply(interaction.data.custom_id, values, errors);
-      return later(form.params(values));
+      if (Object.keys(errors).length) {
+        return Response.json({ type: 4, data: retryMessage(interaction.data.custom_id, values, errors) });
+      }
+      return later(form.params(values), message => retryMessage(interaction.data.custom_id, values, { "": message }));
     }
 
     // 「修正後重送」按鈕
@@ -158,10 +160,8 @@ const FORMS = {
       if (!parseDay(date)) errors.date = "日期請用 2027-01-05 這種格式";
       if (!bed) errors.bedtime = "上床時間請用 2330 這種格式";
       if (!wake) errors.wakeTime = "起床時間請用 0830 這種格式";
-      if (bed && wake && !sleepLengthOk(bed, wake)) {
-        errors.bedtime = "睡眠超過 16 小時或等於 0，請確認上床與起床時間";
-        errors.wakeTime = "起床時間也請確認";
-      }
+      // 時數上限由後端判斷：它可能從網頁填過的實際入睡時間算，這裡不知道
+      if (bed && bed === wake) errors.wakeTime = "起床時間不能跟上床時間一樣";
       return errors;
     },
     params: ({ date, bedtime, wakeTime, cpap, quality }) => ({
@@ -204,15 +204,16 @@ function formValues(interaction) {
 }
 
 // Discord 不能在送出表單後直接再開表單，要由按鈕開。
+// errors 是 { 欄位 id: 說明 }，重開時那幾格留空；後端擋下時不知道是哪一格，id 用空字串＝全部帶回。
 // 填過的內容放在訊息的 embed 欄位，按按鈕時 Discord 會把訊息一起送回來，不用另外存。
-function retryReply(formId, values, errors) {
+function retryMessage(formId, values, errors) {
   const label = f => (f.options ? f.options.find(o => o[1] === values[f.id])?.[0] : values[f.id]);
-  return Response.json({ type: 4, data: {
+  return {
     flags: EPHEMERAL,
     content: "⚠️ 還沒新增：\n" + Object.values(errors).map(e => "• " + e).join("\n"),
     embeds: [{ fields: FORMS[formId].fields.filter(label).map(f => ({ name: f.label, value: label(f) })) }],
     components: [{ type: 1, components: [{ type: 2, style: 1, label: "修正後重送", custom_id: `retry:${formId}:${Object.keys(errors).join(",")}` }] }],
-  } });
+  };
 }
 
 function valuesFromMessage(formId, message) {
@@ -245,17 +246,20 @@ function hexToBytes(hex) {
   return Uint8Array.from(hex.match(/../g), h => parseInt(h, 16));
 }
 
-async function runBackend(interaction, params, env) {
-  let messages;
+// retry(說明) 產生「修正後重送」訊息；只有後端明確擋下（沒寫入）時才附
+async function runBackend(interaction, params, env, retry) {
+  let messages, retryData;
   try {
     messages = (await callBackend(env, params)).messages;
   } catch (err) {
     console.error(err.message);
     messages = [`⚠️ ${err.message}`];
+    if (err.rejected && retry) retryData = retry(err.message);
   }
   const webhook = `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}`;
-  await sendDiscord("PATCH", `${webhook}/messages/@original`, messages[0]);
-  for (const text of messages.slice(1)) await sendDiscord("POST", webhook, text);
+  await sendDiscord("PATCH", `${webhook}/messages/@original`, { content: messages[0] });
+  for (const text of messages.slice(1)) await sendDiscord("POST", webhook, { content: text });
+  if (retryData) await sendDiscord("POST", webhook, retryData);
 }
 
 async function callBackend(env, params) {
@@ -277,14 +281,14 @@ async function callBackend(env, params) {
   }
   if (json.ok) return json.data;
   if (json.error === "unauthorized") throw new Error("後端拒絕，請確認兩邊的 BOT_KEY 相同、Code.gs 已重新部署");
-  throw new Error(`後端沒有完成：${String(json.error).replace(/^Error: /, "")}`);
+  throw Object.assign(new Error(String(json.error).replace(/^Error: /, "")), { rejected: true });
 }
 
-async function sendDiscord(method, url, content) {
+async function sendDiscord(method, url, data) {
   const res = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content, flags: SUPPRESS_EMBEDS, allowed_mentions: { parse: [] } }),
+    body: JSON.stringify({ flags: SUPPRESS_EMBEDS, allowed_mentions: { parse: [] }, ...data }),
   });
   if (!res.ok) console.error(`Discord 回覆失敗，狀態碼 ${res.status}`); // 網址含 token，不記錄
 }
@@ -306,7 +310,7 @@ export function parseBloodPressure(input) {
   const m = /^(\d{2,3})(?:\s*\/\s*|\s+)(\d{2,3})$/.exec(String(input ?? "").normalize("NFKC").trim());
   if (!m) return null;
   const [systolic, diastolic] = [+m[1], +m[2]];
-  return systolic <= 300 && diastolic >= 20 && diastolic < systolic ? { systolic, diastolic } : null;
+  return systolic >= 30 && systolic <= 300 && diastolic >= 20 && diastolic <= 200 && diastolic < systolic ? { systolic, diastolic } : null;
 }
 
 // 冒號可省略："1900"、"900"、"11:00-1500"、"19-21" 都補成 HH:mm → { time, endTime }；
@@ -322,12 +326,6 @@ export function parseTimeRange(input) {
 
 function toHalfWidth(input) {
   return String(input ?? "").normalize("NFKC").replace(/\s/g, "");
-}
-
-// 跟 Code.gs 的 sleepHours_ 同一條規則：起床不晚於上床就算跨午夜，最多 16 小時
-function sleepLengthOk(bed, wake) {
-  const minutes = t => +t.slice(0, 2) * 60 + +t.slice(3);
-  return bed !== wake && (minutes(wake) - minutes(bed) + 1440) % 1440 <= 16 * 60;
 }
 
 function parseTime(text) {
