@@ -40,20 +40,25 @@ export default {
           const date = parseDay(interaction.data.options?.find(o => o.name === "日期")?.value || today);
           return date ? later({ action: "getBotSchedule", date }) : reply("日期請用 2027-01-05 這種格式，不填就是今天");
         }
-        case "新增行程": return Response.json(eventForm(today));
-        case "新增旅遊": return Response.json(tripForm(today));
+        case "新增行程": return openForm("event", { date: today });
+        case "新增旅遊": return openForm("trip", { date: today });
       }
       return reply("還不支援這個指令");
     }
 
     if (interaction.type === 5) {
-      const read = { event: readEvent, trip: readTrip }[interaction.data.custom_id];
-      if (!read) return reply("還不支援這個表單");
+      const form = FORMS[interaction.data.custom_id];
+      if (!form) return reply("還不支援這個表單");
       const values = formValues(interaction);
-      const { error, params } = read(values);
-      // 送出後表單就關了，把填過的內容還給使用者，不用重打
-      if (error) return reply(`⚠️ 沒有新增：${error}\n\n你剛才填的：\n${Object.values(values).filter(Boolean).join("\n")}`.slice(0, 1900));
-      return later(params);
+      const errors = form.check(values);
+      if (Object.keys(errors).length) return retryReply(interaction.data.custom_id, values, errors);
+      return later(form.params(values));
+    }
+
+    // 「修正後重送」按鈕
+    if (interaction.type === 3) {
+      const [kind, formId, badIds = ""] = interaction.data.custom_id.split(":");
+      if (kind === "retry" && FORMS[formId]) return openForm(formId, valuesFromMessage(formId, interaction.message), badIds.split(","));
     }
     return reply("還不支援這個操作");
   },
@@ -64,33 +69,68 @@ export default {
 // 值要跟 Code.gs 的 owner 一致（me／wife／shared 與 PET_NAMES）
 const OWNERS = [["一起", "shared"], ["承承", "me"], ["君君", "wife"], ["林萌", "林萌"], ["咪嚕", "咪嚕"]];
 
-function textField(id, label, { description, value, required = false, max, long = false } = {}) {
-  return { type: 18, label, description, component: { type: 4, custom_id: id, style: long ? 2 : 1, value, required, max_length: max } };
-}
+const TITLE = { id: "title", label: "標題", required: true, max: 200 };
+const OWNER = { id: "owner", label: "對象" };
+const NOTES = { id: "notes", label: "備註", max: 1000, long: true };
+const DATE_HINT = "格式 2027-01-05";
 
-function ownerField() {
-  const options = OWNERS.map(([label, value], i) => ({ label, value, default: i === 0 }));
-  return { type: 18, label: "對象", component: { type: 3, custom_id: "owner", options } };
-}
+// check 回傳 { 欄位 id: 錯誤說明 }，沒有錯就是空物件
+const FORMS = {
+  event: {
+    title: "新增行程",
+    fields: [
+      TITLE,
+      { id: "date", label: "日期", hint: DATE_HINT, required: true, max: 10 },
+      { id: "time", label: "時間", hint: "1900 或 1900-2030（冒號可省略），空白＝全天", max: 20 },
+      OWNER,
+      NOTES,
+    ],
+    check({ title, date, time }) {
+      const errors = {};
+      if (!title) errors.title = "標題不能空白";
+      if (!parseDay(date)) errors.date = "日期請用 2027-01-05 這種格式";
+      if (!parseTimeRange(time)) errors.time = "時間請用 1900 或 1900-2030，結束要晚於開始";
+      return errors;
+    },
+    params: ({ title, date, time, owner, notes }) => ({ action: "addBotEvent", title, date, ...parseTimeRange(time), owner, notes }),
+  },
+  trip: {
+    title: "新增旅遊／外宿",
+    fields: [
+      TITLE,
+      { id: "date", label: "開始日", hint: DATE_HINT, required: true, max: 10 },
+      { id: "endDate", label: "結束日", hint: "含當天，空白＝只有一天", max: 10 },
+      OWNER,
+      NOTES,
+    ],
+    check({ title, date, endDate }) {
+      const errors = {};
+      if (!title) errors.title = "標題不能空白";
+      if (!parseDay(date)) errors.date = "開始日請用 2027-01-05 這種格式";
+      if (endDate && !parseDay(endDate)) errors.endDate = "結束日請用 2027-01-05 這種格式";
+      else if (endDate && !errors.date && endDate < date) errors.endDate = "結束日不能早於開始日";
+      return errors;
+    },
+    params: ({ title, date, endDate, owner, notes }) => ({ action: "addBotTrip", title, date, endDate, owner, notes }),
+  },
+};
 
-function eventForm(today) {
-  return { type: 9, data: { custom_id: "event", title: "新增行程", components: [
-    textField("title", "標題", { required: true, max: 200 }),
-    textField("date", "日期", { description: "格式 2027-01-05", value: today, required: true, max: 10 }),
-    textField("time", "時間", { description: "19:00 或 19:00-20:30，空白＝全天", max: 20 }),
-    ownerField(),
-    textField("notes", "備註", { max: 1000, long: true }),
-  ] } };
-}
-
-function tripForm(today) {
-  return { type: 9, data: { custom_id: "trip", title: "新增旅遊／外宿", components: [
-    textField("title", "標題", { required: true, max: 200 }),
-    textField("date", "開始日", { description: "格式 2027-01-05", value: today, required: true, max: 10 }),
-    textField("endDate", "結束日", { description: "含當天，空白＝只有一天", max: 10 }),
-    ownerField(),
-    textField("notes", "備註", { max: 1000, long: true }),
-  ] } };
+// badIds 的欄位留空，說明改成顯示剛才填的內容
+function openForm(formId, values, badIds = []) {
+  const { title, fields } = FORMS[formId];
+  const components = fields.map(f => {
+    if (f.id === "owner") {
+      const selected = OWNERS.some(o => o[1] === values.owner) ? values.owner : OWNERS[0][1];
+      const options = OWNERS.map(([label, value]) => ({ label, value, default: value === selected }));
+      return { type: 18, label: f.label, component: { type: 3, custom_id: f.id, options } };
+    }
+    const bad = badIds.includes(f.id);
+    const hint = bad && values[f.id] ? `剛才填「${values[f.id].slice(0, 20)}」。${f.hint || ""}` : f.hint;
+    return { type: 18, label: f.label, description: hint, component: {
+      type: 4, custom_id: f.id, style: f.long ? 2 : 1, required: !!f.required, max_length: f.max, value: (!bad && values[f.id]) || undefined,
+    } };
+  });
+  return Response.json({ type: 9, data: { custom_id: formId, title, components } });
 }
 
 function formValues(interaction) {
@@ -101,19 +141,25 @@ function formValues(interaction) {
   return values;
 }
 
-function readEvent({ title, date, time, owner, notes }) {
-  if (!title) return { error: "標題不能空白" };
-  if (!parseDay(date)) return { error: "日期請用 2027-01-05 這種格式" };
-  const range = parseTimeRange(time);
-  if (!range) return { error: "時間請用 19:00 或 19:00-20:30，結束要晚於開始" };
-  return { params: { action: "addBotEvent", title, date, ...range, owner, notes } };
+// Discord 不能在送出表單後直接再開表單，要由按鈕開。
+// 填過的內容放在訊息的 embed 欄位，按按鈕時 Discord 會把訊息一起送回來，不用另外存。
+function retryReply(formId, values, errors) {
+  const label = f => (f.id === "owner" ? OWNERS.find(o => o[1] === values.owner)?.[0] : values[f.id]);
+  return Response.json({ type: 4, data: {
+    flags: EPHEMERAL,
+    content: "⚠️ 還沒新增：\n" + Object.values(errors).map(e => "• " + e).join("\n"),
+    embeds: [{ fields: FORMS[formId].fields.filter(label).map(f => ({ name: f.label, value: label(f) })) }],
+    components: [{ type: 1, components: [{ type: 2, style: 1, label: "修正後重送", custom_id: `retry:${formId}:${Object.keys(errors).join(",")}` }] }],
+  } });
 }
 
-function readTrip({ title, date, endDate, owner, notes }) {
-  if (!title) return { error: "標題不能空白" };
-  if (!parseDay(date) || (endDate && !parseDay(endDate))) return { error: "日期請用 2027-01-05 這種格式" };
-  if (endDate && endDate < date) return { error: "結束日不能早於開始日" };
-  return { params: { action: "addBotTrip", title, date, endDate, owner, notes } };
+function valuesFromMessage(formId, message) {
+  const values = {};
+  for (const { name, value } of message?.embeds?.[0]?.fields || []) {
+    const field = FORMS[formId].fields.find(f => f.label === name);
+    if (field) values[field.id] = field.id === "owner" ? OWNERS.find(o => o[0] === value)?.[1] : value;
+  }
+  return values;
 }
 
 function reply(content) {
@@ -190,14 +236,19 @@ export function parseDay(input) {
   return !isNaN(date) && date.toISOString().slice(0, 10) === text ? text : null;
 }
 
-// "19:00"、"19:00-20:30"（全形、9:00 也收）→ { time, endTime }；空白＝全天；看不懂或結束沒有晚於開始回 null
+// 冒號可省略："1900"、"900"、"11:00-1500"、"19-21" 都補成 HH:mm → { time, endTime }；
+// 空白＝全天；看不懂或結束沒有晚於開始回 null
 export function parseTimeRange(input) {
   const text = String(input ?? "").normalize("NFKC").replace(/\s/g, "");
   if (!text) return { time: "", endTime: "" };
-  const m = /^(\d{1,2}:\d{2})(?:[-–~](\d{1,2}:\d{2}))?$/.exec(text);
-  if (!m) return null;
-  const [time, endTime] = [m[1], m[2] || ""].map(t => t && t.padStart(5, "0"));
-  const valid = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
-  if (!valid(time) || (endTime && (!valid(endTime) || endTime <= time))) return null;
-  return { time, endTime };
+  const parts = text.split(/[-–—~]/).map(parseTime);
+  if (parts.length > 2 || parts.includes(null)) return null;
+  const [time, endTime = ""] = parts;
+  return endTime && endTime <= time ? null : { time, endTime };
+}
+
+function parseTime(text) {
+  const m = /^(\d{1,2})(?::?(\d{2}))?$/.exec(text);
+  if (!m || +m[1] > 23 || +(m[2] || 0) > 59) return null;
+  return `${m[1].padStart(2, "0")}:${m[2] || "00"}`;
 }

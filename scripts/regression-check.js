@@ -1939,18 +1939,28 @@ async function checkDiscordWorker() {
   check("表單：各 5 欄、日期預填今天、欄位說明長度合規", forms.every(f => f.type === 9 && f.data.components.length === 5 && f.data.components.every(c => c.type === 18 && c.label.length <= 45 && (c.description || "").length <= 100) && f.data.components[1].component.value === w.taipeiToday()));
   check("表單對象：預設一起，選項與後端 PET_NAMES 一致", owners.filter(o => o.default).map(o => o.value).join() === "shared" && owners.map(o => o.value).join() === ["shared", "me", "wife", ...be.PET_NAMES].join());
   const submit = (id, form, v, opts) => send({ type: 5, application_id: "app", token: "tok", member: { user: { id } }, data: { custom_id: form, components: Object.entries(v).map(([k, x]) => ({ type: 18, component: k === "owner" ? { type: 3, custom_id: k, values: [x] } : { type: 4, custom_id: k, value: x } })) } }, opts);
-  const evForm = { title: "看牙醫", date: "2027-01-05", time: "19：00－20:30", owner: "me", notes: "" };
+  const evForm = { title: "看牙醫", date: "2027-01-05", time: "19：00－2030", owner: "me", notes: "" };
   const added = await submit("2", "event", evForm);
   check("送出行程表單：先回處理中，後端收到拆好的時間與對象", added.json.type === 5 && JSON.stringify(added.sent[0].body) === JSON.stringify({ action: "addBotEvent", title: "看牙醫", date: "2027-01-05", time: "19:00", endTime: "20:30", owner: "me", notes: "", botKey: "k" }), added.sent[0]);
   const trip = await submit("1", "trip", { title: "東京", date: "2026-12-30", endDate: "2027-01-03", owner: "shared", notes: "" });
   check("送出旅遊表單：後端收到起訖日", trip.sent[0].body.action === "addBotTrip" && trip.sent[0].body.endDate === "2027-01-03");
   const wrong = await submit("1", "event", { ...evForm, time: "晚上七點" });
   const wrongTrip = await submit("1", "trip", { title: "東京", date: "2027-01-03", endDate: "2027-01-01", owner: "me", notes: "" });
-  check("格式錯：不碰後端，只給本人看並附上填過的內容", [wrong, wrongTrip].every(r => r.sent.length === 0 && r.json.data.flags === 64) && wrong.json.data.content.includes("看牙醫") && wrongTrip.json.data.content.includes("結束日不能早於開始日"));
+  check("格式錯：不碰後端、只給本人看、說明原因", [wrong, wrongTrip].every(r => r.sent.length === 0 && r.json.data.flags === 64) && wrong.json.data.content.includes("時間請用") && wrongTrip.json.data.content.includes("結束日不能早於開始日"));
+  const press = (r, id = "1") => send({ type: 3, application_id: "app", token: "tok", member: { user: { id } }, data: { custom_id: r.json.data.components[0].components[0].custom_id }, message: { embeds: r.json.data.embeds } });
+  const fieldsOf = r => Object.fromEntries(r.json.data.components.map(c => [c.component.custom_id, c.component.options ? c.component.options.find(o => o.default).value : c.component.value]));
+  const again = await press(wrong);
+  check("修正後重送：填對的帶回來，只有錯的那格留空並提示剛才填的", again.json.type === 9 && again.json.data.custom_id === "event" && JSON.stringify(fieldsOf(again)) === JSON.stringify({ title: "看牙醫", date: "2027-01-05", owner: "me" }) && again.json.data.components[2].description.includes("晚上七點"), again.json);
+  const two = await submit("1", "trip", { title: "東京", date: "1/5", endDate: "1/8", owner: "咪嚕", notes: "多行\n備註" });
+  const twoAgain = await press(two);
+  check("修正後重送：同時錯兩格就兩格都留空，對象與多行備註保留", JSON.stringify(fieldsOf(twoAgain)) === JSON.stringify({ title: "東京", owner: "咪嚕", notes: "多行\n備註" }));
+  const longest = await submit("1", "event", { title: "長".repeat(200), date: "2027-01-05", time: "長".repeat(20), owner: "me", notes: "長".repeat(1000) });
+  check("修正後重送：最長的內容也不超過 Discord 上限", longest.json.data.embeds[0].fields.every(f => f.value.length <= 1024) && (await press(longest)).json.data.components.every(c => (c.description || "").length <= 100));
+  check("修正後重送：其他人按 → 拒絕", (await press(wrong, "999")).json.type === 4);
   check("其他人送表單 → 拒絕", (await submit("999", "event", evForm)).sent.length === 0);
   check("新增時後端沒回應 → 請人先查，不叫人直接重試", (await submit("1", "event", evForm, { backend: "down" })).sent[1].body.content.includes("先用 /行程 查"));
   const range = t => JSON.stringify(w.parseTimeRange(t));
-  check("時間解析", range("") === '{"time":"","endTime":""}' && range("9:00") === '{"time":"09:00","endTime":""}' && range("19:00 ~ 20:30") === '{"time":"19:00","endTime":"20:30"}' && ["20:00-19:00", "19:00-19:00", "24:00", "19:60", "1900", "19:00-"].every(t => w.parseTimeRange(t) === null));
+  check("時間解析", range("") === '{"time":"","endTime":""}' && range("11:00-1500") === '{"time":"11:00","endTime":"15:00"}' && range("1900") === '{"time":"19:00","endTime":""}' && range("900-1030") === '{"time":"09:00","endTime":"10:30"}' && range("19-21") === '{"time":"19:00","endTime":"21:00"}' && range("9:00") === '{"time":"09:00","endTime":""}' && range("19:00 ~ 20:30") === '{"time":"19:00","endTime":"20:30"}' && ["20:00-19:00", "19:00-19:00", "24:00", "2500", "19:60", "1960", "19:00-", "-19:00", "9-10-11", "19000", "7點"].every(t => w.parseTimeRange(t) === null));
 }
 
 checkDiscordWorker().catch(err => check("Discord Worker 檢查執行失敗：" + err.message, false)).then(() => {
