@@ -168,7 +168,7 @@ function dateAddDays(dateStr, n) {
     $("dayQuality").value = s ? String(s.quality) : "";
     $("dayEnergy").value = s ? String(s.energy) : "";
     $("dayCpap").value = s ? s.cpap : "";
-    $("dayNap").checked = !!(s && truthy(s.nap));
+    $("dayNap").checked = !s || truthy(s.nap); // 還沒記錄的日子預設勾選
     $("daySleepNote").value = s ? s.note : "";
     const dayMeals = state.meals.filter(m => m.date === date);
     MEAL_ORDER.forEach(key => {
@@ -345,7 +345,7 @@ function dateAddDays(dateStr, n) {
       if (s.quality) $("dayQuality").value = String(s.quality);
       if (s.energy) $("dayEnergy").value = String(s.energy);
       if (s.cpap === "yes" || s.cpap === "no") $("dayCpap").value = s.cpap;
-      if (s.nap !== undefined) $("dayNap").checked = truthy(s.nap);
+      if (s.nap !== undefined && s.nap !== null) $("dayNap").checked = truthy(s.nap);
       if (s.note !== undefined) $("daySleepNote").value = s.note || "";
       filled++;
     }

@@ -6,7 +6,7 @@
 {
   "date": "2026-11-11",
   "weight": 70.5,
-  "sleep": { "bedtime": "01:30", "sleepTime": "01:50", "wakeTime": "08:40", "quality": 3, "energy": 6, "cpap": "yes", "nap": false, "note": "半夜醒一次" },
+  "sleep": { "bedtime": "01:30", "sleepTime": "01:50", "wakeTime": "08:40", "quality": 3, "energy": 6, "cpap": "yes", "note": "半夜醒一次" },
   "mealsComplete": true,
   "exercise": [
     { "type": "pickleball", "minutes": 120, "rpe": 7, "kcal": 450, "note": "6 人一面場" }
@@ -33,7 +33,7 @@
 | `sleep.bedtime` / `wakeTime` | `HH:mm` 24 小時制，**兩個要一起給**，只有一個就整段 sleep 省略並問使用者 |
 | `sleep.sleepTime` | 實際入睡時間，選填；不知道就省略（不要拿上床時間填） |
 | `sleep.quality` | 1–5；`sleep.energy` 白天精神 1–10；都是使用者主觀說的，沒說就省略 |
-| `sleep.cpap` | `"yes"` 或 `"no"`，沒說就省略；`sleep.nap`：有打瞌睡才 `true` |
+| `sleep.cpap` | `"yes"` 或 `"no"`，沒說就省略；`sleep.nap`：**預設就是有打瞌睡，平常省略**，使用者明說沒打瞌睡才寫 `false` |
 | `mealsComplete` | 使用者說「今天都記完了／沒有漏拍」才寫 `true`；不確定或有餐沒拍就省略（**沒標記記完的日子不會納入每日熱量平均**）。真的某餐沒吃就省略那餐、仍可標 `true` |
 | `exercise[].type` | `pickleball` / `lowimpact`（腳踏車、游泳）/ `strength` / `walk` / `other`；`minutes` 必填整數，`rpe` 1–10、`kcal`、`note` 選填 |
 | `meals[].meal` | `breakfast` / `lunch` / `dinner` / `snack`（點心可以有多筆，其他餐別一天一筆） |

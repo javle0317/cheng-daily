@@ -17,6 +17,7 @@ const GUILD_COMMANDS = [
 // 只出現在跟 Bot 的私訊（contexts 1＝BOT_DM）；私訊指令只能註冊成全域
 const DM_COMMANDS = [
   { name: "血壓", description: "登記自己的血壓", contexts: [1], integration_types: [0] },
+  { name: "睡眠", description: "登記自己的睡眠", contexts: [1], integration_types: [0] },
 ];
 
 function askToken() {

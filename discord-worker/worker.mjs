@@ -48,6 +48,7 @@ export default {
         case "新增行程": return openForm("event", { date: today });
         case "新增旅遊": return openForm("trip", { date: today });
         case "血壓": return blocked(FORMS.bp) || openForm("bp", bloodPressureDefaults());
+        case "睡眠": return blocked(FORMS.sleep) || openForm("sleep", { date: today });
       }
       return reply("還不支援這個指令");
     }
@@ -82,7 +83,7 @@ const OWNER = { id: "owner", label: "對象", options: OWNERS };
 const NOTES = { id: "notes", label: "備註", max: 1000, long: true };
 const DATE_HINT = "格式 2027-01-05";
 
-// options 的欄位是選單（[顯示文字, 值]，預設第一個），其他是文字欄。
+// options 的欄位是選單（[顯示文字, 值]，預設第一個；mustPick＝不預選，一定要自己選），其他是文字欄。
 // check 回傳 { 欄位 id: 錯誤說明 }，沒有錯就是空物件
 const FORMS = {
   event: {
@@ -141,6 +142,32 @@ const FORMS = {
     },
     params: ({ date, period, bp, pulse, notes }) => ({ action: "addBotBloodPressure", date, period, ...parseBloodPressure(bp), pulse, notes }),
   },
+  sleep: {
+    title: "登記睡眠",
+    privateToMe: true,
+    fields: [
+      { id: "date", label: "日期", hint: "起床那天，" + DATE_HINT, required: true, max: 10 },
+      { id: "bedtime", label: "上床時間", hint: "24 小時制，例如 2330 或 0130", required: true, max: 5 },
+      { id: "wakeTime", label: "起床時間", hint: "24 小時制，例如 0830", required: true, max: 5 },
+      { id: "cpap", label: "CPAP", options: [["有使用", "yes"], ["沒使用", "no"]], mustPick: true },
+      { id: "quality", label: "睡眠品質", options: [["1 很差", "1"], ["2 差", "2"], ["3 普通", "3"], ["4 好", "4"], ["5 很好", "5"]], mustPick: true },
+    ],
+    check({ date, bedtime, wakeTime }) {
+      const errors = {};
+      const bed = parseTime(toHalfWidth(bedtime)), wake = parseTime(toHalfWidth(wakeTime));
+      if (!parseDay(date)) errors.date = "日期請用 2027-01-05 這種格式";
+      if (!bed) errors.bedtime = "上床時間請用 2330 這種格式";
+      if (!wake) errors.wakeTime = "起床時間請用 0830 這種格式";
+      if (bed && wake && !sleepLengthOk(bed, wake)) {
+        errors.bedtime = "睡眠超過 16 小時或等於 0，請確認上床與起床時間";
+        errors.wakeTime = "起床時間也請確認";
+      }
+      return errors;
+    },
+    params: ({ date, bedtime, wakeTime, cpap, quality }) => ({
+      action: "addBotSleep", date, bedtime: parseTime(toHalfWidth(bedtime)), wakeTime: parseTime(toHalfWidth(wakeTime)), cpap, quality,
+    }),
+  },
 };
 
 // 中午前預設起床、之後預設睡前；凌晨 4 點前當作昨天睡前
@@ -155,7 +182,7 @@ function openForm(formId, values, badIds = []) {
   const { title, fields } = FORMS[formId];
   const components = fields.map(f => {
     if (f.options) {
-      const selected = f.options.some(o => o[1] === values[f.id]) ? values[f.id] : f.options[0][1];
+      const selected = f.options.some(o => o[1] === values[f.id]) ? values[f.id] : f.mustPick ? null : f.options[0][1];
       const options = f.options.map(([label, value]) => ({ label, value, default: value === selected }));
       return { type: 18, label: f.label, component: { type: 3, custom_id: f.id, options } };
     }
@@ -243,7 +270,7 @@ async function callBackend(env, params) {
   } catch (err) {
     // 新增時沒收到回應，資料可能已經寫進去了，不能直接叫人重試
     if (params.action.startsWith("add")) {
-      const where = params.action === "addBotBloodPressure" ? "到網頁的健康頁看" : "用 /行程 查那天";
+      const where = ["addBotBloodPressure", "addBotSleep"].includes(params.action) ? "到網頁的健康頁看" : "用 /行程 查那天";
       throw new Error(`沒收到後端回應，不確定有沒有新增成功。請先${where}，沒有再重新新增`);
     }
     throw new Error(err.name === "TimeoutError" ? "後端太久沒回應，請再試一次" : "連不上後端，請稍後再試");
@@ -285,12 +312,22 @@ export function parseBloodPressure(input) {
 // 冒號可省略："1900"、"900"、"11:00-1500"、"19-21" 都補成 HH:mm → { time, endTime }；
 // 空白＝全天；看不懂或結束沒有晚於開始回 null
 export function parseTimeRange(input) {
-  const text = String(input ?? "").normalize("NFKC").replace(/\s/g, "");
+  const text = toHalfWidth(input);
   if (!text) return { time: "", endTime: "" };
   const parts = text.split(/[-–—~]/).map(parseTime);
   if (parts.length > 2 || parts.includes(null)) return null;
   const [time, endTime = ""] = parts;
   return endTime && endTime <= time ? null : { time, endTime };
+}
+
+function toHalfWidth(input) {
+  return String(input ?? "").normalize("NFKC").replace(/\s/g, "");
+}
+
+// 跟 Code.gs 的 sleepHours_ 同一條規則：起床不晚於上床就算跨午夜，最多 16 小時
+function sleepLengthOk(bed, wake) {
+  const minutes = t => +t.slice(0, 2) * 60 + +t.slice(3);
+  return bed !== wake && (minutes(wake) - minutes(bed) + 1440) % 1440 <= 16 * 60;
 }
 
 function parseTime(text) {

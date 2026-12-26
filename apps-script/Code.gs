@@ -126,7 +126,7 @@ function handleRequest(p) {
   }
 }
 
-var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "addBotTrip", "addBotBloodPressure"];
+var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep"];
 
 // 每個動作都回 { messages: [要貼到 Discord 的文字] }
 function dispatchBot_(p) {
@@ -139,6 +139,8 @@ function dispatchBot_(p) {
       return respond({ ok: true, data: addBotTrip_(p) });
     case "addBotBloodPressure":
       return respond({ ok: true, data: addBotBloodPressure_(p) });
+    case "addBotSleep":
+      return respond({ ok: true, data: addBotSleep_(p) });
   }
 }
 
@@ -368,7 +370,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-27.1";
+var BACKEND_VERSION = "2026-12-27.2";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -1631,6 +1633,17 @@ function addBotBloodPressure_(p) {
   return { messages: ["✅ 已登記 " + dateWithWeekday_(p.date) + (p.period === "morning" ? "起床" : "睡前") + "血壓"] };
 }
 
+// writeSleep_ 會覆蓋整列：Discord 表單沒有的欄位沿用當天已存的值。上床時間改了，舊的入睡時間就不能再用。
+function addBotSleep_(p) {
+  var old = getSleepData().filter(function (r) { return r.date === p.date; })[0] || {};
+  writeSleep_(sleepFields_({
+    date: p.date, bedtime: p.bedtime, wakeTime: p.wakeTime, cpap: p.cpap, quality: p.quality,
+    sleepTime: old.bedtime === p.bedtime ? old.sleepTime : "", energy: old.energy, nap: old.nap, note: old.note,
+  }));
+  try { markHabitProgress_(HEALTH_HABIT_ID, p.date); } catch (e) { Logger.log("今日健康打卡失敗：" + e.message); }
+  return { messages: ["✅ 已登記 " + dateWithWeekday_(p.date) + "睡眠"] };
+}
+
 // Discord 一則上限 2000 字，超過就在行程之間切開
 var DISCORD_MAX_CHARS = 1900;
 
@@ -2489,7 +2502,8 @@ function sleepFields_(p) {
     quality: numArg_(p.quality, "睡眠品質", { emptyValue: "", int: true, min: 1, max: 5 }),
     energy: numArg_(p.energy, "白天精神", { emptyValue: "", int: true, min: 1, max: 10 }),
     cpap: enumArg_(p.cpap, "CPAP", SLEEP_CPAP, { emptyValue: "" }),
-    nap: boolArg_(p.nap),
+    // 使用者的習慣是每天都會打瞌睡：沒給＝有，明確給 false 才是沒有
+    nap: p.nap === undefined || p.nap === null || p.nap === "" ? true : boolArg_(p.nap),
     note: textArg_(p.note, "備註", { max: 200 }),
   };
 }

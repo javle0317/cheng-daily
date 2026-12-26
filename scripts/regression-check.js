@@ -1154,7 +1154,7 @@ console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）
 }
 
 console.log("後端：Discord /行程（getBotSchedule）");
-check("Bot 新增也只認 BOT_KEY，密碼錯不取鎖", (() => { calls.locks = 0; return ["addBotEvent", "addBotTrip", "addBotBloodPressure"].every(action => wpPost({ action, password: "secret", botKey: "bad" }).error === "unauthorized") && calls.locks === 0; })());
+check("Bot 新增也只認 BOT_KEY，密碼錯不取鎖", (() => { calls.locks = 0; return ["addBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep"].every(action => wpPost({ action, password: "secret", botKey: "bad" }).error === "unauthorized") && calls.locks === 0; })());
 check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wpPost({ action: "getBotSchedule", password: "secret", date: "2026-12-28" }).error === "unauthorized" && wpPost({ action: "getBotSchedule", botKey: "bad" }).error === "unauthorized" && wpPost({ action: "getData", botKey: "secret" }).error === "unauthorized");
 {
   const sheets = {
@@ -1194,6 +1194,19 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
   ctx.addBloodPressureReading = (...a) => bpRows.push(a);
   const bp = add({ action: "addBotBloodPressure", date: "2027-01-05", period: "morning", systolic: 111, diastolic: 77, pulse: "66", notes: "x" });
   check("/血壓：欄位順序正確、取鎖，回覆不含數值", JSON.stringify(bpRows[0]) === JSON.stringify(["2027-01-05", "morning", 111, 77, "66", "x"]) && calls.locks === 1 && bp.data.messages.join() === "✅ 已登記 2027-01-05（二）起床血壓", bp);
+  const slept = [], ticked = [];
+  let stored = [];
+  ctx.getSleepData = () => stored;
+  ctx.writeSleep_ = f => slept.push(f);
+  ctx.markHabitProgress_ = (...a) => ticked.push(a.join());
+  const sl = o => add({ action: "addBotSleep", date: "2027-01-05", bedtime: "23:30", wakeTime: "07:00", cpap: "yes", quality: "4", ...o });
+  const slOk = sl();
+  check("/睡眠：寫入、預設有打瞌睡、幫今日健康打卡，回覆不含數值", slOk.data.messages.join() === "✅ 已登記 2027-01-05（二）睡眠" && slept[0].hours === 7.5 && slept[0].quality === 4 && slept[0].cpap === "yes" && slept[0].nap === true && slept[0].energy === "" && ticked.join() === "daily-health,2027-01-05", slept[0]);
+  stored = [{ date: "2027-01-05", bedtime: "23:30", sleepTime: "23:50", wakeTime: "06:00", quality: 2, energy: 6, cpap: "no", nap: false, note: "備註" }];
+  sl();
+  sl({ bedtime: "23:00" });
+  check("/睡眠：同一天再送只更新表單有的，精神／備註／沒打瞌睡保留；上床時間改了才清掉入睡時間", slept[1].quality === 4 && slept[1].cpap === "yes" && slept[1].energy === 6 && slept[1].note === "備註" && slept[1].nap === false && slept[1].sleepTime === "23:50" && slept[2].sleepTime === "" && slept[2].hours === 8, slept.slice(1));
+  check("/睡眠：後端擋超過 16 小時與亂填的 CPAP、品質", [{ bedtime: "01:00", wakeTime: "18:00" }, { cpap: "maybe" }, { quality: "6" }].every(o => sl(o).ok === false) && slept.length === 3);
   const n = rows.length;
   check("Bot 新增：後端仍會擋錯誤的日期、時間、對象、空標題、結束早於開始", [
     { action: "addBotEvent", title: "x", date: "2027-02-30", owner: "me" }, { action: "addBotEvent", title: "x", date: "2027-01-05", time: "25:00", owner: "me" },
@@ -1275,7 +1288,8 @@ console.log("健康「今日」：睡眠、餐點、體重平均");
   check("後端睡眠時數：起床=上床（0 小時）、超過 16 小時都丟錯", throws(() => be.sleepHours_("01:00", "01:00")) && throws(() => be.sleepHours_("01:00", "17:30")));
   const sf = be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40", sleepTime: "01:50", quality: "4", energy: "7", cpap: "yes", nap: "true", note: "=x" });
   check("睡眠欄位：有入睡時間就從入睡算（01:50→08:40 = 6.83）、品質精神轉數字", sf.hours === 6.83 && sf.quality === 4 && sf.energy === 7 && sf.nap === true, sf);
-  check("睡眠欄位：沒入睡時間就從上床算、選填空白維持空白（不是 0）", (f => f.hours === 7.17 && f.quality === "" && f.energy === "" && f.cpap === "" && f.nap === false)(be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40" })));
+  check("睡眠欄位：沒入睡時間就從上床算、選填空白維持空白（不是 0）", (f => f.hours === 7.17 && f.quality === "" && f.energy === "" && f.cpap === "" && f.nap === true)(be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40" })));
+  check("打瞌睡：沒給＝有；明確給 false 才是沒有；網頁新的一天預先勾選", [undefined, null, "", true, "true"].every(nap => be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40", nap }).nap === true) && [false, "false", "FALSE"].every(nap => be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40", nap }).nap === false) && read("health-today.js").includes('$("dayNap").checked = !s || truthy(s.nap)'));
   check("睡眠欄位：缺上床／起床、品質 6、精神 0、CPAP 亂填、壞日期都丟錯",
     [{ bedtime: "" }, { wakeTime: "" }, { quality: "6" }, { energy: "0" }, { cpap: "maybe" }, { date: "2026-13-01" }].every(o => throws(() => be.sleepFields_(Object.assign({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40" }, o)))));
   const realEnsure = be.ensureSheet, realGet = be.getSheet;
@@ -1982,6 +1996,16 @@ async function checkDiscordWorker() {
   check("血壓解析", JSON.stringify(w.parseBloodPressure("111 77")) === '{"systolic":111,"diastolic":77}' && ["11177", "111", "111/", "400/80", "80/80", "111/77/66", "abc"].every(t => w.parseBloodPressure(t) === null));
   const def = t => JSON.stringify(w.bloodPressureDefaults(new Date(t)));
   check("/血壓 預填（台北時間）：早上＝起床、晚上＝睡前、凌晨＝昨天睡前", def("2027-01-04T23:00:00Z") === '{"date":"2027-01-05","period":"morning"}' && def("2027-01-05T14:00:00Z") === '{"date":"2027-01-05","period":"evening"}' && def("2027-01-05T17:00:00Z") === '{"date":"2027-01-05","period":"evening"}');
+  const slSubmit = v => ({ type: 5, data: { custom_id: "sleep", components: Object.entries(v).map(([k, x]) => ({ type: 18, component: ["cpap", "quality"].includes(k) ? { type: 3, custom_id: k, values: [x] } : { type: 4, custom_id: k, value: x } })) } });
+  const slValues = { date: "2027-01-05", bedtime: "130", wakeTime: "0830", cpap: "no", quality: "3" };
+  const slForm = await send(dm("1", { type: 2, data: { name: "睡眠" } }));
+  check("/睡眠：開表單，日期預填今天，CPAP 與品質不預選", slForm.json.data.components.length === 5 && slForm.json.data.components[0].component.value === w.taipeiToday() && slForm.json.data.components.slice(3).every(c => c.component.options.every(o => !o.default)));
+  const slSent = await send(dm("1", slSubmit(slValues)));
+  check("/睡眠：送出 → 時間補成 HH:mm", JSON.stringify(slSent.sent[0].body) === JSON.stringify({ action: "addBotSleep", date: "2027-01-05", bedtime: "01:30", wakeTime: "08:30", cpap: "no", quality: "3", botKey: "k" }), slSent.sent[0]);
+  const slBad = await send(dm("1", slSubmit({ ...slValues, wakeTime: "2560" })));
+  const slAgain = await send(dm("1", { type: 3, data: { custom_id: slBad.json.data.components[0].components[0].custom_id }, message: { embeds: slBad.json.data.embeds } }));
+  check("/睡眠：填錯重送，只有起床時間留空、選過的選項保留", slBad.sent.length === 0 && JSON.stringify(fieldsOf(slAgain)) === JSON.stringify({ date: "2027-01-05", bedtime: "130", cpap: "no", quality: "3" }), slAgain.json);
+  check("/睡眠：超過 16 小時、上床＝起床都擋；太太或伺服器裡拒絕", (await send(dm("1", slSubmit({ ...slValues, wakeTime: "1800" })))).sent.length === 0 && (await send(dm("1", slSubmit({ ...slValues, wakeTime: "0130" })))).sent.length === 0 && (await send(dm("2", slSubmit(slValues)))).sent.length === 0 && (await send(dm("1", { ...slSubmit(slValues), guild_id: "g" }))).sent.length === 0);
   check("其他人送表單 → 拒絕", (await submit("999", "event", evForm)).sent.length === 0);
   check("新增時後端沒回應 → 請人先查，不叫人直接重試", (await submit("1", "event", evForm, { backend: "down" })).sent[1].body.content.includes("先用 /行程 查"));
   const range = t => JSON.stringify(w.parseTimeRange(t));
