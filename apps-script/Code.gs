@@ -5,7 +5,7 @@
  *   PASSWORD         網頁前端的密碼
  *   WALLPAPER_TOKEN  桌布頁專用的唯讀 token，只能呼叫 getWallpaperData
  *   DISCORD_WEBHOOK_URL  每日行程通知要發到的 Discord 頻道 Webhook（沒設就走 LINE）
- *   BOT_KEY          Discord Bot（discord-worker/）專用的密鑰，只能呼叫 getBotSchedule；不是 Discord 的 Bot Token
+ *   BOT_KEY          Discord Bot（discord-worker/）專用的密鑰，只能呼叫 dispatchBot_ 裡的動作；不是 Discord 的 Bot Token
  *   LINE_TOKEN       LINE Messaging API 的 channel access token（Discord 沒設或發送失敗時用）
  *   LINE_MY_ID / LINE_WIFE_ID  兩人的 LINE 使用者 ID
  *   CHALLENGE_URL / CHALLENGE_PLAYER / CHALLENGE_PIN  每日運動挑戰站的網址、玩家名稱、密碼
@@ -102,14 +102,10 @@ function handleRequest(p) {
       if (!wt || p.token !== wt) return respond({ ok: false, error: "unauthorized" });
       return respond({ ok: true, data: getWallpaperData_() });
     }
-    // Discord Bot 專用：只認 BOT_KEY（不能用來呼叫其他動作），使用者身分由 discord-worker 檢查。
-    if (p.action === "getBotSchedule") {
-      var bk = PropertiesService.getScriptProperties().getProperty("BOT_KEY");
-      if (!bk || p.botKey !== bk) return respond({ ok: false, error: "unauthorized" });
-      return respond({ ok: true, data: getBotSchedule_(p.date) });
-    }
-    var stored = PropertiesService.getScriptProperties().getProperty("PASSWORD");
-    if (!stored || p.password !== stored) {
+    // Discord Bot 的動作只認 BOT_KEY，其他動作只認 PASSWORD，互不通用；使用者身分由 discord-worker 檢查。
+    var isBot = BOT_ACTIONS.indexOf(p.action) !== -1;
+    var stored = PropertiesService.getScriptProperties().getProperty(isBot ? "BOT_KEY" : "PASSWORD");
+    if (!stored || (isBot ? p.botKey : p.password) !== stored) {
       return respond({ ok: false, error: "unauthorized" });
     }
 
@@ -121,12 +117,26 @@ function handleRequest(p) {
       lock.waitLock(30000);
     }
     try {
-      return dispatch_(p);
+      return isBot ? dispatchBot_(p) : dispatch_(p);
     } finally {
       if (lock) lock.releaseLock();
     }
   } catch (err) {
     return respond({ ok: false, error: String(err) });
+  }
+}
+
+var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "addBotTrip"];
+
+// 每個動作都回 { messages: [要貼到 Discord 的文字] }
+function dispatchBot_(p) {
+  switch (p.action) {
+    case "getBotSchedule":
+      return respond({ ok: true, data: getBotSchedule_(p.date) });
+    case "addBotEvent":
+      return respond({ ok: true, data: addBotEvent_(p) });
+    case "addBotTrip":
+      return respond({ ok: true, data: addBotTrip_(p) });
   }
 }
 
@@ -356,7 +366,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-26.4";
+var BACKEND_VERSION = "2026-12-26.5";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -1569,20 +1579,38 @@ function scheduleLines_(dateStr) {
 
 // 涵蓋某天的旅遊／外宿，例如「✈️ [一起] 東京（1/3–1/7，第 2 天／共 5 天）」
 function tripLines_(dateStr) {
-  var dayMs = function (ds) { return Date.parse(ds + "T00:00:00Z"); };
+  return sheetToObjects(tripsSheet_()).filter(function (t) {
+    return dateStr >= String(t.date) && dateStr <= String(t.endDate || t.date);
+  }).map(function (t) { return formatTripLine_(t, dateStr); });
+}
+
+// 有給 dateStr 才寫那天是第幾天
+function formatTripLine_(t, dateStr) {
+  var start = String(t.date);
+  var end = String(t.endDate || t.date);
   var short = function (ds) { return Number(ds.slice(5, 7)) + "/" + Number(ds.slice(8, 10)); };
-  return sheetToObjects(tripsSheet_()).map(function (t) {
-    return { t: t, start: String(t.date), end: String(t.endDate || t.date) };
-  }).filter(function (x) {
-    return dateStr >= x.start && dateStr <= x.end;
-  }).map(function (x) {
-    var line = "✈️ " + calTitle_(x.t.owner, x.t.title);
-    if (x.end > x.start) {
-      line += "（" + short(x.start) + "–" + short(x.end) + "，第 " + ((dayMs(dateStr) - dayMs(x.start)) / 86400000 + 1) +
-        " 天／共 " + ((dayMs(x.end) - dayMs(x.start)) / 86400000 + 1) + " 天）";
-    }
-    return line + (x.t.notes ? "\n📍 " + x.t.notes : "");
-  });
+  var dayNo = function (ds) { return (Date.parse(ds + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / 86400000 + 1; };
+  var line = "✈️ " + calTitle_(t.owner, t.title);
+  if (end > start) {
+    line += "（" + short(start) + "–" + short(end) + "，" + (dateStr ? "第 " + dayNo(dateStr) + " 天／" : "") + "共 " + dayNo(end) + " 天）";
+  }
+  return line + (t.notes ? "\n📍 " + t.notes : "");
+}
+
+function dateWithWeekday_(dateStr) {
+  return dateStr + "（" + "日一二三四五六".charAt(calWeekday_(dateStr)) + "）";
+}
+
+function addBotEvent_(p) {
+  addEventRow_(p.date, p.time, p.title, p.notes, p.owner, "", false, p.endTime);
+  var lines = {};
+  lines[p.owner === "me" || p.owner === "wife" ? p.owner : "shared"] = [formatEventLine_(p)];
+  return { messages: discordScheduleMessages_("✅ 已新增行程 " + dateWithWeekday_(p.date), lines) };
+}
+
+function addBotTrip_(p) {
+  addTrip(p);
+  return { messages: discordScheduleMessages_("✅ 已新增旅遊 " + dateWithWeekday_(p.date), { trips: [formatTripLine_(p)] }) };
 }
 
 function getBotSchedule_(date) {
@@ -1590,7 +1618,7 @@ function getBotSchedule_(date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) throw new Error("日期格式錯誤");
   var lines = scheduleLines_(dateStr);
   lines.trips = tripLines_(dateStr);
-  var title = "行程 " + dateStr + "（" + "日一二三四五六".charAt(calWeekday_(dateStr)) + "）";
+  var title = "行程 " + dateWithWeekday_(dateStr);
   var empty = !lines.trips.length && !lines.shared.length && !lines.me.length && !lines.wife.length;
   return { messages: empty ? ["**" + title + "**\n\n這天沒有行程"] : discordScheduleMessages_(title, lines) };
 }
@@ -1598,7 +1626,7 @@ function getBotSchedule_(date) {
 // Discord 一則上限 2000 字，超過就在行程之間切開
 var DISCORD_MAX_CHARS = 1900;
 
-// lines.trips 只有 /行程 會帶，每日通知不含旅遊
+// lines 的每一組都可以省略；每日通知不帶 trips（不含旅遊）
 function discordScheduleMessages_(title, lines) {
   var blocks = [];
   ["trips", "shared", "me", "wife"].forEach(function (group) {

@@ -9,6 +9,8 @@ const COMMANDS = [
     description: "查某一天的行程",
     options: [{ type: 3, name: "日期", description: "格式 2027-01-05，不填＝今天", required: false }],
   },
+  { name: "新增行程", description: "開表單新增一筆行程" },
+  { name: "新增旅遊", description: "開表單新增旅遊或寵物外宿（可跨天）" },
 ];
 
 function askToken() {

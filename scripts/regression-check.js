@@ -1154,6 +1154,7 @@ console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）
 }
 
 console.log("後端：Discord /行程（getBotSchedule）");
+check("Bot 新增也只認 BOT_KEY，密碼錯不取鎖", (() => { calls.locks = 0; return ["addBotEvent", "addBotTrip"].every(action => wpPost({ action, password: "secret", botKey: "bad" }).error === "unauthorized") && calls.locks === 0; })());
 check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wpPost({ action: "getBotSchedule", password: "secret", date: "2026-12-28" }).error === "unauthorized" && wpPost({ action: "getBotSchedule", botKey: "bad" }).error === "unauthorized" && wpPost({ action: "getData", botKey: "secret" }).error === "unauthorized");
 {
   const sheets = {
@@ -1179,6 +1180,21 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
   check("/行程：旅遊跨年仍算對第幾天，頭尾兩天都算、前後一天不算", msg("2027-01-01").includes("【旅遊／外宿】**\n✈️ [一起] 東京（12/30–1/3，第 3 天／共 5 天）\n📍 住新宿") && msg("2026-12-30").includes("第 1 天") && msg("2027-01-03").includes("第 5 天") && !msg("2026-12-29").includes("東京") && msg("2027-01-04").includes("這天沒有行程"), msg("2027-01-01"));
   check("/行程：單日外宿不寫第幾天", msg("2027-01-08").endsWith("✈️ [咪嚕] 外宿"), msg("2027-01-08"));
   check("/行程：日期格式錯 → 失敗", ask("明天").ok === false);
+  const rows = [];
+  ctx.appendRowSafe_ = (sheet, row) => rows.push([sheet, ...row]);
+  ctx.markCalendarDirty_ = () => { rows.dirty = (rows.dirty || 0) + 1; };
+  ctx.getData = () => ({});
+  const add = o => { calls.locks = 0; calls.unlocks = 0; return out(ctx.doPost({ postData: { contents: JSON.stringify({ botKey: "secret", ...o }) } })); };
+  const ev = add({ action: "addBotEvent", title: "看牙醫", date: "2027-01-05", time: "19:00", endTime: "20:30", owner: "wife", notes: "診所" });
+  check("/新增行程：欄位寫對位置、不算只記帳、取鎖並標記同步行事曆", ev.ok && rows.length === 1 && JSON.stringify([rows[0][0], ...rows[0].slice(2, 7), rows[0][8], rows[0][9], rows[0][10]]) === JSON.stringify(["Events", "2027-01-05", "wife", "19:00", "看牙醫", "診所", "", false, "20:30"]) && calls.locks === 1 && calls.unlocks === 1 && rows.dirty === 1, rows);
+  check("/新增行程：回覆含日期星期、對象、時間", ev.data.messages.join() === "**✅ 已新增行程 2027-01-05（二）**\n\n**【君君】**\n📅 看牙醫\n⏰ 時間：19:00–20:30\n📍 診所", ev.data);
+  const tr = add({ action: "addBotTrip", title: "東京", date: "2026-12-30", endDate: "2027-01-03", owner: "shared", notes: "" });
+  check("/新增旅遊：寫進 Trips，回覆含天數", tr.ok && rows[1][0] === "Trips" && JSON.stringify(rows[1].slice(2, 6)) === JSON.stringify(["shared", "東京", "2026-12-30", "2027-01-03"]) && tr.data.messages.join().includes("✈️ [一起] 東京（12/30–1/3，共 5 天）"), tr);
+  const n = rows.length;
+  check("Bot 新增：後端仍會擋錯誤的日期、時間、對象、空標題、結束早於開始", [
+    { action: "addBotEvent", title: "x", date: "2027-02-30", owner: "me" }, { action: "addBotEvent", title: "x", date: "2027-01-05", time: "25:00", owner: "me" },
+    { action: "addBotEvent", title: "x", date: "2027-01-05", owner: "路人" }, { action: "addBotEvent", title: " ", date: "2027-01-05", owner: "me" },
+    { action: "addBotTrip", title: "x", date: "2027-01-05", endDate: "2027-01-04", owner: "me" }].every(o => add(o).ok === false) && rows.length === n);
 }
 
 console.log("後端：登記體組成自動幫週活動習慣打卡");
@@ -1894,6 +1910,7 @@ async function checkDiscordWorker() {
     const sig = Buffer.from(await crypto.subtle.sign({ name: "Ed25519" }, keys.privateKey, Buffer.from(ts + body))).toString("hex");
     globalThis.fetch = async (url, o) => {
       sent.push({ url: String(url), method: o.method, body: JSON.parse(o.body) });
+      if (backend === "down" && String(url).startsWith(env.APPS_SCRIPT_URL)) throw new Error("network");
       return String(url).startsWith(env.APPS_SCRIPT_URL) ? Response.json(backend) : new Response("{}");
     };
     try {
@@ -1912,9 +1929,28 @@ async function checkDiscordWorker() {
   check("查詢：先回處理中，帶 BOT_KEY 查那天，第一則改原訊息、其餘另發", good.json.type === 5 && good.sent[0].body.date === "2027-01-05" && good.sent[0].body.botKey === "k" && good.sent[1].method === "PATCH" && good.sent[1].body.content === "A" && good.sent[2].method === "POST" && good.sent[2].body.content === "B", good.sent);
   check("沒填日期＝台北的今天（UTC 16:00 起算隔天）", (await send(cmd("1"))).sent[0].body.date === w.taipeiToday() && w.taipeiToday(new Date("2026-12-31T16:00:00Z")) === "2027-01-01");
   const bad = await send(cmd("1", "明天"));
-  check("日期只收 2027-01-05 格式，不存在的日期也擋", bad.json.type === 4 && bad.sent.length === 0 && w.parseDay("2027-02-30", "x") === null && w.parseDay("2027-13-01", "x") === null && w.parseDay("2027/1/5", "x") === null && w.parseDay(" 2028-02-29 ", "x") === "2028-02-29");
+  check("日期只收 2027-01-05 格式，不存在的日期也擋", bad.json.type === 4 && bad.sent.length === 0 && w.parseDay("2027-02-30") === null && w.parseDay("2027-13-01") === null && w.parseDay("2027/1/5") === null && w.parseDay(" 2028-02-29 ") === "2028-02-29");
   const denied = await send(cmd("1"), { backend: { ok: false, error: "unauthorized" } });
   check("後端拒絕 → 頻道裡看得到原因", denied.sent[1].body.content.includes("BOT_KEY"));
+
+  const open = async name => (await send({ ...cmd("1"), data: { name } })).json;
+  const forms = [await open("新增行程"), await open("新增旅遊")];
+  const owners = forms[0].data.components.find(c => c.component.custom_id === "owner").component.options;
+  check("表單：各 5 欄、日期預填今天、欄位說明長度合規", forms.every(f => f.type === 9 && f.data.components.length === 5 && f.data.components.every(c => c.type === 18 && c.label.length <= 45 && (c.description || "").length <= 100) && f.data.components[1].component.value === w.taipeiToday()));
+  check("表單對象：預設一起，選項與後端 PET_NAMES 一致", owners.filter(o => o.default).map(o => o.value).join() === "shared" && owners.map(o => o.value).join() === ["shared", "me", "wife", ...be.PET_NAMES].join());
+  const submit = (id, form, v, opts) => send({ type: 5, application_id: "app", token: "tok", member: { user: { id } }, data: { custom_id: form, components: Object.entries(v).map(([k, x]) => ({ type: 18, component: k === "owner" ? { type: 3, custom_id: k, values: [x] } : { type: 4, custom_id: k, value: x } })) } }, opts);
+  const evForm = { title: "看牙醫", date: "2027-01-05", time: "19：00－20:30", owner: "me", notes: "" };
+  const added = await submit("2", "event", evForm);
+  check("送出行程表單：先回處理中，後端收到拆好的時間與對象", added.json.type === 5 && JSON.stringify(added.sent[0].body) === JSON.stringify({ action: "addBotEvent", title: "看牙醫", date: "2027-01-05", time: "19:00", endTime: "20:30", owner: "me", notes: "", botKey: "k" }), added.sent[0]);
+  const trip = await submit("1", "trip", { title: "東京", date: "2026-12-30", endDate: "2027-01-03", owner: "shared", notes: "" });
+  check("送出旅遊表單：後端收到起訖日", trip.sent[0].body.action === "addBotTrip" && trip.sent[0].body.endDate === "2027-01-03");
+  const wrong = await submit("1", "event", { ...evForm, time: "晚上七點" });
+  const wrongTrip = await submit("1", "trip", { title: "東京", date: "2027-01-03", endDate: "2027-01-01", owner: "me", notes: "" });
+  check("格式錯：不碰後端，只給本人看並附上填過的內容", [wrong, wrongTrip].every(r => r.sent.length === 0 && r.json.data.flags === 64) && wrong.json.data.content.includes("看牙醫") && wrongTrip.json.data.content.includes("結束日不能早於開始日"));
+  check("其他人送表單 → 拒絕", (await submit("999", "event", evForm)).sent.length === 0);
+  check("新增時後端沒回應 → 請人先查，不叫人直接重試", (await submit("1", "event", evForm, { backend: "down" })).sent[1].body.content.includes("先用 /行程 查"));
+  const range = t => JSON.stringify(w.parseTimeRange(t));
+  check("時間解析", range("") === '{"time":"","endTime":""}' && range("9:00") === '{"time":"09:00","endTime":""}' && range("19:00 ~ 20:30") === '{"time":"19:00","endTime":"20:30"}' && ["20:00-19:00", "19:00-19:00", "24:00", "19:60", "1900", "19:00-"].every(t => w.parseTimeRange(t) === null));
 }
 
 checkDiscordWorker().catch(err => check("Discord Worker 檢查執行失敗：" + err.message, false)).then(() => {
