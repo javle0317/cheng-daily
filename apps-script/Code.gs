@@ -356,7 +356,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-26.3";
+var BACKEND_VERSION = "2026-12-26.4";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -1567,23 +1567,43 @@ function scheduleLines_(dateStr) {
   };
 }
 
+// 涵蓋某天的旅遊／外宿，例如「✈️ [一起] 東京（1/3–1/7，第 2 天／共 5 天）」
+function tripLines_(dateStr) {
+  var dayMs = function (ds) { return Date.parse(ds + "T00:00:00Z"); };
+  var short = function (ds) { return Number(ds.slice(5, 7)) + "/" + Number(ds.slice(8, 10)); };
+  return sheetToObjects(tripsSheet_()).map(function (t) {
+    return { t: t, start: String(t.date), end: String(t.endDate || t.date) };
+  }).filter(function (x) {
+    return dateStr >= x.start && dateStr <= x.end;
+  }).map(function (x) {
+    var line = "✈️ " + calTitle_(x.t.owner, x.t.title);
+    if (x.end > x.start) {
+      line += "（" + short(x.start) + "–" + short(x.end) + "，第 " + ((dayMs(dateStr) - dayMs(x.start)) / 86400000 + 1) +
+        " 天／共 " + ((dayMs(x.end) - dayMs(x.start)) / 86400000 + 1) + " 天）";
+    }
+    return line + (x.t.notes ? "\n📍 " + x.t.notes : "");
+  });
+}
+
 function getBotSchedule_(date) {
   var dateStr = String(date || "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) throw new Error("日期格式錯誤");
   var lines = scheduleLines_(dateStr);
+  lines.trips = tripLines_(dateStr);
   var title = "行程 " + dateStr + "（" + "日一二三四五六".charAt(calWeekday_(dateStr)) + "）";
-  var empty = !lines.shared.length && !lines.me.length && !lines.wife.length;
+  var empty = !lines.trips.length && !lines.shared.length && !lines.me.length && !lines.wife.length;
   return { messages: empty ? ["**" + title + "**\n\n這天沒有行程"] : discordScheduleMessages_(title, lines) };
 }
 
 // Discord 一則上限 2000 字，超過就在行程之間切開
 var DISCORD_MAX_CHARS = 1900;
 
+// lines.trips 只有 /行程 會帶，每日通知不含旅遊
 function discordScheduleMessages_(title, lines) {
   var blocks = [];
-  ["shared", "me", "wife"].forEach(function (owner) {
-    lines[owner].forEach(function (line, i) {
-      blocks.push((i === 0 ? "**【" + CAL_OWNER_LABELS[owner] + "】**\n" : "") + line);
+  ["trips", "shared", "me", "wife"].forEach(function (group) {
+    (lines[group] || []).forEach(function (line, i) {
+      blocks.push((i === 0 ? "**【" + (CAL_OWNER_LABELS[group] || "旅遊／外宿") + "】**\n" : "") + line);
     });
   });
   var messages = [];

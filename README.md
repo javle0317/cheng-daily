@@ -484,7 +484,7 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 
 ## Discord Bot（`discord-worker/`）
 
-在 Discord 伺服器打 `/行程` 查今天，`/行程 日期:2027-01-05` 查那一天（日期只收這種格式）。回覆在頻道裡，兩人都看得到；內容跟每日通知同一套（`scheduleLines_`：排除只記帳、展開循環行程；不含旅遊），分「一起／承承／君君」三段。
+在 Discord 伺服器打 `/行程` 查今天，`/行程 日期:2027-01-05` 查那一天（日期只收這種格式）。回覆在頻道裡，兩人都看得到；內容跟每日通知同一套（`scheduleLines_`：排除只記帳、展開循環行程），分「一起／承承／君君」三段；另外 `/行程` 會在最上面多列涵蓋那天的旅遊／外宿（日期範圍、第幾天，`tripLines_`），每日通知沒有這段。
 
 流程：Discord → Cloudflare Worker（`discord-worker/worker.mjs`）→ Apps Script `getBotSchedule` → Sheet。Apps Script 讀不到 Discord 的簽章標頭，所以要有 Worker 這一層：驗簽章、只放行兩人的使用者 ID、3 秒內先回「處理中」，查到再補上內容。
 

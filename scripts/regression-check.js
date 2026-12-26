@@ -1128,7 +1128,8 @@ console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）
     }));
     vm.runInContext(read("apps-script/Code.gs"), ctx, { filename: "Code.gs" });
     ctx.getSheet = name => name;
-    ctx.sheetToObjects = name => (name === "Events" ? events : []);
+    ctx.sheetToObjects = name => (name === "Events" ? events : name === "Trips" ? [{ owner: "shared", title: "旅遊中", date: "2026-12-28" }] : []);
+    ctx.ensureSheet = name => name;
     try { ctx.sendDailyNotifications(); } catch (e) { r.error = e.message; }
     return r;
   };
@@ -1136,7 +1137,7 @@ console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）
   const text = ok.discord.length === 1 ? ok.discord[0].content : "";
   const order = ["【一起】", "一起的事", "【承承】", "早的事", "晚的事", "【君君】", "太太的事"].map(k => text.indexOf(k));
   check("Discord：合併一則、三段順序與時間排序正確，不再發 LINE", order.every((v, i) => v >= 0 && (i === 0 || v > order[i - 1])) && ok.line.length === 0, text);
-  check("Discord：不含只記帳與別天的行程，@everyone 不會真的標記", text && !text.includes("只記帳") && !text.includes("明天的事") && ok.discord[0].allowed_mentions.parse.length === 0);
+  check("Discord：不含只記帳與別天的行程，@everyone 不會真的標記", text && !text.includes("只記帳") && !text.includes("明天的事") && !text.includes("旅遊中") && ok.discord[0].allowed_mentions.parse.length === 0);
   const none = run({ DISCORD_WEBHOOK_URL: HOOK, ...LINE }, []);
   check("沒有行程就不發", none.discord.length === 0 && none.line.length === 0 && !none.error);
   const retry = run({ DISCORD_WEBHOOK_URL: HOOK, ...LINE }, EVENTS, [429, 500]);
@@ -1159,16 +1160,24 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
     Events: [{ date: "2026-12-28", owner: "林萌", title: "回診", time: "10:00", endTime: "11:00", notes: "診所" }, { date: "2026-12-28", owner: "me", title: "記帳", hideFromCalendar: true }],
     RecurringEvents: [{ id: "r1", owner: "wife", title: "瑜珈", time: "20:00", frequency: "weekly", dayOfWeek: 1 }],
     RecurringExceptions: [{ recurringId: "r1", date: "2027-01-04" }],
+    Trips: [
+      { owner: "shared", title: "東京", date: "2026-12-30", endDate: "2027-01-03", notes: "住新宿" },
+      { owner: "咪嚕", title: "外宿", date: "2027-01-08", endDate: "2027-01-08" },
+    ],
   };
   const ctx = vm.createContext(Object.assign({ console, Date, JSON }, gs));
   vm.runInContext(read("apps-script/Code.gs"), ctx, { filename: "Code.gs" });
   ctx.getSheet = name => name;
+  ctx.ensureSheet = name => name;
   ctx.sheetToObjects = name => sheets[name];
   const ask = date => out(ctx.doPost({ postData: { contents: JSON.stringify({ action: "getBotSchedule", botKey: "secret", date }) } }));
   const day = ask("2026-12-28").data.messages.join();
   check("/行程：標題有星期、含寵物與循環行程、不含只記帳", day.includes("行程 2026-12-28（一）") && day.includes("林萌：回診") && day.includes("瑜珈") && !day.includes("記帳"), day);
   check("行程的時間、地點各一行，行首沒有空格", day.includes("回診\n⏰ 時間：10:00–11:00\n📍 診所"), day);
   check("/行程：循環行程略過的那天 → 沒有行程", ask("2027-01-04").data.messages.join().includes("這天沒有行程"));
+  const msg = date => ask(date).data.messages.join();
+  check("/行程：旅遊跨年仍算對第幾天，頭尾兩天都算、前後一天不算", msg("2027-01-01").includes("【旅遊／外宿】**\n✈️ [一起] 東京（12/30–1/3，第 3 天／共 5 天）\n📍 住新宿") && msg("2026-12-30").includes("第 1 天") && msg("2027-01-03").includes("第 5 天") && !msg("2026-12-29").includes("東京") && msg("2027-01-04").includes("這天沒有行程"), msg("2027-01-01"));
+  check("/行程：單日外宿不寫第幾天", msg("2027-01-08").endsWith("✈️ [咪嚕] 外宿"), msg("2027-01-08"));
   check("/行程：日期格式錯 → 失敗", ask("明天").ok === false);
 }
 
