@@ -1097,6 +1097,61 @@ check("桌布 token 不能拿去呼叫其他動作", wpPost({ action: "getData",
   check("桌布頁不載入 shared.js／app.js，也沒有 token 放網址", !read("wallpaper.html").includes("shared.js") && !read("wallpaper.js").includes("location.search"));
 }
 
+console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）");
+{
+  const HOOK = "https://discord.test/hook-secret";
+  const LINE = { LINE_TOKEN: "t", LINE_MY_ID: "my", LINE_WIFE_ID: "wife" };
+  const EVENTS = [
+    { date: "2026-12-28", owner: "wife", title: "太太的事", time: "" },
+    { date: "2026-12-28", owner: "me", title: "晚的事", time: "19:00" },
+    { date: "2026-12-28", owner: "me", title: "早的事", time: "09:00" },
+    { date: "2026-12-28", owner: "shared", title: "一起的事 @everyone", time: "" },
+    { date: "2026-12-28", owner: "me", title: "只記帳", time: "", hideFromCalendar: true },
+    { date: "2026-12-29", owner: "me", title: "明天的事", time: "" },
+  ];
+  // codes：Discord 依序回的狀態碼，"throw"＝連線失敗；用完後一律 204
+  const run = (props, events, codes = []) => {
+    const r = { discord: [], line: [], logs: [], error: "" };
+    const ctx = vm.createContext(Object.assign({}, gs, {
+      console, Date, JSON,
+      Utilities: { formatDate: () => "2026-12-28", sleep() {} },
+      Logger: { log: m => r.logs.push(String(m)) },
+      PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null }) },
+      UrlFetchApp: { fetch: (url, o) => {
+        const body = JSON.parse(o.payload);
+        if (url !== HOOK) { r.line.push(body); return; }
+        r.discord.push(body);
+        const code = codes.length ? codes.shift() : 204;
+        if (code === "throw") throw new Error("Address unavailable: " + url);
+        return { getResponseCode: () => code };
+      } },
+    }));
+    vm.runInContext(read("apps-script/Code.gs"), ctx, { filename: "Code.gs" });
+    ctx.getSheet = name => name;
+    ctx.sheetToObjects = name => (name === "Events" ? events : []);
+    try { ctx.sendDailyNotifications(); } catch (e) { r.error = e.message; }
+    return r;
+  };
+  const ok = run({ DISCORD_WEBHOOK_URL: HOOK, ...LINE }, EVENTS);
+  const text = ok.discord.length === 1 ? ok.discord[0].content : "";
+  const order = ["【一起】", "一起的事", "【承承】", "早的事", "晚的事", "【君君】", "太太的事"].map(k => text.indexOf(k));
+  check("Discord：合併一則、三段順序與時間排序正確，不再發 LINE", order.every((v, i) => v >= 0 && (i === 0 || v > order[i - 1])) && ok.line.length === 0, text);
+  check("Discord：不含只記帳與別天的行程，@everyone 不會真的標記", text && !text.includes("只記帳") && !text.includes("明天的事") && ok.discord[0].allowed_mentions.parse.length === 0);
+  const none = run({ DISCORD_WEBHOOK_URL: HOOK, ...LINE }, []);
+  check("沒有行程就不發", none.discord.length === 0 && none.line.length === 0 && !none.error);
+  const retry = run({ DISCORD_WEBHOOK_URL: HOOK, ...LINE }, EVENTS, [429, 500]);
+  check("Discord 429／5xx 會重試，成功後不發 LINE", retry.discord.length === 3 && retry.line.length === 0);
+  const down = run({ DISCORD_WEBHOOK_URL: HOOK, ...LINE }, EVENTS, ["throw", "throw", "throw"]);
+  check("Discord 重試 3 次仍失敗 → LINE 照原本方式發 4 則，紀錄不含 Webhook 網址", down.discord.length === 3 && down.line.length === 4 && !down.logs.join().includes("hook-secret"), down.logs);
+  const gone = run({ DISCORD_WEBHOOK_URL: HOOK }, EVENTS, [404]);
+  check("Webhook 失效（404）不重試；LINE 也沒設就讓執行失敗", gone.discord.length === 1 && gone.error.includes("沒有送出") && !gone.error.includes("hook-secret"));
+  const lineOnly = run(LINE, EVENTS);
+  check("沒設 Discord → 只走 LINE，個人行程只發給本人", lineOnly.discord.length === 0 && lineOnly.line.length === 4 && !lineOnly.line.filter(m => m.to === "wife").some(m => m.messages[0].text.includes("早的事")));
+  const many = run({ DISCORD_WEBHOOK_URL: HOOK }, Array.from({ length: 60 }, (_, i) => ({ date: "2026-12-28", owner: "me", title: `行程${i}號` + "長".repeat(80), time: "" })));
+  const all = many.discord.map(m => m.content).join("\n");
+  check("超過 Discord 單則上限會切成多則，行程不漏", many.discord.length > 1 && many.discord.every(m => m.content.length <= 2000) && Array.from({ length: 60 }, (_, i) => all.includes(`行程${i}號`)).every(Boolean));
+}
+
 console.log("後端：登記體組成自動幫週活動習慣打卡");
 {
   const realUtilities = be.Utilities, realGetSheet = be.getSheet, realToObjects = be.sheetToObjects;

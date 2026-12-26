@@ -60,7 +60,7 @@
 
 - `amount`：選填的花費金額（**已不在畫面上使用**：首頁花費統計與事件視窗的金額欄都移除了；舊資料保留不動，寵物花費改記在 PetLog）
 - `endTime`：選填，`HH:mm`，結束時間（要有 `time`、同一天內晚於 `time`，不處理跨日）；不填，同步到 Google 時用預設 1 小時
-- `hideFromCalendar`：`TRUE` 代表這筆只是記帳（例如買貓砂），不出現在行事曆與每日 LINE 提醒；預設 `FALSE`
+- `hideFromCalendar`：`TRUE` 代表這筆只是記帳（例如買貓砂），不出現在行事曆與每日通知；預設 `FALSE`
 
 `owner` 是 `me` / `wife` / `shared` / 寵物名字（見 `Code.gs` 的 `PET_NAMES`）其中一個，
 用來標記這筆是誰的（人的行程或寵物照護紀錄現在是同一張表）。網頁上顯示的名稱、
@@ -104,7 +104,7 @@ icon、顏色可以跟這些內部值不一樣（例如 `me` 顯示成「承承�
 - `date` 是開始日、`endDate` 是結束日（含當天），單日填同一天；`owner` 是 `me`／`wife`／`shared` 或寵物名字（寵物＝外宿，圖示 🏨，其餘 ✈️）
 - 網頁首頁「旅遊／外宿」卡片（＋ 新增，點一列編輯／刪除）；行事曆那幾天格子底部有對象顏色的色帶，點那天的事件清單會出現「東京（第 2 天／共 5 天）」
 - **習慣聯動**：`owner` 是 `me`／`shared` 的旅遊期間，勾了「旅遊期間略過」（`Habits.skipOnTrip`，空白＝不略過）的每日習慣不顯示、不計入、不斷連續。君君或寵物的行程不影響；每週／每月習慣不套用
-- **同步到 Google 行事曆**：每筆旅遊是一個跨天的全天事件（標題 `[對象] 標題`，key 是 `t:<id>`；Google 的全天事件結束日是「不含」，程式已換算）。新增／修改／刪除旅遊會標記待同步，跟一般事件同一套對帳。目前不進每日 LINE 提醒
+- **同步到 Google 行事曆**：每筆旅遊是一個跨天的全天事件（標題 `[對象] 標題`，key 是 `t:<id>`；Google 的全天事件結束日是「不含」，程式已換算）。新增／修改／刪除旅遊會標記待同步，跟一般事件同一套對帳。目前不進每日通知
 - 同一天有好幾筆旅遊／外宿（例如人和寵物）時，日曆色帶依序切段，每段是各自對象的顏色
 - 新增了後端動作 `addTrip`／`updateTrip`／`deleteTrip`（BACKEND 2026-11-17.3 起含 Google 行事曆同步，要重新貼 Code.gs 部署新版本）
 
@@ -226,7 +226,7 @@ icon、顏色可以跟這些內部值不一樣（例如 `me` 顯示成「承承�
 
 - `pet`：`PET_NAMES` 其中之一（前端在 `shared.js`、後端在 `Code.gs`，兩邊都要加）；`type`：`food` 飼料／`litter` 貓砂／`vet` 看醫生／`medicine` 用藥疫苗／`grooming` 美容／`daycare` 安親／`other`（寫死在 `PET_LOG_TYPES`）
 - `title` 是品項或就醫原因（「主食罐 12 入」「耳朵發炎」）；`amount` 選填；`sourceEventId` 是從舊 Events 搬來時的來源事件 id，用來避免重複搬
-- 跟 Events 的分工：Events 的寵物事件是**行事曆預約／提醒**（會同步到 Google 行事曆與 LINE），PetLog 是**實際發生的歷史**（買了什麼、看了什麼），用來算間隔
+- 跟 Events 的分工：Events 的寵物事件是**行事曆預約／提醒**（會同步到 Google 行事曆，當天進每日通知），PetLog 是**實際發生的歷史**（買了什麼、看了什麼），用來算間隔
 - `note`：備註，依類型提示不同（看醫生＝醫囑／重要事項，飼料＝到期日等）
 - `finishedAt`：飼料／罐罐／貓砂的**用完日**（空白＝還沒用完）；這欄是後來加的，**已存在的 PetLog 要手動在表頭最後面補上 `finishedAt`**，沒補時其他功能照常，只有按「用完了」會報錯要你補欄位（新建的分頁自動就有）
 - 欄位名稱與順序寫死在 `PET_LOG_HEADERS`，不能改
@@ -297,6 +297,7 @@ icon、顏色可以跟這些內部值不一樣（例如 `me` 顯示成「承承�
 3. 左側「專案設定」→ 「指令碼屬性」（Script Properties）→ 新增這幾筆
    （值都自己記住，不要寫進任何程式碼或 commit 裡）：
    - `PASSWORD` — 網頁前端的密碼
+   - `DISCORD_WEBHOOK_URL` — 每日通知要發到的 Discord 頻道 Webhook 網址（頻道設定 → 整合 → Webhook）。拿到的人都能發訊息到頻道，當密碼保管
    - `LINE_TOKEN` — LINE Messaging API 的 channel access token
    - `LINE_MY_ID` — 你的 LINE 使用者 ID
    - `LINE_WIFE_ID` — 太太的 LINE 使用者 ID
@@ -316,7 +317,7 @@ icon、顏色可以跟這些內部值不一樣（例如 `me` 顯示成「承承�
 > 之後每次改 `Code.gs` 存檔，網頁不會自動吃到新版——要到「部署 → 管理部署作業 →
 > 編輯（鉛筆圖示）→ 版本選『新版本』→ 部署」，網址不變但會套用最新程式碼。
 
-### 5. 設定每日 LINE 通知的觸發條件
+### 5. 設定每日通知的觸發條件
 
 `sendDailyNotifications()` 不會被網頁呼叫，需要另外設定「每天自動跑一次」：
 
@@ -325,6 +326,12 @@ icon、顏色可以跟這些內部值不一樣（例如 `me` 顯示成「承承�
 3. 選取執行的函式：`sendDailyNotifications`
 4. 選取活動來源：「時間驅動」→「日計時器」→ 選一個時段（例如上午 8-9 點）
 5. 儲存（第一次也會跳授權視窗，允許即可）
+
+發送方式（當天沒有行程就不發）：
+
+- **有設 `DISCORD_WEBHOOK_URL`**：合併成一則發到 Discord 頻道，分「一起（含寵物）／承承／君君」三段，頻道裡的人都看得到彼此的個人行程。超過 Discord 單則上限時在行程之間切成多則。
+- **沒設，或 Discord 重試後仍發送失敗**：改用 LINE，共同與寵物行程發給兩人，個人行程只發給本人。
+- Discord 失敗、LINE 也沒設定時，這次執行會標成失敗，Apps Script 依觸發條件的通知設定寄信。
 
 訊息裡的事件發送前會先照 `time` 排序（全天事件在最前面，之後由早到晚，同一時間維持原本順序，`sortEventsByTime_`）；寵物與共同事件合併成同一則，合併後再排。
 
@@ -344,7 +351,7 @@ Repo 的 Settings → Pages → Source 選 `main` 分支 `/ (root)`，存檔後�
 | 項目 | 在哪裡 | 要做什麼 |
 |---|---|---|
 | 後端網址 | [shared.js](shared.js) 最上面的 `WEBAPP_URL` | 換成你自己部署出來的 `.../exec`（步驟 4）。不換就會連到別人的後端 |
-| Script Properties | Apps Script「指令碼屬性」 | 至少設 `PASSWORD`；要桌布頁再設 `WALLPAPER_TOKEN`；要 LINE 通知再設 `LINE_TOKEN`／`LINE_MY_ID`／`LINE_WIFE_ID`（沒設就不會發通知）；不需要的功能（`CHALLENGE_*`、`CALENDAR_ID`）不設 = 功能關閉 |
+| Script Properties | Apps Script「指令碼屬性」 | 至少設 `PASSWORD`；要桌布頁再設 `WALLPAPER_TOKEN`；要每日通知再設 `DISCORD_WEBHOOK_URL`，或 `LINE_TOKEN`／`LINE_MY_ID`／`LINE_WIFE_ID`（都沒設就不會發通知）；不需要的功能（`CHALLENGE_*`、`CALENDAR_ID`）不設 = 功能關閉 |
 | 練字／語言的連結 | [app.js](app.js) 的 `LINGO_URL` | 指向原作者的英日語練習站。沒有自己的就把它指到你想連的網址，或到 `app.js` 用到 `LINGO_URL` 的地方（習慣列的「字」「語」連結）拿掉 |
 
 ### 家人與寵物名字

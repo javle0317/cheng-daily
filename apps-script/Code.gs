@@ -4,7 +4,8 @@
  * Script Properties（值不寫進 repo）：
  *   PASSWORD         網頁前端的密碼
  *   WALLPAPER_TOKEN  桌布頁專用的唯讀 token，只能呼叫 getWallpaperData
- *   LINE_TOKEN       LINE Messaging API 的 channel access token
+ *   DISCORD_WEBHOOK_URL  每日行程通知要發到的 Discord 頻道 Webhook（沒設就走 LINE）
+ *   LINE_TOKEN       LINE Messaging API 的 channel access token（Discord 沒設或發送失敗時用）
  *   LINE_MY_ID / LINE_WIFE_ID  兩人的 LINE 使用者 ID
  *   CHALLENGE_URL / CHALLENGE_PLAYER / CHALLENGE_PIN  每日運動挑戰站的網址、玩家名稱、密碼
  *   CALENDAR_ID      同步用的 Google 行事曆 id（沒設就不同步）
@@ -13,7 +14,7 @@
  * Sheet 分頁與欄位（標 * 的由 ensureSheet 自動建立；新分頁要登記在這裡，欄位說明見 README）：
  *   Goals: id | date | text | done | createdAt
  *   Events: id | date | owner | time | title | notes | createdAt | amount | hideFromCalendar | endTime
- *     owner 是 me／wife／shared 或寵物名字；hideFromCalendar＝TRUE 只記帳，不進行事曆與 LINE 提醒
+ *     owner 是 me／wife／shared 或寵物名字；hideFromCalendar＝TRUE 只記帳，不進行事曆與每日通知
  *   Habits: id | name | frequency | workdaysOnly | target | createdAt | skipOnTrip
  *     frequency 是 daily／weekly／monthly；skipOnTrip 空白＝FALSE
  *   HabitNotes*: habitId | detail | updatedAt
@@ -348,7 +349,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-24.2";
+var BACKEND_VERSION = "2026-12-26.1";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -1515,26 +1516,12 @@ function completeChallenge() {
 }
 
 /**
- * 每日 LINE 通知。需要另外設定時間驅動的觸發條件才會自動每天跑
- * （Apps Script 編輯器左側時鐘圖示「觸發條件」→ 新增觸發條件 → 選這個函式 →
- * 時間驅動 → 日計時器 → 選時段），見 README.md。
- *
- * 邏輯：
- *   - owner 是寵物名字（PET_NAMES）或 "shared" 的今天行程 → 一起發給你們兩人
- *   - owner="me" 的今天行程 → 只發給你
- *   - owner="wife" 的今天行程 → 只發給太太
+ * 每日行程通知，由時間驅動的觸發條件執行（設定見 README.md）。
+ * 有設 DISCORD_WEBHOOK_URL：合併成一則發到 Discord 頻道，分「一起（含寵物）／承承／君君」三段。
+ * 沒設或發送失敗：改用 LINE，共同與寵物行程發給兩人，個人行程只發給本人。
  */
 function sendDailyNotifications() {
   var props = PropertiesService.getScriptProperties();
-  var token = props.getProperty("LINE_TOKEN");
-  var myId = props.getProperty("LINE_MY_ID");
-  var wifeId = props.getProperty("LINE_WIFE_ID");
-
-  if (!token || !myId || !wifeId) {
-    Logger.log("LINE 設定不完整，請確認 Script Properties 有 LINE_TOKEN / LINE_MY_ID / LINE_WIFE_ID");
-    return;
-  }
-
   var todayStr = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
   var events = sheetToObjects(getSheet("Events")).filter(function (e) {
     return e.date === todayStr;
@@ -1560,6 +1547,80 @@ function sendDailyNotifications() {
   var meLines = sortEventsByTime_(events.filter(function (e) { return e.owner === "me"; })).map(formatEventLine_);
   var wifeLines = sortEventsByTime_(events.filter(function (e) { return e.owner === "wife"; })).map(formatEventLine_);
 
+  if (!sharedLines.length && !meLines.length && !wifeLines.length) {
+    Logger.log("今天沒有行程，不發通知");
+    return;
+  }
+
+  var webhookUrl = props.getProperty("DISCORD_WEBHOOK_URL");
+  if (webhookUrl) {
+    if (sendDiscord_(webhookUrl, discordDailyMessages_(todayStr, sharedLines, meLines, wifeLines))) return;
+    Logger.log("Discord 發送失敗，改用 LINE");
+  }
+  var sentByLine = sendDailyLine_(props, todayStr, sharedLines, meLines, wifeLines);
+  // 兩邊都沒送出就讓這次執行失敗，Apps Script 才會寄失敗通知
+  if (webhookUrl && !sentByLine) throw new Error("每日通知沒有送出：Discord 發送失敗，LINE 也沒有設定");
+}
+
+// Discord 一則上限 2000 字，超過就在行程之間切開
+var DISCORD_MAX_CHARS = 1900;
+
+function discordDailyMessages_(todayStr, sharedLines, meLines, wifeLines) {
+  var blocks = [];
+  [["shared", sharedLines], ["me", meLines], ["wife", wifeLines]].forEach(function (group) {
+    group[1].forEach(function (line, i) {
+      blocks.push((i === 0 ? "**【" + CAL_OWNER_LABELS[group[0]] + "】**\n" : "") + line);
+    });
+  });
+  var messages = [];
+  var current = "**每日提醒 " + todayStr + "**";
+  blocks.forEach(function (block) {
+    var text = block.length > DISCORD_MAX_CHARS ? block.slice(0, DISCORD_MAX_CHARS - 1) + "…" : block;
+    if (current.length + 2 + text.length > DISCORD_MAX_CHARS) {
+      messages.push(current);
+      current = text;
+    } else {
+      current += "\n\n" + text;
+    }
+  });
+  messages.push(current);
+  return messages;
+}
+
+// 全部送出才回 true。被限流（429）、Discord 端錯誤（5xx）或連線失敗會重試，每則最多 3 次。
+// Webhook 網址等同密碼，而連線錯誤的訊息可能帶網址，所以只記錄狀態碼。
+function sendDiscord_(webhookUrl, messages) {
+  return messages.every(function (text) {
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      var code = 0;
+      try {
+        code = UrlFetchApp.fetch(webhookUrl, {
+          method: "post",
+          contentType: "application/json",
+          // flags 4＝不展開連結預覽；allowed_mentions 避免行程文字變成標記所有人
+          payload: JSON.stringify({ content: text, flags: 4, allowed_mentions: { parse: [] } }),
+          muteHttpExceptions: true,
+        }).getResponseCode();
+      } catch (err) { /* 連線失敗，code 維持 0 */ }
+      if (code >= 200 && code < 300) return true;
+      Logger.log("Discord 第 " + attempt + " 次發送失敗，狀態碼 " + code);
+      if (code !== 0 && code !== 429 && code < 500) return false;
+      if (attempt < 3) Utilities.sleep(attempt * 5000);
+    }
+    return false;
+  });
+}
+
+// 沒設定 LINE 時回 false
+function sendDailyLine_(props, todayStr, sharedLines, meLines, wifeLines) {
+  var token = props.getProperty("LINE_TOKEN");
+  var myId = props.getProperty("LINE_MY_ID");
+  var wifeId = props.getProperty("LINE_WIFE_ID");
+  if (!token || !myId || !wifeId) {
+    Logger.log("LINE 設定不完整，請確認 Script Properties 有 LINE_TOKEN / LINE_MY_ID / LINE_WIFE_ID");
+    return false;
+  }
+
   var header = "【每日提醒】\n日期：" + todayStr + "\n\n";
 
   if (sharedLines.length > 0) {
@@ -1576,6 +1637,7 @@ function sendDailyNotifications() {
   if (wifeLines.length > 0) {
     sendLinePush_(token, wifeId, "【個人提醒】\n日期：" + todayStr + "\n\n" + wifeLines.join("\n\n"));
   }
+  return true;
 }
 
 // 桌布用的精簡資料（唯讀）。行程規則與 sendDailyNotifications 一致（排除 hideFromCalendar、展開循環規則並略過例外）。
