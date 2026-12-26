@@ -1154,7 +1154,7 @@ console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）
 }
 
 console.log("後端：Discord /行程（getBotSchedule）");
-check("Bot 新增也只認 BOT_KEY，密碼錯不取鎖", (() => { calls.locks = 0; return ["addBotEvent", "addBotTrip"].every(action => wpPost({ action, password: "secret", botKey: "bad" }).error === "unauthorized") && calls.locks === 0; })());
+check("Bot 新增也只認 BOT_KEY，密碼錯不取鎖", (() => { calls.locks = 0; return ["addBotEvent", "addBotTrip", "addBotBloodPressure"].every(action => wpPost({ action, password: "secret", botKey: "bad" }).error === "unauthorized") && calls.locks === 0; })());
 check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wpPost({ action: "getBotSchedule", password: "secret", date: "2026-12-28" }).error === "unauthorized" && wpPost({ action: "getBotSchedule", botKey: "bad" }).error === "unauthorized" && wpPost({ action: "getData", botKey: "secret" }).error === "unauthorized");
 {
   const sheets = {
@@ -1190,6 +1190,10 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
   check("/新增行程：回覆含日期星期、對象、時間", ev.data.messages.join() === "**✅ 已新增行程 2027-01-05（二）**\n\n**【君君】**\n📅 看牙醫\n⏰ 時間：19:00–20:30\n📍 診所", ev.data);
   const tr = add({ action: "addBotTrip", title: "東京", date: "2026-12-30", endDate: "2027-01-03", owner: "shared", notes: "" });
   check("/新增旅遊：寫進 Trips，回覆含天數", tr.ok && rows[1][0] === "Trips" && JSON.stringify(rows[1].slice(2, 6)) === JSON.stringify(["shared", "東京", "2026-12-30", "2027-01-03"]) && tr.data.messages.join().includes("✈️ [一起] 東京（12/30–1/3，共 5 天）"), tr);
+  const bpRows = [];
+  ctx.addBloodPressureReading = (...a) => bpRows.push(a);
+  const bp = add({ action: "addBotBloodPressure", date: "2027-01-05", period: "morning", systolic: 111, diastolic: 77, pulse: "66", notes: "x" });
+  check("/血壓：欄位順序正確、取鎖，回覆不含數值", JSON.stringify(bpRows[0]) === JSON.stringify(["2027-01-05", "morning", 111, 77, "66", "x"]) && calls.locks === 1 && bp.data.messages.join() === "✅ 已登記 2027-01-05（二）起床血壓", bp);
   const n = rows.length;
   check("Bot 新增：後端仍會擋錯誤的日期、時間、對象、空標題、結束早於開始", [
     { action: "addBotEvent", title: "x", date: "2027-02-30", owner: "me" }, { action: "addBotEvent", title: "x", date: "2027-01-05", time: "25:00", owner: "me" },
@@ -1957,6 +1961,27 @@ async function checkDiscordWorker() {
   const longest = await submit("1", "event", { title: "長".repeat(200), date: "2027-01-05", time: "長".repeat(20), owner: "me", notes: "長".repeat(1000) });
   check("修正後重送：最長的內容也不超過 Discord 上限", longest.json.data.embeds[0].fields.every(f => f.value.length <= 1024) && (await press(longest)).json.data.components.every(c => (c.description || "").length <= 100));
   check("修正後重送：其他人按 → 拒絕", (await press(wrong, "999")).json.type === 4);
+  const dm = (id, extra) => ({ application_id: "app", token: "tok", user: { id }, ...extra });
+  const bpCmd = { type: 2, data: { name: "血壓" } };
+  const bpForm = await send(dm("1", bpCmd));
+  check("/血壓：本人私訊 → 開表單", bpForm.json.type === 9 && bpForm.json.data.components.length === 5);
+  const bpSubmit = v => ({ type: 5, data: { custom_id: "bp", components: Object.entries(v).map(([k, x]) => ({ type: 18, component: k === "period" ? { type: 3, custom_id: k, values: [x] } : { type: 4, custom_id: k, value: x } })) } });
+  const bpValues = { date: "2027-01-05", period: "evening", bp: "111／77", pulse: "66", notes: "" };
+  const bpButton = { type: 3, data: { custom_id: "retry:bp:bp" }, message: { embeds: [] } };
+  const refused = [];
+  for (const p of [bpCmd, bpSubmit(bpValues), bpButton]) { refused.push(await send(dm("2", p))); refused.push(await send(dm("1", { ...p, guild_id: "g" }))); }
+  check("/血壓：太太、或在伺服器裡 → 指令、送表單、按鈕都拒絕且不碰後端", refused.length === 6 && refused.every(r => r.json.type === 4 && r.json.data.flags === 64 && r.sent.length === 0));
+  const bpOk = await send(dm("1", bpSubmit(bpValues)));
+  check("/血壓：送出 → 後端收到拆好的數值", JSON.stringify(bpOk.sent[0].body) === JSON.stringify({ action: "addBotBloodPressure", date: "2027-01-05", period: "evening", systolic: 111, diastolic: 77, pulse: "66", notes: "", botKey: "k" }), bpOk.sent[0]);
+  const bpBad = await send(dm("1", bpSubmit({ ...bpValues, bp: "77/111", pulse: "66" })));
+  const bpAgain = await send(dm("1", { type: 3, data: { custom_id: bpBad.json.data.components[0].components[0].custom_id }, message: { embeds: bpBad.json.data.embeds } }));
+  check("/血壓：前後顛倒 → 不寫入，重送時只有血壓留空、時段保留", bpBad.sent.length === 0 && JSON.stringify(fieldsOf(bpAgain)) === JSON.stringify({ date: "2027-01-05", period: "evening", pulse: "66" }));
+  const badPulse = [];
+  for (const pulse of ["", "7", "abc"]) badPulse.push(await send(dm("1", bpSubmit({ ...bpValues, pulse }))));
+  check("/血壓：脈搏必填（跟網頁一致）且要在合理範圍", badPulse.every(r => r.sent.length === 0 && r.json.data.content.includes("脈搏")));
+  check("血壓解析", JSON.stringify(w.parseBloodPressure("111 77")) === '{"systolic":111,"diastolic":77}' && ["11177", "111", "111/", "400/80", "80/80", "111/77/66", "abc"].every(t => w.parseBloodPressure(t) === null));
+  const def = t => JSON.stringify(w.bloodPressureDefaults(new Date(t)));
+  check("/血壓 預填（台北時間）：早上＝起床、晚上＝睡前、凌晨＝昨天睡前", def("2027-01-04T23:00:00Z") === '{"date":"2027-01-05","period":"morning"}' && def("2027-01-05T14:00:00Z") === '{"date":"2027-01-05","period":"evening"}' && def("2027-01-05T17:00:00Z") === '{"date":"2027-01-05","period":"evening"}');
   check("其他人送表單 → 拒絕", (await submit("999", "event", evForm)).sent.length === 0);
   check("新增時後端沒回應 → 請人先查，不叫人直接重試", (await submit("1", "event", evForm, { backend: "down" })).sent[1].body.content.includes("先用 /行程 查"));
   const range = t => JSON.stringify(w.parseTimeRange(t));

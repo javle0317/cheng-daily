@@ -1,9 +1,10 @@
-// 把斜線指令註冊到 Discord 伺服器：node scripts/register-discord-commands.mjs
+// 把斜線指令註冊到 Discord：node scripts/register-discord-commands.mjs
 // 指令的名稱、說明或參數改了才要重跑。Bot Token 在提示時貼上，不顯示也不存檔。
 import readline from "node:readline";
 import { Writable } from "node:stream";
 
-const COMMANDS = [
+// 只出現在伺服器
+const GUILD_COMMANDS = [
   {
     name: "行程",
     description: "查某一天的行程",
@@ -11,6 +12,11 @@ const COMMANDS = [
   },
   { name: "新增行程", description: "開表單新增一筆行程" },
   { name: "新增旅遊", description: "開表單新增旅遊或寵物外宿（可跨天）" },
+];
+
+// 只出現在跟 Bot 的私訊（contexts 1＝BOT_DM）；私訊指令只能註冊成全域
+const DM_COMMANDS = [
+  { name: "血壓", description: "登記自己的血壓", contexts: [1], integration_types: [0] },
 ];
 
 function askToken() {
@@ -37,8 +43,11 @@ try {
   const app = await api(token, "GET", "/applications/@me");
   const guilds = await api(token, "GET", "/users/@me/guilds");
   if (guilds.length !== 1) throw new Error(`Bot 應該只在一個伺服器裡，目前是 ${guilds.length} 個`);
-  const done = await api(token, "PUT", `/applications/${app.id}/guilds/${guilds[0].id}/commands`, COMMANDS);
-  console.log(`已註冊到「${guilds[0].name}」：${done.map(c => "/" + c.name).join("、")}`);
+  const done = await api(token, "PUT", `/applications/${app.id}/guilds/${guilds[0].id}/commands`, GUILD_COMMANDS);
+  const doneDm = await api(token, "PUT", `/applications/${app.id}/commands`, DM_COMMANDS);
+  const names = list => list.map(c => "/" + c.name).join("、");
+  console.log(`已註冊到「${guilds[0].name}」：${names(done)}`);
+  console.log(`已註冊到私訊：${names(doneDm)}`);
 } catch (err) {
   console.error("失敗：" + err.message);
   process.exitCode = 1;

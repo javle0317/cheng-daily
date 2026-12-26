@@ -126,7 +126,7 @@ function handleRequest(p) {
   }
 }
 
-var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "addBotTrip"];
+var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "addBotTrip", "addBotBloodPressure"];
 
 // 每個動作都回 { messages: [要貼到 Discord 的文字] }
 function dispatchBot_(p) {
@@ -137,6 +137,8 @@ function dispatchBot_(p) {
       return respond({ ok: true, data: addBotEvent_(p) });
     case "addBotTrip":
       return respond({ ok: true, data: addBotTrip_(p) });
+    case "addBotBloodPressure":
+      return respond({ ok: true, data: addBotBloodPressure_(p) });
   }
 }
 
@@ -366,7 +368,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-26.5";
+var BACKEND_VERSION = "2026-12-27.1";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -1621,6 +1623,12 @@ function getBotSchedule_(date) {
   var title = "行程 " + dateWithWeekday_(dateStr);
   var empty = !lines.trips.length && !lines.shared.length && !lines.me.length && !lines.wife.length;
   return { messages: empty ? ["**" + title + "**\n\n這天沒有行程"] : discordScheduleMessages_(title, lines) };
+}
+
+// 回覆會留在聊天記錄裡，不帶數值
+function addBotBloodPressure_(p) {
+  addBloodPressureReading(p.date, p.period, p.systolic, p.diastolic, p.pulse, p.notes);
+  return { messages: ["✅ 已登記 " + dateWithWeekday_(p.date) + (p.period === "morning" ? "起床" : "睡前") + "血壓"] };
 }
 
 // Discord 一則上限 2000 字，超過就在行程之間切開

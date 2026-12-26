@@ -27,6 +27,11 @@ export default {
     const userId = (interaction.member?.user || interaction.user)?.id;
     if (!userId || ![env.USER_ME, env.USER_WIFE].includes(userId)) return reply("你沒有使用權限");
 
+    // 健康資料只給本人，而且只在私訊裡
+    const blocked = form => (!form.privateToMe ? null
+      : userId !== env.USER_ME ? reply("你沒有使用權限")
+      : interaction.guild_id ? reply("這個指令請私訊 Bot 使用") : null);
+
     // Discord 要求 3 秒內回應，Apps Script 不一定來得及：先回「處理中」，有結果再補上
     const later = params => {
       ctx.waitUntil(runBackend(interaction, params, env));
@@ -42,6 +47,7 @@ export default {
         }
         case "新增行程": return openForm("event", { date: today });
         case "新增旅遊": return openForm("trip", { date: today });
+        case "血壓": return blocked(FORMS.bp) || openForm("bp", bloodPressureDefaults());
       }
       return reply("還不支援這個指令");
     }
@@ -49,6 +55,8 @@ export default {
     if (interaction.type === 5) {
       const form = FORMS[interaction.data.custom_id];
       if (!form) return reply("還不支援這個表單");
+      const refusal = blocked(form);
+      if (refusal) return refusal;
       const values = formValues(interaction);
       const errors = form.check(values);
       if (Object.keys(errors).length) return retryReply(interaction.data.custom_id, values, errors);
@@ -58,7 +66,7 @@ export default {
     // 「修正後重送」按鈕
     if (interaction.type === 3) {
       const [kind, formId, badIds = ""] = interaction.data.custom_id.split(":");
-      if (kind === "retry" && FORMS[formId]) return openForm(formId, valuesFromMessage(formId, interaction.message), badIds.split(","));
+      if (kind === "retry" && FORMS[formId]) return blocked(FORMS[formId]) || openForm(formId, valuesFromMessage(formId, interaction.message), badIds.split(","));
     }
     return reply("還不支援這個操作");
   },
@@ -70,10 +78,11 @@ export default {
 const OWNERS = [["一起", "shared"], ["承承", "me"], ["君君", "wife"], ["林萌", "林萌"], ["咪嚕", "咪嚕"]];
 
 const TITLE = { id: "title", label: "標題", required: true, max: 200 };
-const OWNER = { id: "owner", label: "對象" };
+const OWNER = { id: "owner", label: "對象", options: OWNERS };
 const NOTES = { id: "notes", label: "備註", max: 1000, long: true };
 const DATE_HINT = "格式 2027-01-05";
 
+// options 的欄位是選單（[顯示文字, 值]，預設第一個），其他是文字欄。
 // check 回傳 { 欄位 id: 錯誤說明 }，沒有錯就是空物件
 const FORMS = {
   event: {
@@ -113,15 +122,41 @@ const FORMS = {
     },
     params: ({ title, date, endDate, owner, notes }) => ({ action: "addBotTrip", title, date, endDate, owner, notes }),
   },
+  bp: {
+    title: "登記血壓",
+    privateToMe: true,
+    fields: [
+      { id: "date", label: "日期", hint: DATE_HINT, required: true, max: 10 },
+      { id: "period", label: "時段", options: [["起床", "morning"], ["睡前", "evening"]] },
+      { id: "bp", label: "血壓", hint: "收縮壓/舒張壓，例如 120/80", required: true, max: 10 },
+      { id: "pulse", label: "脈搏", required: true, max: 3 },
+      { id: "notes", label: "備註", max: 200 },
+    ],
+    check({ date, bp, pulse }) {
+      const errors = {};
+      if (!parseDay(date)) errors.date = "日期請用 2027-01-05 這種格式";
+      if (!parseBloodPressure(bp)) errors.bp = "血壓請用 120/80 這種格式，收縮壓在前";
+      if (!/^\d+$/.test(pulse) || +pulse < 20 || +pulse > 300) errors.pulse = "脈搏請填 20～300 的整數";
+      return errors;
+    },
+    params: ({ date, period, bp, pulse, notes }) => ({ action: "addBotBloodPressure", date, period, ...parseBloodPressure(bp), pulse, notes }),
+  },
 };
+
+// 中午前預設起床、之後預設睡前；凌晨 4 點前當作昨天睡前
+export function bloodPressureDefaults(now = new Date()) {
+  const hour = (now.getUTCHours() + 8) % 24;
+  if (hour < 4) return { date: taipeiToday(new Date(now.getTime() - 86400000)), period: "evening" };
+  return { date: taipeiToday(now), period: hour < 12 ? "morning" : "evening" };
+}
 
 // badIds 的欄位留空，說明改成顯示剛才填的內容
 function openForm(formId, values, badIds = []) {
   const { title, fields } = FORMS[formId];
   const components = fields.map(f => {
-    if (f.id === "owner") {
-      const selected = OWNERS.some(o => o[1] === values.owner) ? values.owner : OWNERS[0][1];
-      const options = OWNERS.map(([label, value]) => ({ label, value, default: value === selected }));
+    if (f.options) {
+      const selected = f.options.some(o => o[1] === values[f.id]) ? values[f.id] : f.options[0][1];
+      const options = f.options.map(([label, value]) => ({ label, value, default: value === selected }));
       return { type: 18, label: f.label, component: { type: 3, custom_id: f.id, options } };
     }
     const bad = badIds.includes(f.id);
@@ -144,7 +179,7 @@ function formValues(interaction) {
 // Discord 不能在送出表單後直接再開表單，要由按鈕開。
 // 填過的內容放在訊息的 embed 欄位，按按鈕時 Discord 會把訊息一起送回來，不用另外存。
 function retryReply(formId, values, errors) {
-  const label = f => (f.id === "owner" ? OWNERS.find(o => o[1] === values.owner)?.[0] : values[f.id]);
+  const label = f => (f.options ? f.options.find(o => o[1] === values[f.id])?.[0] : values[f.id]);
   return Response.json({ type: 4, data: {
     flags: EPHEMERAL,
     content: "⚠️ 還沒新增：\n" + Object.values(errors).map(e => "• " + e).join("\n"),
@@ -157,7 +192,7 @@ function valuesFromMessage(formId, message) {
   const values = {};
   for (const { name, value } of message?.embeds?.[0]?.fields || []) {
     const field = FORMS[formId].fields.find(f => f.label === name);
-    if (field) values[field.id] = field.id === "owner" ? OWNERS.find(o => o[0] === value)?.[1] : value;
+    if (field) values[field.id] = field.options ? field.options.find(o => o[0] === value)?.[1] : value;
   }
   return values;
 }
@@ -207,7 +242,10 @@ async function callBackend(env, params) {
     json = await res.json();
   } catch (err) {
     // 新增時沒收到回應，資料可能已經寫進去了，不能直接叫人重試
-    if (params.action.startsWith("add")) throw new Error("沒收到後端回應，不確定有沒有新增成功。請先用 /行程 查那天，沒有再重新新增");
+    if (params.action.startsWith("add")) {
+      const where = params.action === "addBotBloodPressure" ? "到網頁的健康頁看" : "用 /行程 查那天";
+      throw new Error(`沒收到後端回應，不確定有沒有新增成功。請先${where}，沒有再重新新增`);
+    }
     throw new Error(err.name === "TimeoutError" ? "後端太久沒回應，請再試一次" : "連不上後端，請稍後再試");
   }
   if (json.ok) return json.data;
@@ -234,6 +272,14 @@ export function parseDay(input) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
   const date = new Date(text + "T00:00:00Z");
   return !isNaN(date) && date.toISOString().slice(0, 10) === text ? text : null;
+}
+
+// "120/80"（也收空格分開）→ { systolic, diastolic }；超出 Code.gs 的合理範圍或前後顛倒回 null
+export function parseBloodPressure(input) {
+  const m = /^(\d{2,3})(?:\s*\/\s*|\s+)(\d{2,3})$/.exec(String(input ?? "").normalize("NFKC").trim());
+  if (!m) return null;
+  const [systolic, diastolic] = [+m[1], +m[2]];
+  return systolic <= 300 && diastolic >= 20 && diastolic < systolic ? { systolic, diastolic } : null;
 }
 
 // 冒號可省略："1900"、"900"、"11:00-1500"、"19-21" 都補成 HH:mm → { time, endTime }；
