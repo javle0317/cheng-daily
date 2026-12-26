@@ -356,7 +356,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-26.2";
+var BACKEND_VERSION = "2026-12-26.3";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -1743,8 +1743,8 @@ function matchesRecurringRule_(rule, dateObj, dateStr) {
 function formatEventLine_(e) {
   var isPet = PET_NAMES.indexOf(e.owner) !== -1;
   var line = (isPet ? "🐾 " + e.owner + "：" : "📅 ") + (e.title || "");
-  if (e.time) line += "\n   ⏰ 時間：" + e.time + (e.endTime ? "–" + e.endTime : "");
-  if (e.notes) line += "\n   📍 " + e.notes;
+  if (e.time) line += "\n⏰ 時間：" + e.time + (e.endTime ? "–" + e.endTime : "");
+  if (e.notes) line += "\n📍 " + e.notes;
   return line;
 }
 

@@ -1156,7 +1156,7 @@ console.log("後端：Discord /行程（getBotSchedule）");
 check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wpPost({ action: "getBotSchedule", password: "secret", date: "2026-12-28" }).error === "unauthorized" && wpPost({ action: "getBotSchedule", botKey: "bad" }).error === "unauthorized" && wpPost({ action: "getData", botKey: "secret" }).error === "unauthorized");
 {
   const sheets = {
-    Events: [{ date: "2026-12-28", owner: "林萌", title: "回診", time: "10:00" }, { date: "2026-12-28", owner: "me", title: "記帳", hideFromCalendar: true }],
+    Events: [{ date: "2026-12-28", owner: "林萌", title: "回診", time: "10:00", endTime: "11:00", notes: "診所" }, { date: "2026-12-28", owner: "me", title: "記帳", hideFromCalendar: true }],
     RecurringEvents: [{ id: "r1", owner: "wife", title: "瑜珈", time: "20:00", frequency: "weekly", dayOfWeek: 1 }],
     RecurringExceptions: [{ recurringId: "r1", date: "2027-01-04" }],
   };
@@ -1167,6 +1167,7 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
   const ask = date => out(ctx.doPost({ postData: { contents: JSON.stringify({ action: "getBotSchedule", botKey: "secret", date }) } }));
   const day = ask("2026-12-28").data.messages.join();
   check("/行程：標題有星期、含寵物與循環行程、不含只記帳", day.includes("行程 2026-12-28（一）") && day.includes("林萌：回診") && day.includes("瑜珈") && !day.includes("記帳"), day);
+  check("行程的時間、地點各一行，行首沒有空格", day.includes("回診\n⏰ 時間：10:00–11:00\n📍 診所"), day);
   check("/行程：循環行程略過的那天 → 沒有行程", ask("2027-01-04").data.messages.join().includes("這天沒有行程"));
   check("/行程：日期格式錯 → 失敗", ask("明天").ok === false);
 }
