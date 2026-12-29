@@ -12,6 +12,22 @@ const GUILD_COMMANDS = [
   },
   { name: "新增行程", description: "開表單新增一筆行程" },
   { name: "新增旅遊", description: "開表單新增旅遊或寵物外宿（可跨天）" },
+  {
+    name: "找店",
+    description: "找某個地點的店或景點：存過的＋Google Maps 推薦",
+    options: [
+      { type: 3, name: "地點", description: "例如 民生社區；同名的地方請加城市", required: true, max_length: 50 },
+      { type: 3, name: "想找什麼", description: "例如 咖啡廳、景點，不填＝餐廳", required: false, max_length: 50 },
+    ],
+  },
+  {
+    name: "想吃的店",
+    description: "列出我們存的、還沒去過的店",
+    options: [
+      { type: 3, name: "地點", description: "例如 大安區，不填＝全部", required: false, max_length: 50 },
+      { type: 3, name: "想找什麼", description: "店名、標籤或餐點，例如 拉麵", required: false, max_length: 50 },
+    ],
+  },
 ];
 
 // 只出現在跟 Bot 的私訊（contexts 1＝BOT_DM）；私訊指令只能註冊成全域

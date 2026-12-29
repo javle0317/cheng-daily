@@ -439,7 +439,7 @@ Repo 目前是公開的（免費方案的 Pages 需要），所以**原始碼與
 （健康數值、帳單、密碼、網址以外的金鑰）：資料只存在 Google Sheet，程式碼只放邏輯。
 一次性搬移／匯入資料的函式跑完就整段刪掉，不要留在 `Code.gs` 裡 commit。
 另有唯讀的 `WALLPAPER_TOKEN`（只給鎖定畫面桌布頁，見下方「鎖定畫面桌布」），外洩也只能讀到當月行程與今日未完成習慣。
-Discord Bot 用的 `BOT_KEY` 同樣是獨立密鑰，只能呼叫 `BOT_ACTIONS` 列的動作（查行程、新增行程與旅遊、登記血壓與睡眠）。其中睡眠會更新同一天既有的那一列，行程可以改既有那筆的日期與時間，其他都只新增；不能刪除，也不能讀行程與旅遊以外的資料。
+Discord Bot 用的 `BOT_KEY` 同樣是獨立密鑰，只能呼叫 `BOT_ACTIONS` 列的動作（查行程、新增行程與旅遊、登記血壓與睡眠、查想吃的店）。其中睡眠會更新同一天既有的那一列，行程可以改既有那筆的日期與時間，其他都只新增；不能刪除，也不能讀行程、旅遊與想吃的店以外的資料。
 
 ## 鎖定畫面桌布（wallpaper.html）
 
@@ -501,6 +501,14 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 
 `/睡眠`：同樣只在私訊、只認本人。填起床那天的日期、上床、起床（`2330`，冒號可省略）、CPAP、睡眠品質（後兩個不預選，避免沒看就送出）。同一天再送會更新這幾項，網頁填過的精神、備註、打瞌睡會保留；上床時間改了才清掉舊的入睡時間。跟網頁一樣會幫「今日健康」習慣打卡。
 
+找店（兩人都能用，回覆在頻道裡，都只讀不寫）：
+
+- `/想吃的店`：列出 Places 裡還沒去過的，可填地點、想找什麼（比對店名、標籤、餐點、備註）縮小範圍，最多 10 間、新加的在前（`getBotPlaces_`）。
+- `/找店`：地點必填（例如 `民生社區`，同名的地方要加城市）；想找什麼選填（`咖啡廳`、`景點`…），不填＝餐廳。先列「你們存過的」（含去過的），再列 Google Maps 推薦最多 5 間；一邊失敗不影響另一邊。
+  - 存過的店是文字比對：存的區域是「松山區」時，找「民生社區」對不到。
+  - 推薦規則在 Worker 的 `rankPlaces`：排除歇業，只留 4.0 分以上且 100 則評論以上（不到 3 間才放寬並註明），營業中優先，再依評分與評論數排序（評論少的往平均拉）。
+  - 直接呼叫 Google Places API (New) 的 Text Search，一次查詢算一次用量。結果**只顯示、不存進 Sheet**（Google 條款不允許複製保存店名、地址），「Google Maps」標示也不能翻譯或拿掉。
+
 流程：Discord → Cloudflare Worker（`discord-worker/worker.mjs`）→ Apps Script（`dispatchBot_`）→ Sheet。Apps Script 讀不到 Discord 的簽章標頭，所以要有 Worker 這一層：驗簽章、只放行兩人的使用者 ID、檢查表單格式、3 秒內先回「處理中」，有結果再補上內容。
 
 設定（Bot 已加入伺服器、Worker 已建立之後）：
@@ -510,6 +518,11 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 3. Worker → Settings → Variables and Secrets，加上這五個（值不進 repo）：`DISCORD_PUBLIC_KEY`、`USER_ME`、`USER_WIFE`、`APPS_SCRIPT_URL`（同 `shared.js` 的 `WEBAPP_URL`）、`BOT_KEY`（選 Secret，跟第 1 步相同）。
 4. Discord Developer Portal → General Information → Interactions Endpoint URL 填 Worker 網址並儲存；Discord 會當場驗證，前三步沒做好會存不了。
 5. `node scripts/register-discord-commands.mjs`，照提示貼 Bot Token。指令的名稱、說明或參數改了才要重跑。
+
+找店與分頻道（選填，都加在 Worker 的 Variables and Secrets）：
+
+- `GOOGLE_MAPS_KEY`（選 Secret）：Google 的金鑰，沒設時 `/找店` 只列存過的店。先試用可以申請 [Maps Demo Key](https://developers.google.com/maps/demo-key)（個人 Google 帳號、不用綁卡、每個 API 每天 100 次，條款限測試用）；長期使用要換成有綁帳單的正式金鑰，限制只能用 Places API (New)，並在 Google Cloud 的 Quotas 把 Text Search 每日上限設成 32 次以下（每月免費 1,000 次；預算通知不會擋用量）。
+- `PLACES_CHANNEL_ID`：`/找店`、`/想吃的店` 限定的頻道；`CALENDAR_CHANNEL_ID`：`/行程`、`/新增行程`、`/新增旅遊` 限定的頻道。在別的頻道用只會提示該去哪裡，沒設就不限制。頻道 ID：Discord 設定 → 進階 → 開啟開發者模式，再對頻道按右鍵 → 複製頻道 ID。每日通知發到哪個頻道由 `DISCORD_WEBHOOK_URL` 決定，跟這裡無關。
 
 改了 `worker.mjs` 要重做第 2 步，push 不會自動部署。
 

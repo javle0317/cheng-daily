@@ -126,7 +126,7 @@ function handleRequest(p) {
   }
 }
 
-var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "moveBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep"];
+var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "moveBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep", "getBotPlaces"];
 
 // 每個動作都回 { messages: [要貼到 Discord 的文字] }
 function dispatchBot_(p) {
@@ -143,6 +143,8 @@ function dispatchBot_(p) {
       return respond({ ok: true, data: addBotBloodPressure_(p) });
     case "addBotSleep":
       return respond({ ok: true, data: addBotSleep_(p) });
+    case "getBotPlaces":
+      return respond({ ok: true, data: getBotPlaces_(p) });
   }
 }
 
@@ -372,7 +374,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-27.3";
+var BACKEND_VERSION = "2026-12-29.1";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -3224,6 +3226,55 @@ function placeSheet_() {
 
 function getPlaces() {
   return { places: sheetToObjects(placeSheet_()) };
+}
+
+// Discord 查想吃的店（唯讀）。area 比對地區、keyword 比對店名／標籤／餐點／備註，都可空白。
+// 預設只列想去的；includeVisited（/找店 用）連去過的一起列，找不到時回空的 messages。
+var BOT_PLACES_MAX = 10;
+
+function getBotPlaces_(p) {
+  var area = placeSearchKey_(textArg_(p.area, "地區", { max: 50 }));
+  var keyword = placeSearchKey_(textArg_(p.keyword, "想找什麼", { max: 50 }));
+  var found = getPlaces().places.filter(function (r) {
+    return (p.includeVisited || r.status !== "visited") && placeInArea_(r, area) &&
+      placeSearchKey_([r.name, r.tags, r.dishes, r.note].join("|")).indexOf(keyword) !== -1;
+  }).reverse(); // 新加的在前面
+  if (!found.length) return { messages: p.includeVisited ? [] : ["**想吃的店**\n\n沒有符合的店"] };
+
+  var text = "**" + (p.includeVisited ? "你們存過的" : "想吃的店") + "**（" + found.length + " 間）";
+  var shown = 0;
+  while (shown < found.length && shown < BOT_PLACES_MAX) {
+    var block = "\n\n" + placeBlock_(found[shown]);
+    if (text.length + block.length > DISCORD_MAX_CHARS) break;
+    text += block;
+    shown++;
+  }
+  if (shown < found.length) text += "\n\n還有 " + (found.length - shown) + " 間，可以加上地區或想找什麼來縮小範圍";
+  return { messages: [text] };
+}
+
+function placeSearchKey_(v) {
+  return String(v === undefined || v === null ? "" : v).replace(/\s/g, "").replace(/臺/g, "台").toLowerCase();
+}
+
+// 「大安」對得到「大安區」，「台北大安」也對得到區域是「大安區」的店
+function placeInArea_(r, area) {
+  if (placeSearchKey_([r.country, r.city, r.area].join("")).indexOf(area) !== -1) return true;
+  var own = placeSearchKey_(r.area);
+  if (own.length > 2) own = own.replace(/[區市鄉鎮]$/, "");
+  return own.length >= 2 && area.indexOf(own) !== -1;
+}
+
+function placeBlock_(r) {
+  var cut = function (v, max) { var t = String(v || "").replace(/\s+/g, " ").trim(); return t.length > max ? t.slice(0, max - 1) + "…" : t; };
+  var where = [r.city, r.area].filter(String).join(" ");
+  var tags = String(r.tags || "").split(",").filter(String).join("、");
+  var lines = ["**" + cut(r.name, 60) + "**" + (r.status === "visited" ? "（去過了" + (Number(r.rating) ? " " + r.rating + "★" : "") + "）" : "")];
+  if (where || tags) lines.push([where, cut(tags, 60)].filter(String).join("｜"));
+  if (r.dishes) lines.push("🍽️ " + cut(r.dishes, 80));
+  if (r.note) lines.push("📝 " + cut(r.note, 80));
+  if (r.mapUrl) lines.push("[📍 地圖](<" + r.mapUrl + ">)");
+  return lines.join("\n");
 }
 
 // 連結只收 http(s)（不收 javascript: 之類），可空白

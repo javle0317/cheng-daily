@@ -1247,6 +1247,26 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
   check("/睡眠 實際寫入：不同天各一列；同一天再送是覆蓋那一列、不動別天，讀回既有的精神與沒打瞌睡", grid.length === 3 && row(1).date === "2027-01-04" && row(1).wakeTime === "07:00" && row(2).wakeTime === "08:00" && row(2).hours === 8.5 && row(2).quality === 2 && row(2).energy === 6 && row(2).nap === false, grid);
 }
 
+console.log("後端：Discord 查想吃的店（getBotPlaces）");
+{
+  const ctx = vm.createContext(Object.assign({ console, Date, JSON }, gs));
+  vm.runInContext(read("apps-script/Code.gs"), ctx, { filename: "Code.gs" });
+  let places = [
+    { name: "甲麵店", city: "臺北市", area: "大安區", tags: "拉麵,宵夜", dishes: "豚骨", status: "want", mapUrl: "https://maps.app.goo.gl/x" },
+    { name: "乙咖啡", city: "台北市", area: "民生社區", tags: "咖啡廳", status: "want" },
+    { name: "丙火鍋", city: "台中市", area: "北區", tags: "火鍋", status: "visited", rating: 4 },
+    { name: "丁小吃", city: "", area: "", tags: "", status: "want" },
+  ];
+  ctx.getPlaces = () => ({ places });
+  const ask = o => out(ctx.doPost({ postData: { contents: JSON.stringify({ action: "getBotPlaces", botKey: "secret", ...o }) } })).data.messages;
+  const names = o => ["甲麵店", "乙咖啡", "丙火鍋", "丁小吃"].filter(n => ask(o).join().includes(n)).join();
+  check("預設列全部想去的，不含去過的", names({}) === "甲麵店,乙咖啡,丁小吃", ask({}));
+  check("地區：臺／台通用、可省略「區」、可加城市；沒填地區的店不會誤中", names({ area: "台北市" }) === "甲麵店,乙咖啡" && names({ area: "大安" }) === "甲麵店" && names({ area: "台北大安" }) === "甲麵店" && names({ area: "台北民生社區" }) === "乙咖啡");
+  check("想找什麼比對標籤與餐點；沒有符合的會說明", names({ keyword: "豚骨" }) === "甲麵店" && ask({ keyword: "壽司" })[0].includes("沒有符合"));
+  check("/找店 連去過的一起列並標示評分；沒有符合就不佔一則", ask({ area: "台中", includeVisited: true })[0].includes("去過了 4★") && ask({ area: "高雄", includeVisited: true }).length === 0);
+  places = Array.from({ length: 30 }, (_, i) => ({ name: "店" + i, note: "長".repeat(500), mapUrl: "https://x.test/" + "a".repeat(400), status: "want" }));
+  check("店很多時不超過 Discord 上限，並說還有幾間", ask({})[0].length <= 2000 && /還有 \d+ 間/.test(ask({})[0]));
+}
 console.log("後端：Discord 新增行程的衝突判斷");
 {
   // 有狀態的假 Events：新增與修改會反映在下一次讀取
@@ -2002,11 +2022,12 @@ async function checkDiscordWorker() {
   };
   const realFetch = globalThis.fetch;
   // 送一個互動進 Worker，回傳它的回應與對外請求
-  const send = async (payload, { tamper = false, backend = { ok: true, data: { messages: ["A", "B"] } } } = {}) => {
+  const send = async (payload, { tamper = false, google, backend = { ok: true, data: { messages: ["A", "B"] } } } = {}) => {
     const body = JSON.stringify(payload), ts = "1700000000", sent = [], jobs = [];
     const sig = Buffer.from(await crypto.subtle.sign({ name: "Ed25519" }, keys.privateKey, Buffer.from(ts + body))).toString("hex");
     globalThis.fetch = async (url, o) => {
       sent.push({ url: String(url), method: o.method, body: JSON.parse(o.body) });
+      if (String(url).startsWith("https://places.googleapis.com/")) return google;
       if (backend === "down" && String(url).startsWith(env.APPS_SCRIPT_URL)) throw new Error("network");
       return String(url).startsWith(env.APPS_SCRIPT_URL) ? Response.json(backend) : new Response("{}");
     };
@@ -2128,6 +2149,31 @@ async function checkDiscordWorker() {
   check("更改原有行程：格式錯不碰後端；後端擋下時按鈕保留、只跟按的人說；沒回應就收掉按鈕並請人先查", mvBad.sent.length === 0 && mvBad.json.data.flags === 64 && mvRejected.sent.length === 2 && mvRejected.sent[1].method === "POST" && mvRejected.sent[1].body.flags === 64 && mvDown.sent[1].method === "PATCH" && mvDown.sent[1].body.components.length === 0 && mvDown.sent[1].body.content.includes("先用 /行程 查"));
   check("衝突按鈕：其他人按 → 拒絕", (await click("conflict|keep", { member: { user: { id: "999" } } })).sent.length === 0);
   check("其他人送表單 → 拒絕", (await submit("999", "event", evForm)).sent.length === 0);
+  // 找店
+  const G = (name, rating, userRatingCount, openNow, extra) => ({ displayName: { text: name }, rating, userRatingCount, currentOpeningHours: { openNow, weekdayDescriptions: ["日", "一", "二", "三", "四", "五", "六"].map(d => `星期${d}: 11:00 – 2${"日一二三四五六".indexOf(d)}:00`) }, businessStatus: "OPERATIONAL", googleMapsUri: "https://maps.google.com/?cid=1", ...extra });
+  const placeCmd = (name, options, extra) => ({ ...cmd("2"), channel_id: "c1", data: { name, options: Object.entries(options).map(([k, value]) => ({ name: k, value })) }, ...extra });
+  const google = [G("少評論", 5, 5, true), G("休息的名店", 4.8, 3000, false), G("好店*", 4.5, 900, true, { priceRange: { startPrice: { currencyCode: "TWD", units: "200" }, endPrice: { units: "400" } } }), G("普通", 4.1, 200, true), G("倒了", 4.9, 5000, true, { businessStatus: "CLOSED_PERMANENTLY" })];
+  env.GOOGLE_MAPS_KEY = "gkey";
+  const find = await send(placeCmd("找店", { 地點: "民生社區" }), { google: Response.json({ places: google }) });
+  const gReq = find.sent.find(r => r.url.includes("places.googleapis")), botReq = find.sent.find(r => r.url.startsWith(env.APPS_SCRIPT_URL));
+  const said = find.sent.filter(r => r.url.includes("discord.com")).map(r => r.body.content);
+  check("/找店：沒填想找什麼＝餐廳，只打一次 Google，同時查存過的店", find.json.type === 5 && find.sent.filter(r => r.url.includes("googleapis")).length === 1 && gReq.body.textQuery === "民生社區 餐廳" && botReq.body.action === "getBotPlaces" && botReq.body.includeVisited === true && said.length === 4 && said[1] === "A" && said[3].includes("Google Maps"), said);
+  const last = said[3];
+  check("/找店：營業中優先、評論太少與已歇業的不列、價格與今天營業時間、特殊符號不變成格式", last.indexOf("好店\\*") < last.indexOf("普通") && last.indexOf("普通") < last.indexOf("休息的名店") && !last.includes("少評論") && !last.includes("倒了") && last.includes("$200–400") && (last.match(/今天 11:00/g) || []).length === 3, last);
+  check("/找店：高評價不到 3 間時放寬並說明", w.rankPlaces(google.slice(0, 2)).relaxed && w.rankPlaces(google.slice(0, 2)).top.length === 2);
+  const wide = await send(placeCmd("找店", { 地點: "台".repeat(50) }), { google: Response.json({ places: Array.from({ length: 20 }, () => G("*".repeat(200), 4.5, 900, true, { shortFormattedAddress: "_".repeat(200), googleMapsUri: "https://maps.google.com/?" + "x".repeat(300) })) }) });
+  check("/找店：內容很長時每則仍在 Discord 上限內", wide.sent.filter(r => r.url.includes("discord.com")).every(r => r.body.content.length <= 2000));
+  const quota = (await send(placeCmd("找店", { 地點: "民生社區" }), { google: new Response("{}", { status: 429 }) })).sent.map(r => r.body.content || "").join();
+  const half = (await send(placeCmd("找店", { 地點: "民生社區" }), { backend: "down", google: Response.json({ places: google }) })).sent.map(r => r.body.content || "").join();
+  delete env.GOOGLE_MAPS_KEY;
+  const noKey = await send(placeCmd("找店", { 地點: "民生社區" }));
+  check("/找店：額度用完、後端連不上、沒設金鑰時，另一邊照常顯示", quota.includes("次數用完") && quota.includes("A") && half.includes("連不上後端") && half.includes("好店") && !noKey.sent.some(r => r.url.includes("googleapis")) && noKey.sent.some(r => r.body.content === "A"));
+  const mine = await send(placeCmd("想吃的店", { 想找什麼: "拉麵" }));
+  check("/想吃的店：只查後端", mine.sent[0].body.keyword === "拉麵" && mine.sent[0].body.area === "" && !mine.sent[0].body.includeVisited && !mine.sent.some(r => r.url.includes("googleapis")));
+  Object.assign(env, { PLACES_CHANNEL_ID: "c1", CALENDAR_CHANNEL_ID: "c2" });
+  const astray = [await send(placeCmd("找店", { 地點: "x" }, { channel_id: "c2" })), await send(placeCmd("想吃的店", {}, { channel_id: "c2" })), await send(placeCmd("行程", {}))];
+  check("頻道限制：用錯頻道只提示本人該去哪、不查資料；對的頻道與私訊指令照常", astray.every((r, i) => r.sent.length === 0 && r.json.data.flags === 64 && r.json.data.content.includes(i < 2 ? "<#c1>" : "<#c2>")) && (await send(placeCmd("想吃的店", {}))).sent.length > 0 && (await send(dm("1", { type: 2, data: { name: "血壓" } }))).json.type === 9);
+  delete env.PLACES_CHANNEL_ID; delete env.CALENDAR_CHANNEL_ID;
   check("新增時後端沒回應 → 請人先查，不叫人直接重試", (await submit("1", "event", evForm, { backend: "down" })).sent[1].body.content.includes("先用 /行程 查"));
   const range = t => JSON.stringify(w.parseTimeRange(t));
   check("時間解析", range("") === '{"time":"","endTime":""}' && range("11:00-1500") === '{"time":"11:00","endTime":"15:00"}' && range("1900") === '{"time":"19:00","endTime":""}' && range("900-1030") === '{"time":"09:00","endTime":"10:30"}' && range("19-21") === '{"time":"19:00","endTime":"21:00"}' && range("9:00") === '{"time":"09:00","endTime":""}' && range("19:00 ~ 20:30") === '{"time":"19:00","endTime":"20:30"}' && ["20:00-19:00", "19:00-19:00", "24:00", "2500", "19:60", "1960", "19:00-", "-19:00", "9-10-11", "19000", "7點"].every(t => w.parseTimeRange(t) === null));

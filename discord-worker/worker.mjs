@@ -7,12 +7,23 @@
  *   USER_ME / USER_WIFE 兩人的 Discord 使用者 ID，其他人一律拒絕
  *   APPS_SCRIPT_URL     Apps Script 的 /exec 網址（同 shared.js 的 WEBAPP_URL）
  *   BOT_KEY             跟 Apps Script 指令碼屬性的 BOT_KEY 相同
+ *   GOOGLE_MAPS_KEY     選填，/找店 用的 Google 金鑰（Places API (New)）；沒設就只列存過的店
+ *   PLACES_CHANNEL_ID / CALENDAR_CHANNEL_ID  選填，找店／行程指令限定的頻道 ID；沒設就不限
  */
 
 const DISCORD_API = "https://discord.com/api/v10";
 const EPHEMERAL = 64;        // 只有下指令的人看得到
 const SUPPRESS_EMBEDS = 4;   // 不展開連結預覽
 const BACKEND_TIMEOUT_MS = 20000; // 回應後最多只能再跑約 30 秒，要留時間回報錯誤
+
+const PLACES_URL = "https://places.googleapis.com/v1/places:searchText";
+const GOOGLE_TIMEOUT_MS = 10000;
+
+// 指令 → 限定頻道的環境變數。私訊指令不在這裡
+const COMMAND_CHANNEL = {
+  行程: "CALENDAR_CHANNEL_ID", 新增行程: "CALENDAR_CHANNEL_ID", 新增旅遊: "CALENDAR_CHANNEL_ID",
+  找店: "PLACES_CHANNEL_ID", 想吃的店: "PLACES_CHANNEL_ID",
+};
 
 export default {
   async fetch(request, env, ctx) {
@@ -45,6 +56,9 @@ export default {
 
     if (interaction.type === 2) {
       const today = taipeiToday();
+      const channel = env[COMMAND_CHANNEL[interaction.data.name]]?.trim();
+      if (channel && interaction.channel_id !== channel) return reply(`這個指令請到 <#${channel}> 使用`);
+      const option = name => String(interaction.data.options?.find(o => o.name === name)?.value ?? "").trim();
       switch (interaction.data.name) {
         case "行程": {
           const date = parseDay(interaction.data.options?.find(o => o.name === "日期")?.value || today);
@@ -52,6 +66,13 @@ export default {
         }
         case "新增行程": return openForm("event", { date: today });
         case "新增旅遊": return openForm("trip", { date: today });
+        case "想吃的店": return later({ action: "getBotPlaces", area: option("地點"), keyword: option("想找什麼") });
+        case "找店": {
+          const area = option("地點");
+          if (!area) return reply("請填地點，例如 民生社區");
+          ctx.waitUntil(runPlaceSearch(interaction, area, option("想找什麼"), env));
+          return Response.json({ type: 5 });
+        }
         case "血壓": return blocked(FORMS.bp) || openForm("bp", bloodPressureDefaults());
         case "睡眠": return blocked(FORMS.sleep) || openForm("sleep", { date: today });
       }
@@ -249,6 +270,101 @@ function valuesFromMessage(formId, message) {
     if (field) values[field.id] = field.options ? field.options.find(o => o[0] === value)?.[1] : value;
   }
   return values;
+}
+
+// ====== 找店 ======
+// 存過的店（後端）和 Google 各查各的，一邊失敗不影響另一邊。Google 的結果只顯示、不儲存（條款限制）。
+
+async function runPlaceSearch(interaction, area, keyword, env) {
+  const failed = err => { console.error(err.message); return [`⚠️ ${err.message}`]; };
+  const [saved, google] = await Promise.all([
+    callBackend(env, { action: "getBotPlaces", area, keyword, includeVisited: true }).then(d => d.messages, failed),
+    searchGoogle(env, `${area} ${keyword || "餐廳"}`).then(places => [googleMessage(places)], failed),
+  ]);
+  const webhook = `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}`;
+  const [first, ...rest] = [`🔎 **${plain(area)}｜${plain(keyword || "餐廳")}**`, ...saved, ...google];
+  await sendDiscord("PATCH", `${webhook}/messages/@original`, { content: first });
+  for (const content of rest) await sendDiscord("POST", webhook, { content });
+}
+
+// 每次查詢只打一次 API。欄位決定計費等級（目前是 Enterprise），加欄位前先查價格
+async function searchGoogle(env, textQuery) {
+  if (!env.GOOGLE_MAPS_KEY) throw new Error("還沒設定 GOOGLE_MAPS_KEY，只能列出存過的店");
+  let res;
+  try {
+    res = await fetch(PLACES_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": env.GOOGLE_MAPS_KEY.trim(),
+        "X-Goog-FieldMask": ["displayName", "rating", "userRatingCount", "priceLevel", "priceRange", "currentOpeningHours",
+          "nationalPhoneNumber", "googleMapsUri", "businessStatus", "shortFormattedAddress", "attributions"].map(f => "places." + f).join(","),
+      },
+      body: JSON.stringify({ textQuery, languageCode: "zh-TW", regionCode: "TW", pageSize: 20 }),
+      signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
+    });
+    if (res.ok) return (await res.json()).places || [];
+  } catch {
+    throw new Error("連不上 Google Maps，請稍後再試");
+  }
+  if (res.status === 429) throw new Error("Google Maps 的查詢次數用完了，請明天再試");
+  throw new Error(`Google Maps 查詢失敗（${res.status}），請確認金鑰正確、已啟用 Places API (New)`);
+}
+
+// 評論少的往平均拉，避免 5 則評論的 5.0 排第一。4.0 分且 100 則以上的不到 3 間時才放寬。
+export function rankPlaces(places) {
+  const score = p => ((p.rating || 0) * (p.userRatingCount || 0) + 4 * 200) / ((p.userRatingCount || 0) + 200);
+  const open = p => (p.currentOpeningHours?.openNow ? 1 : 0);
+  const running = places.filter(p => !p.businessStatus || p.businessStatus === "OPERATIONAL");
+  const good = running.filter(p => p.rating >= 4 && p.userRatingCount >= 100);
+  const relaxed = good.length < 3;
+  const top = (relaxed ? running : good).sort((a, b) => open(b) - open(a) || score(b) - score(a)).slice(0, 5);
+  return { top, relaxed };
+}
+
+function googleMessage(places, now = new Date()) {
+  const { top, relaxed } = rankPlaces(places);
+  // 「Google Maps」是規定的來源標示，不能翻譯或改寫
+  if (!top.length) return "**Google Maps** 找不到符合的地方，換個地點或說法試試";
+  const notes = "營業中優先，再依評分與評論數排序" + (relaxed ? "；高評價的不多，已放寬條件" : "");
+  let text = `**Google Maps** 推薦\n-# ${notes}`;
+  for (const p of top) {
+    const block = "\n\n" + googleBlock(p, now);
+    if (text.length + block.length > 1950) break;
+    text += block;
+  }
+  return text;
+}
+
+function googleBlock(p, now) {
+  const today = "星期" + "日一二三四五六"[new Date(now.getTime() + 8 * 3600000).getUTCDay()];
+  const hours = p.currentOpeningHours;
+  const line = hours?.weekdayDescriptions?.find(d => d.startsWith(today))?.slice(today.length).replace(/^[:：]\s*/, "");
+  const state = hours?.openNow === undefined ? "" : hours.openNow ? "營業中" : "休息中";
+  return [
+    `**${plain(p.displayName?.text)}**`,
+    [p.rating ? `⭐ ${p.rating}（${p.userRatingCount || 0} 則）` : "還沒有評分", priceText(p)].filter(Boolean).join("｜"),
+    state || line ? "🕒 " + [state, line && `今天 ${line.slice(0, 80)}`].filter(Boolean).join("，") : "",
+    p.shortFormattedAddress && "🏠 " + plain(p.shortFormattedAddress),
+    p.nationalPhoneNumber && "📞 " + p.nationalPhoneNumber,
+    p.googleMapsUri && `[📍 地圖](<${p.googleMapsUri}>)`,
+    p.attributions?.length && "資料來源：" + p.attributions.map(a => plain(a.provider)).join("、"),
+  ].filter(Boolean).join("\n");
+}
+
+function priceText({ priceRange, priceLevel }) {
+  const { startPrice, endPrice } = priceRange || {};
+  if (startPrice?.units) {
+    const currency = startPrice.currencyCode === "TWD" ? "$" : startPrice.currencyCode + " ";
+    return `${currency}${startPrice.units}${endPrice?.units ? "–" + endPrice.units : " 起"}`;
+  }
+  const level = ["INEXPENSIVE", "MODERATE", "EXPENSIVE", "VERY_EXPENSIVE"].indexOf(String(priceLevel).replace("PRICE_LEVEL_", ""));
+  return "$".repeat(level + 1);
+}
+
+// 外來文字：截短，並避免被當成 Discord 格式
+function plain(text) {
+  return String(text ?? "").replace(/\s+/g, " ").slice(0, 60).replace(/[\\*_~`|[\]<>]/g, "\\$&");
 }
 
 // ====== 行程衝突的提示 ======
