@@ -2165,6 +2165,9 @@ async function checkDiscordWorker() {
   const listed = async options => (await send(placeCmd("找店", options), { google: Response.json({ places: spots }) })).sent.map(r => r.body.content || "").join();
   const [food, sights] = [await listed({ 地點: "民生社區" }), await listed({ 地點: "民生社區", 想找什麼: "景點" })];
   check("/找店：沒指定時只列吃的；找景點時不列地點本身", food.includes("好店") && !food.includes("台北市民生社區") && !food.includes("某公園") && sights.includes("某公園") && !sights.includes("台北市民生社區"));
+  const ordered = [...Array.from({ length: 10 }, (_, i) => G("燒肉" + i, 4.2, 300, true)), G("高分火鍋", 4.9, 9000, true)];
+  const top5 = async options => (await send(placeCmd("找店", options), { google: Response.json({ places: ordered }) })).sent.map(r => r.body.content || "").join();
+  check("/找店：有填想找什麼時只從最相關的 10 間挑，沒填時全部比評分", !(await top5({ 地點: "大直", 想找什麼: "燒肉" })).includes("高分火鍋") && (await top5({ 地點: "大直" })).includes("高分火鍋"));
   check("/找店：高評價不到 3 間時放寬並說明", w.rankPlaces(google.slice(0, 2)).relaxed && w.rankPlaces(google.slice(0, 2)).top.length === 2);
   const wide = await send(placeCmd("找店", { 地點: "台".repeat(50) }), { google: Response.json({ places: Array.from({ length: 20 }, () => G("*".repeat(200), 4.5, 900, true, { shortFormattedAddress: "_".repeat(200), googleMapsUri: "https://maps.google.com/?" + "x".repeat(300) })) }) });
   check("/找店：內容很長時每則仍在 Discord 上限內", wide.sent.filter(r => r.url.includes("discord.com")).every(r => r.body.content.length <= 2000));

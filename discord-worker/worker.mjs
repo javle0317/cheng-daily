@@ -279,7 +279,7 @@ async function runPlaceSearch(interaction, area, keyword, env) {
   const failed = err => { console.error(err.message); return [`⚠️ ${err.message}`]; };
   const [saved, google] = await Promise.all([
     callBackend(env, { action: "getBotPlaces", area, keyword, includeVisited: true }).then(d => d.messages, failed),
-    searchGoogle(env, `${area} ${keyword || "餐廳"}`).then(places => [googleMessage(places.filter(p => isWanted(p, area, keyword)))], failed),
+    searchGoogle(env, `${area} ${keyword || "餐廳"}`).then(places => [googleMessage(pickRelevant(places, area, keyword))], failed),
   ]);
   const webhook = `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}`;
   const [first, ...rest] = [`🔎 **${plain(area)}｜${plain(keyword || "餐廳")}**`, ...saved, ...google];
@@ -317,6 +317,12 @@ function isWanted(p, area, keyword) {
   if ((p.types || []).some(t => /(^|_)(restaurant|cafe|coffee_shop|bakery|bar|meal_takeaway|food_court)$/.test(t))) return true;
   const key = text => toHalfWidth(text).replace(/臺/g, "台");
   return !!keyword && !key(p.displayName?.text).endsWith(key(area));
+}
+
+// Google 回傳的順序就是相關度。有指定想找什麼時只留前 10 間，不然高分但不相關的會排到前面（找燒肉出現火鍋）。
+function pickRelevant(places, area, keyword) {
+  const wanted = places.filter(p => isWanted(p, area, keyword));
+  return keyword ? wanted.slice(0, 10) : wanted;
 }
 
 // 評論少的往平均拉，避免 5 則評論的 5.0 排第一。4.0 分且 100 則以上的不到 3 間時才放寬。
