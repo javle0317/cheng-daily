@@ -22,7 +22,7 @@ const GOOGLE_TIMEOUT_MS = 10000;
 // 指令 → 限定頻道的環境變數。私訊指令不在這裡
 const COMMAND_CHANNEL = {
   行程: "CALENDAR_CHANNEL_ID", 新增行程: "CALENDAR_CHANNEL_ID", 新增旅遊: "CALENDAR_CHANNEL_ID",
-  找店: "PLACES_CHANNEL_ID", 想吃的店: "PLACES_CHANNEL_ID",
+  找店: "PLACES_CHANNEL_ID", 想吃的店: "PLACES_CHANNEL_ID", 新增想吃的店: "PLACES_CHANNEL_ID",
 };
 
 export default {
@@ -67,6 +67,7 @@ export default {
         case "新增行程": return openForm("event", { date: today });
         case "新增旅遊": return openForm("trip", { date: today });
         case "想吃的店": return later({ action: "getBotPlaces", area: option("地點"), keyword: option("想找什麼") });
+        case "新增想吃的店": return openForm("place", {});
         case "找店": {
           const area = option("地點");
           if (!area) return reply("請填地點，例如 民生社區");
@@ -168,6 +169,23 @@ const FORMS = {
     },
     params: ({ title, date, endDate, owner, notes }) => ({ action: "addBotTrip", title, date, endDate, owner, notes }),
   },
+  place: {
+    title: "新增想吃的店",
+    fields: [
+      { id: "name", label: "店名", required: true, max: 100 },
+      { id: "region", label: "地區", hint: "例如 台北市 中山區；國外寫 日本 東京 新宿", max: 60 },
+      { id: "tags", label: "標籤", hint: "用頓號或逗號分開，例如 燒肉、聚餐", max: 200 },
+      { id: "note", label: "備註", hint: "特色餐點、要不要訂位…", max: 1000, long: true },
+      { id: "mapUrl", label: "地圖連結", hint: "Google 地圖按「分享」複製的內容", max: 1000 },
+    ],
+    check({ name, mapUrl }) {
+      const errors = {};
+      if (!name) errors.name = "店名不能空白";
+      if (mapUrl && !findUrl(mapUrl)) errors.mapUrl = "地圖連結要有 https:// 開頭的網址";
+      return errors;
+    },
+    params: ({ name, region, tags, note, mapUrl }) => ({ action: "addBotPlace", name, region, tags, note, mapUrl: findUrl(mapUrl) }),
+  },
   bp: {
     title: "登記血壓",
     privateToMe: true,
@@ -212,6 +230,11 @@ const FORMS = {
     }),
   },
 };
+
+// 手機分享常連店名一起複製，只取網址
+function findUrl(text) {
+  return /https?:\/\/\S+/i.exec(text || "")?.[0] || "";
+}
 
 // 中午前預設起床、之後預設睡前；凌晨 4 點前當作昨天睡前
 export function bloodPressureDefaults(now = new Date()) {
@@ -473,7 +496,8 @@ async function callBackend(env, params) {
   } catch (err) {
     // 新增時沒收到回應，資料可能已經寫進去了，不能直接叫人重試
     if (!params.action.startsWith("get")) {
-      const where = ["addBotBloodPressure", "addBotSleep"].includes(params.action) ? "到網頁的健康頁看" : "用 /行程 查那天";
+      const where = ["addBotBloodPressure", "addBotSleep"].includes(params.action) ? "到網頁的健康頁看"
+        : params.action === "addBotPlace" ? "用 /想吃的店 查" : "用 /行程 查那天";
       throw new Error(`沒收到後端回應，不確定有沒有新增成功。請先${where}，沒有再重新新增`);
     }
     throw new Error(err.name === "TimeoutError" ? "後端太久沒回應，請再試一次" : "連不上後端，請稍後再試");

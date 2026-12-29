@@ -126,7 +126,7 @@ function handleRequest(p) {
   }
 }
 
-var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "moveBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep", "getBotPlaces"];
+var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "moveBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep", "getBotPlaces", "addBotPlace"];
 
 // 每個動作都回 { messages: [要貼到 Discord 的文字] }
 function dispatchBot_(p) {
@@ -145,6 +145,8 @@ function dispatchBot_(p) {
       return respond({ ok: true, data: addBotSleep_(p) });
     case "getBotPlaces":
       return respond({ ok: true, data: getBotPlaces_(p) });
+    case "addBotPlace":
+      return respond({ ok: true, data: addBotPlace_(p) });
   }
 }
 
@@ -374,7 +376,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-29.2";
+var BACKEND_VERSION = "2026-12-29.3";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -3251,6 +3253,43 @@ function getBotPlaces_(p) {
   }
   if (shown < found.length) text += "\n\n還有 " + (found.length - shown) + " 間，可以加上地區或想找什麼來縮小範圍";
   return { messages: [text] };
+}
+
+// Discord 新增想吃的店。同名的店（兩邊都有縣市時縣市也要一樣）已經存過就擋下，不補欄位
+function addBotPlace_(p) {
+  var region = parseRegion_(p.region);
+  var place = { name: p.name, country: region.country, city: region.city, area: region.area, tags: p.tags, note: p.note, mapUrl: p.mapUrl };
+  var name = placeSearchKey_(p.name), city = placeSearchKey_(region.city);
+  var same = getPlaces().places.filter(function (r) {
+    var other = placeSearchKey_(r.city);
+    return placeSearchKey_(r.name) === name && (!city || !other || city === other);
+  })[0];
+  if (same) throw new Error("「" + same.name + "」已經存過了" + (same.status === "visited" ? "（去過了）" : "") + "，要補資料請到網頁編輯；不同分店請在店名加上分店名");
+  addPlace(place);
+  return { messages: ["✅ 已新增想吃的店\n\n" + placeBlock_(placeContent_(place))] };
+}
+
+// 縣市統一成跟網頁一樣的寫法，篩選才會歸在一起。新竹、嘉義分不出市或縣，照輸入的存
+var TW_CITIES_ = ["台北市", "新北市", "桃園市", "台中市", "台南市", "高雄市", "基隆市", "新竹市", "新竹縣", "嘉義市", "嘉義縣", "苗栗縣",
+  "彰化縣", "南投縣", "雲林縣", "屏東縣", "宜蘭縣", "花蓮縣", "台東縣", "澎湖縣", "金門縣", "連江縣"];
+var FOREIGN_COUNTRIES_ = ["日本", "韓國", "泰國", "越南", "香港", "澳門", "中國", "新加坡", "馬來西亞", "美國"];
+
+// 「台北市 中山區」「台北中山」「中山區」「日本 東京 新宿」→ { country, city, area }
+function parseRegion_(v) {
+  var text = textArg_(v, "地區", { max: 60 }).replace(/臺/g, "台");
+  var parts = text.split(/\s+/).filter(String);
+  if (parts[0] === "台灣") parts.shift();
+  if (!parts.length) return { country: "台灣", city: "", area: "" };
+  if (parts.length > 2 || FOREIGN_COUNTRIES_.indexOf(parts[0]) !== -1) {
+    return { country: parts[0], city: parts[1] || "", area: parts.slice(2).join(" ") };
+  }
+  var joined = parts.join("");
+  var full = TW_CITIES_.filter(function (c) { return joined.indexOf(c) === 0; })[0];
+  if (full) return { country: "台灣", city: full, area: joined.slice(full.length) };
+  var short = TW_CITIES_.filter(function (c) { return joined.indexOf(c.slice(0, 2)) === 0; });
+  if (short.length) return { country: "台灣", city: short.length === 1 ? short[0] : joined.slice(0, 2), area: joined.slice(2) };
+  if (parts.length === 1) return { country: "台灣", city: "", area: parts[0] };
+  return { country: "", city: parts[0], area: parts[1] };
 }
 
 function placeSearchKey_(v) {

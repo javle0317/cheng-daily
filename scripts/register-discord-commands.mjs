@@ -28,6 +28,7 @@ const GUILD_COMMANDS = [
       { type: 3, name: "想找什麼", description: "店名、標籤或餐點，例如 拉麵", required: false, max_length: 50 },
     ],
   },
+  { name: "新增想吃的店", description: "開表單記一間想吃的店" },
 ];
 
 // 只出現在跟 Bot 的私訊（contexts 1＝BOT_DM）；私訊指令只能註冊成全域

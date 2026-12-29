@@ -1265,6 +1265,17 @@ console.log("後端：Discord 查想吃的店（getBotPlaces）");
   check("店名就是地圖連結，每間最多三行", ask({ area: "大安" })[0].endsWith("\n\n**[甲麵店](<https://maps.app.goo.gl/x>)**\n臺北市 大安區｜拉麵、宵夜\n🍽️ 豚骨"), ask({ area: "大安" }));
   check("想找什麼比對標籤與餐點；沒有符合的會說明", names({ keyword: "豚骨" }) === "甲麵店" && ask({ keyword: "壽司" })[0].includes("沒有符合"));
   check("/找店 連去過的一起列並標示評分；沒有符合就不佔一則", ask({ area: "台中", includeVisited: true })[0].includes("去過了 4★") && ask({ area: "高雄", includeVisited: true }).length === 0);
+  {
+    const added = [];
+    ctx.addPlace = p => added.push(ctx.placeContent_(p));
+    const add = o => out(ctx.doPost({ postData: { contents: JSON.stringify({ action: "addBotPlace", botKey: "secret", ...o }) } }));
+    const region = t => { const r = ctx.parseRegion_(t); return [r.country, r.city, r.area].join("/"); };
+    check("新增想吃的店：地區拆成國家／縣市／區域", JSON.stringify(["台北市 中山區", "臺北中山", "台中市北區", "中山區", "", "日本 東京 新宿", "日本 東京", "新竹 東區", "新竹縣竹北市", "巴黎 瑪黑區"].map(region)) === JSON.stringify(["台灣/台北市/中山區", "台灣/台北市/中山", "台灣/台中市/北區", "台灣//中山區", "台灣//", "日本/東京/新宿", "日本/東京/", "台灣/新竹/東區", "台灣/新竹縣/竹北市", "/巴黎/瑪黑區"]), ["臺北中山", "新竹 東區"].map(region));
+    const ok = add({ name: "戊燒肉", region: "台北市 中山區", tags: "燒肉、聚餐", note: "要訂位", mapUrl: "https://x.test/a" });
+    check("新增想吃的店：寫入各欄位並回覆內容", ok.ok && added.length === 1 && added[0].city === "台北市" && added[0].area === "中山區" && added[0].tags === "燒肉,聚餐" && ok.data.messages[0].includes("**[戊燒肉](<https://x.test/a>)**"), ok);
+    const dup = [add({ name: "甲 麵店", region: "台北" }), add({ name: "丙火鍋" }), add({ name: " " }), add({ name: "x", mapUrl: "javascript:1" })];
+    check("新增想吃的店：重複、空店名、不合法連結都不寫入；同名但不同縣市可以", dup.every(r => !r.ok) && dup[0].error.includes("已經存過") && dup[1].error.includes("去過了") && added.length === 1 && add({ name: "甲麵店", region: "高雄" }).ok, dup);
+  }
   places = Array.from({ length: 30 }, (_, i) => ({ name: "店" + i, note: "長".repeat(500), mapUrl: "https://x.test/" + "a".repeat(400), status: "want" }));
   check("店很多時不超過 Discord 上限，並說還有幾間", ask({})[0].length <= 2000 && /還有 \d+ 間/.test(ask({})[0]));
 }
@@ -2178,6 +2189,12 @@ async function checkDiscordWorker() {
   check("/找店：額度用完、後端連不上、沒設金鑰時，另一邊照常顯示", quota.includes("次數用完") && quota.includes("A") && half.includes("連不上後端") && half.includes("好店") && !noKey.sent.some(r => r.url.includes("googleapis")) && noKey.sent.some(r => r.body.content === "A"));
   const mine = await send(placeCmd("想吃的店", { 想找什麼: "拉麵" }));
   check("/想吃的店：只查後端", mine.sent[0].body.keyword === "拉麵" && mine.sent[0].body.area === "" && !mine.sent[0].body.includeVisited && !mine.sent.some(r => r.url.includes("googleapis")));
+  const plForm = await send(placeCmd("新增想吃的店", {}));
+  const plValues = { name: "戊燒肉", region: "台北市 中山區", tags: "燒肉、聚餐", note: "", mapUrl: "戊燒肉 https://maps.app.goo.gl/abc" };
+  const plSent = await submit("2", "place", plValues);
+  const plBad = await submit("2", "place", { ...plValues, mapUrl: "戊燒肉" });
+  check("/新增想吃的店：開 5 欄表單，分享內容只取網址，沒有網址時可修正重送", plForm.json.type === 9 && plForm.json.data.components.length === 5 && plForm.json.data.components.every(c => (c.description || "").length <= 100) && plSent.sent[0].body.action === "addBotPlace" && plSent.sent[0].body.mapUrl === "https://maps.app.goo.gl/abc" && plSent.sent[0].body.region === "台北市 中山區" && plBad.sent.length === 0 && fieldsOf(await press(plBad)).name === "戊燒肉");
+  check("/新增想吃的店：後端沒回應 → 請人用 /想吃的店 查", (await submit("2", "place", plValues, { backend: "down" })).sent[1].body.content.includes("先用 /想吃的店 查"));
   Object.assign(env, { PLACES_CHANNEL_ID: "c1", CALENDAR_CHANNEL_ID: "c2" });
   const astray = [await send(placeCmd("找店", { 地點: "x" }, { channel_id: "c2" })), await send(placeCmd("想吃的店", {}, { channel_id: "c2" })), await send(placeCmd("行程", {}))];
   check("頻道限制：用錯頻道只提示本人該去哪、不查資料；對的頻道與私訊指令照常", astray.every((r, i) => r.sent.length === 0 && r.json.data.flags === 64 && r.json.data.content.includes(i < 2 ? "<#c1>" : "<#c2>")) && (await send(placeCmd("想吃的店", {}))).sent.length > 0 && (await send(dm("1", { type: 2, data: { name: "血壓" } }))).json.type === 9);
