@@ -2150,7 +2150,7 @@ async function checkDiscordWorker() {
   check("衝突按鈕：其他人按 → 拒絕", (await click("conflict|keep", { member: { user: { id: "999" } } })).sent.length === 0);
   check("其他人送表單 → 拒絕", (await submit("999", "event", evForm)).sent.length === 0);
   // 找店
-  const G = (name, rating, userRatingCount, openNow, extra) => ({ displayName: { text: name }, rating, userRatingCount, currentOpeningHours: { openNow, weekdayDescriptions: ["日", "一", "二", "三", "四", "五", "六"].map(d => `星期${d}: 11:00 – 2${"日一二三四五六".indexOf(d)}:00`) }, businessStatus: "OPERATIONAL", googleMapsUri: "https://maps.google.com/?cid=1", ...extra });
+  const G = (name, rating, userRatingCount, openNow, extra) => ({ displayName: { text: name }, rating, userRatingCount, currentOpeningHours: { openNow, weekdayDescriptions: ["日", "一", "二", "三", "四", "五", "六"].map(d => `星期${d}: 11:00 – 2${"日一二三四五六".indexOf(d)}:00`) }, businessStatus: "OPERATIONAL", types: ["ramen_restaurant", "food"], googleMapsUri: "https://maps.google.com/?cid=1", ...extra });
   const placeCmd = (name, options, extra) => ({ ...cmd("2"), channel_id: "c1", data: { name, options: Object.entries(options).map(([k, value]) => ({ name: k, value })) }, ...extra });
   const google = [G("少評論", 5, 5, true), G("休息的名店", 4.8, 3000, false), G("好店*", 4.5, 900, true, { priceRange: { startPrice: { currencyCode: "TWD", units: "200" }, endPrice: { units: "400" } } }), G("普通", 4.1, 200, true), G("倒了", 4.9, 5000, true, { businessStatus: "CLOSED_PERMANENTLY" })];
   env.GOOGLE_MAPS_KEY = "gkey";
@@ -2160,6 +2160,10 @@ async function checkDiscordWorker() {
   check("/找店：沒填想找什麼＝餐廳，只打一次 Google，同時查存過的店", find.json.type === 5 && find.sent.filter(r => r.url.includes("googleapis")).length === 1 && gReq.body.textQuery === "民生社區 餐廳" && botReq.body.action === "getBotPlaces" && botReq.body.includeVisited === true && said.length === 4 && said[1] === "A" && said[3].includes("Google Maps"), said);
   const last = said[3];
   check("/找店：營業中優先、評論太少與已歇業的不列、價格與今天營業時間、特殊符號不變成格式", last.indexOf("好店\\*") < last.indexOf("普通") && last.indexOf("普通") < last.indexOf("休息的名店") && !last.includes("少評論") && !last.includes("倒了") && last.includes("$200–400") && (last.match(/今天 11:00/g) || []).length === 3, last);
+  const spots = [...google, G("台北市民生社區", 4.9, 9000, true, { types: ["community_center"] }), G("某公園", 4.9, 8000, true, { types: ["park"] })];
+  const listed = async options => (await send(placeCmd("找店", options), { google: Response.json({ places: spots }) })).sent.map(r => r.body.content || "").join();
+  const [food, sights] = [await listed({ 地點: "民生社區" }), await listed({ 地點: "民生社區", 想找什麼: "景點" })];
+  check("/找店：沒指定時只列吃的；找景點時不列地點本身", food.includes("好店") && !food.includes("台北市民生社區") && !food.includes("某公園") && sights.includes("某公園") && !sights.includes("台北市民生社區"));
   check("/找店：高評價不到 3 間時放寬並說明", w.rankPlaces(google.slice(0, 2)).relaxed && w.rankPlaces(google.slice(0, 2)).top.length === 2);
   const wide = await send(placeCmd("找店", { 地點: "台".repeat(50) }), { google: Response.json({ places: Array.from({ length: 20 }, () => G("*".repeat(200), 4.5, 900, true, { shortFormattedAddress: "_".repeat(200), googleMapsUri: "https://maps.google.com/?" + "x".repeat(300) })) }) });
   check("/找店：內容很長時每則仍在 Discord 上限內", wide.sent.filter(r => r.url.includes("discord.com")).every(r => r.body.content.length <= 2000));

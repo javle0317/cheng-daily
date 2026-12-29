@@ -279,7 +279,7 @@ async function runPlaceSearch(interaction, area, keyword, env) {
   const failed = err => { console.error(err.message); return [`⚠️ ${err.message}`]; };
   const [saved, google] = await Promise.all([
     callBackend(env, { action: "getBotPlaces", area, keyword, includeVisited: true }).then(d => d.messages, failed),
-    searchGoogle(env, `${area} ${keyword || "餐廳"}`).then(places => [googleMessage(places)], failed),
+    searchGoogle(env, `${area} ${keyword || "餐廳"}`).then(places => [googleMessage(places.filter(p => isWanted(p, area, keyword)))], failed),
   ]);
   const webhook = `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}`;
   const [first, ...rest] = [`🔎 **${plain(area)}｜${plain(keyword || "餐廳")}**`, ...saved, ...google];
@@ -298,7 +298,7 @@ async function searchGoogle(env, textQuery) {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": env.GOOGLE_MAPS_KEY.trim(),
         "X-Goog-FieldMask": ["displayName", "rating", "userRatingCount", "priceLevel", "priceRange", "currentOpeningHours",
-          "nationalPhoneNumber", "googleMapsUri", "businessStatus", "shortFormattedAddress", "attributions"].map(f => "places." + f).join(","),
+          "nationalPhoneNumber", "googleMapsUri", "businessStatus", "shortFormattedAddress", "types", "attributions"].map(f => "places." + f).join(","),
       },
       body: JSON.stringify({ textQuery, languageCode: "zh-TW", regionCode: "TW", pageSize: 20 }),
       signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
@@ -309,6 +309,14 @@ async function searchGoogle(env, textQuery) {
   }
   if (res.status === 429) throw new Error("Google Maps 的查詢次數用完了，請明天再試");
   throw new Error(`Google Maps 查詢失敗（${res.status}），請確認金鑰正確、已啟用 Places API (New)`);
+}
+
+// Google 會把地點本身（例如「台北市民生社區」活動中心）也當結果。
+// 沒指定想找什麼時只留吃的；有指定時只排除名稱就是那個地點的。
+function isWanted(p, area, keyword) {
+  if ((p.types || []).some(t => /(^|_)(restaurant|cafe|coffee_shop|bakery|bar|meal_takeaway|food_court)$/.test(t))) return true;
+  const key = text => toHalfWidth(text).replace(/臺/g, "台");
+  return !!keyword && !key(p.displayName?.text).endsWith(key(area));
 }
 
 // 評論少的往平均拉，避免 5 則評論的 5.0 排第一。4.0 分且 100 則以上的不到 3 間時才放寬。
@@ -346,7 +354,7 @@ function googleBlock(p, now) {
     [p.rating ? `⭐ ${p.rating}（${p.userRatingCount || 0} 則）` : "還沒有評分", priceText(p)].filter(Boolean).join("｜"),
     state || line ? "🕒 " + [state, line && `今天 ${line.slice(0, 80)}`].filter(Boolean).join("，") : "",
     p.shortFormattedAddress && "🏠 " + plain(p.shortFormattedAddress),
-    p.nationalPhoneNumber && "📞 " + p.nationalPhoneNumber,
+    p.nationalPhoneNumber && "☎️ " + p.nationalPhoneNumber,
     p.googleMapsUri && `[📍 地圖](<${p.googleMapsUri}>)`,
     p.attributions?.length && "資料來源：" + p.attributions.map(a => plain(a.provider)).join("、"),
   ].filter(Boolean).join("\n");
