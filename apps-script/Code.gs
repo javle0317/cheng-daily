@@ -374,7 +374,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2026-12-29.1";
+var BACKEND_VERSION = "2026-12-29.2";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -3269,11 +3269,13 @@ function placeBlock_(r) {
   var cut = function (v, max) { var t = String(v || "").replace(/\s+/g, " ").trim(); return t.length > max ? t.slice(0, max - 1) + "…" : t; };
   var where = [r.city, r.area].filter(String).join(" ");
   var tags = String(r.tags || "").split(",").filter(String).join("、");
-  var lines = ["**" + cut(r.name, 60) + "**" + (r.status === "visited" ? "（去過了" + (Number(r.rating) ? " " + r.rating + "★" : "") + "）" : "")];
-  if (where || tags) lines.push([where, cut(tags, 60)].filter(String).join("｜"));
-  if (r.dishes) lines.push("🍽️ " + cut(r.dishes, 80));
-  if (r.note) lines.push("📝 " + cut(r.note, 80));
-  if (r.mapUrl) lines.push("[📍 地圖](<" + r.mapUrl + ">)");
+  var name = cut(r.name, 60).replace(/[\[\]]/g, "\\$&"); // 店名當連結文字，方括號要跳脫
+  var visited = r.status === "visited" ? "（去過了" + (Number(r.rating) ? " " + r.rating + "★" : "") + "）" : "";
+  var lines = ["**" + (r.mapUrl ? "[" + name + "](<" + r.mapUrl + ">)" : name) + "**" + visited];
+  var about = [where, cut(tags, 60)].filter(String).join("｜");
+  var detail = [r.dishes && "🍽️ " + cut(r.dishes, 80), r.note && "📝 " + cut(r.note, 80)].filter(Boolean).join("｜");
+  if (about) lines.push(about);
+  if (detail) lines.push(detail);
   return lines.join("\n");
 }
 

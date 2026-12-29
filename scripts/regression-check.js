@@ -1262,6 +1262,7 @@ console.log("後端：Discord 查想吃的店（getBotPlaces）");
   const names = o => ["甲麵店", "乙咖啡", "丙火鍋", "丁小吃"].filter(n => ask(o).join().includes(n)).join();
   check("預設列全部想去的，不含去過的", names({}) === "甲麵店,乙咖啡,丁小吃", ask({}));
   check("地區：臺／台通用、可省略「區」、可加城市；沒填地區的店不會誤中", names({ area: "台北市" }) === "甲麵店,乙咖啡" && names({ area: "大安" }) === "甲麵店" && names({ area: "台北大安" }) === "甲麵店" && names({ area: "台北民生社區" }) === "乙咖啡");
+  check("店名就是地圖連結，每間最多三行", ask({ area: "大安" })[0].endsWith("\n\n**[甲麵店](<https://maps.app.goo.gl/x>)**\n臺北市 大安區｜拉麵、宵夜\n🍽️ 豚骨"), ask({ area: "大安" }));
   check("想找什麼比對標籤與餐點；沒有符合的會說明", names({ keyword: "豚骨" }) === "甲麵店" && ask({ keyword: "壽司" })[0].includes("沒有符合"));
   check("/找店 連去過的一起列並標示評分；沒有符合就不佔一則", ask({ area: "台中", includeVisited: true })[0].includes("去過了 4★") && ask({ area: "高雄", includeVisited: true }).length === 0);
   places = Array.from({ length: 30 }, (_, i) => ({ name: "店" + i, note: "長".repeat(500), mapUrl: "https://x.test/" + "a".repeat(400), status: "want" }));
@@ -2159,7 +2160,7 @@ async function checkDiscordWorker() {
   const said = find.sent.filter(r => r.url.includes("discord.com")).map(r => r.body.content);
   check("/找店：沒填想找什麼＝餐廳，只打一次 Google，同時查存過的店", find.json.type === 5 && find.sent.filter(r => r.url.includes("googleapis")).length === 1 && gReq.body.textQuery === "民生社區 餐廳" && botReq.body.action === "getBotPlaces" && botReq.body.includeVisited === true && said.length === 4 && said[1] === "A" && said[3].includes("Google Maps"), said);
   const last = said[3];
-  check("/找店：營業中優先、評論太少與已歇業的不列、價格與今天營業時間、特殊符號不變成格式", last.indexOf("好店\\*") < last.indexOf("普通") && last.indexOf("普通") < last.indexOf("休息的名店") && !last.includes("少評論") && !last.includes("倒了") && last.includes("$200–400") && (last.match(/今天 11:00/g) || []).length === 3, last);
+  check("/找店：營業中優先、評論太少與已歇業的不列、價格與今天營業時間、特殊符號不變成格式", last.indexOf("好店\\*") < last.indexOf("普通") && last.indexOf("普通") < last.indexOf("休息的名店") && !last.includes("少評論") && !last.includes("倒了") && last.includes("$200–400") && (last.match(/(營業中|休息中) 11:00/g) || []).length === 3 && last.includes("**[好店\\*](<https://maps.google.com/?cid=1>)**\n⭐ 4.5（900 則）｜$200–400｜營業中 11:00"), last);
   const spots = [...google, G("台北市民生社區", 4.9, 9000, true, { types: ["community_center"] }), G("某公園", 4.9, 8000, true, { types: ["park"] })];
   const listed = async options => (await send(placeCmd("找店", options), { google: Response.json({ places: spots }) })).sent.map(r => r.body.content || "").join();
   const [food, sights] = [await listed({ 地點: "民生社區" }), await listed({ 地點: "民生社區", 想找什麼: "景點" })];

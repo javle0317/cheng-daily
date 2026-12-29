@@ -298,7 +298,7 @@ async function searchGoogle(env, textQuery) {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": env.GOOGLE_MAPS_KEY.trim(),
         "X-Goog-FieldMask": ["displayName", "rating", "userRatingCount", "priceLevel", "priceRange", "currentOpeningHours",
-          "nationalPhoneNumber", "googleMapsUri", "businessStatus", "shortFormattedAddress", "types", "attributions"].map(f => "places." + f).join(","),
+          "googleMapsUri", "businessStatus", "types", "attributions"].map(f => "places." + f).join(","),
       },
       body: JSON.stringify({ textQuery, languageCode: "zh-TW", regionCode: "TW", pageSize: 20 }),
       signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
@@ -344,18 +344,20 @@ function googleMessage(places, now = new Date()) {
   return text;
 }
 
+// 每間兩行，店名就是地圖連結；地址、電話點進地圖看
 function googleBlock(p, now) {
   const today = "星期" + "日一二三四五六"[new Date(now.getTime() + 8 * 3600000).getUTCDay()];
   const hours = p.currentOpeningHours;
-  const line = hours?.weekdayDescriptions?.find(d => d.startsWith(today))?.slice(today.length).replace(/^[:：]\s*/, "");
+  const line = hours?.weekdayDescriptions?.find(d => d.startsWith(today))?.slice(today.length).replace(/^[:：]\s*/, "").slice(0, 80);
   const state = hours?.openNow === undefined ? "" : hours.openNow ? "營業中" : "休息中";
+  const name = plain(p.displayName?.text);
   return [
-    `**${plain(p.displayName?.text)}**`,
-    [p.rating ? `⭐ ${p.rating}（${p.userRatingCount || 0} 則）` : "還沒有評分", priceText(p)].filter(Boolean).join("｜"),
-    state || line ? "🕒 " + [state, line && `今天 ${line.slice(0, 80)}`].filter(Boolean).join("，") : "",
-    p.shortFormattedAddress && "🏠 " + plain(p.shortFormattedAddress),
-    p.nationalPhoneNumber && "☎️ " + p.nationalPhoneNumber,
-    p.googleMapsUri && `[📍 地圖](<${p.googleMapsUri}>)`,
+    p.googleMapsUri ? `**[${name}](<${p.googleMapsUri}>)**` : `**${name}**`,
+    [
+      p.rating ? `⭐ ${p.rating}（${p.userRatingCount || 0} 則）` : "還沒有評分",
+      priceText(p),
+      [state, /\d/.test(line) && line].filter(Boolean).join(" "), // 公休日的「休息」不用再寫一次
+    ].filter(Boolean).join("｜"),
     p.attributions?.length && "資料來源：" + p.attributions.map(a => plain(a.provider)).join("、"),
   ].filter(Boolean).join("\n");
 }
