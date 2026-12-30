@@ -284,7 +284,10 @@ document.getElementById("trPlayerBody").addEventListener("click", async (e) => {
   if (!b) return;
   const act = b.dataset.act;
   if (act === "pause") togglePause();
-  else if (act === "video") setTimeout(() => { if (!trPlayer.paused) togglePause(); }, 0); // 看影片時先暫停；等連結開了再重畫
+  else if (act === "video" && !trPlayer.paused) { // 看影片：點下去當場暫停（開 YouTube 時頁面可能馬上被凍結），畫面等連結開了再重畫
+    trPlayer.pausedLeft = phaseLeftMs(); trPlayer.paused = true;
+    setTimeout(() => { if (trPlayer.paused) renderPlayer(); }, 0);
+  }
   else if (act === "done") repsDone();
   else if (act === "skip") skipStep();
   else if (act === "prev") prevStep();

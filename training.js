@@ -536,7 +536,7 @@ function openArt(id) {
   const alts = (e.alternatives || []).filter(a => EXERCISES[a]);
   $t("trArtTitle").textContent = e.nameZh;
   const anim = trainingSvgAnim(exerciseArtKey(e));
-  $t("trArtBody").innerHTML = `${anim ? animBlock(anim) : ""}${anim ? `<div class="tr-art-h">對照圖（起始 → 做到底）</div>` : ""}<div class="tr-art-big">${art || "圖解待補"}</div>
+  $t("trArtBody").innerHTML = `${anim ? animBlock(anim) : ""}${anim ? `<div class="tr-art-h">對照圖${TRAINING_SVG_POSE1[exerciseArtKey(e)] ? "" : "（起始 → 做到底）"}</div>` : ""}<div class="tr-art-big">${art || "圖解待補"}</div>
     <div class="tr-art-meta">${escapeHtml(e.nameEn)}・${escapeHtml(doseText(e.dose))}${e.tempo ? `・${escapeHtml(e.tempo)}` : ""}</div>
     <div class="tr-art-meta">${escapeHtml(e.muscles.join("、"))}${e.resistance ? `・${escapeHtml(e.resistance)}` : ""}</div>
     ${exerciseVideoHtml(e)}

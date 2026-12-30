@@ -71,11 +71,12 @@ function tsvgFigure(f) {
   if (f.farArm) s += tsvgFar([f.neck, ...f.farArm], "arm");
   const layers = [[[f.neck, f.hip], "torso", 20, ".55"]];
   if (leg) layers.push([leg, "leg", 9, ".55"]);
-  if (arm) layers.push([arm, "arm", 8, ".75"]);
+  if (arm && !f.armOver) layers.push([arm, "arm", 8, ".75"]);
   s += tsvgLimbLayers(layers);
-  s += tsvgTargets(f.target);
-  s += tsvgJoints([f.hip, leg && leg[1], leg && leg[2], arm && arm[1]]);
+  if (!f.armOver) s += tsvgTargets(f.target);
+  s += tsvgJoints([f.hip, leg && leg[1], leg && leg[2], arm && !f.armOver && arm[1]]);
   s += tsvgHead(f.head, f.face);
+  if (arm && f.armOver) s += tsvgLimbLayers([[arm, "arm", 8, ".75"]]) + tsvgTargets(f.target) + tsvgJoints([arm[1]]); // 手臂在頭的前面（從上往下看、手臂翻過去時）
   return s;
 }
 
@@ -203,9 +204,16 @@ function tsvgFoot(x, y, deg) {
   return layer(shin) + layer(foot) +
     `<polygon points="${shin}" fill="var(--card-bg)"/><polygon points="${foot}" fill="var(--card-bg)"/>` +
     `<polygon points="${shin}" fill="var(--accent)" opacity=".55"/><polygon points="${foot}" fill="var(--accent)" opacity=".55"/>` +
-    `<circle cx="${x}" cy="${y}" r="13" fill="var(--pop)" opacity=".9"/><circle class="tj" cx="${x}" cy="${y}" r="4"/>`;
+    `<g class="ttarget"><circle cx="${x}" cy="${y}" r="13" fill="var(--pop)" opacity=".9"/><circle class="tj" cx="${x}" cy="${y}" r="4"/></g>`; // ttarget：動態版放大時對準這裡
 }
 function tsvgFootGhost(x, y, deg) { return `<polygon points="${tsvgFootPts(x, y, deg)}" fill="none" stroke="var(--text-dim)" stroke-width="2.5" stroke-dasharray="4 5"/>`; }
+
+// 側躺翻書：t＝0 雙手併攏、1 打開到底；中間手臂沿弧線翻過去，朝天花板時看起來比較短
+function poseOpenBook(t) {
+  const a = Math.PI * t, k = 1 - .45 * Math.sin(a), r = n => Math.round(n * 10) / 10;
+  const at = len => [r(82 + len * k * Math.cos(a)), r(76 + len / 16 * Math.cos(a) - len * k * Math.sin(a))];
+  return { head: [80, 54], face: t < .5 ? 1 : -1, neck: [82, 76], hip: [82, 126], leg: [[126, 114], [106, 154], [116, 164]], farLeg: [[131, 121], [112, 161], [123, 171]], arm: [at(32), at(64)], farArm: [[114, 87], [146, 90]], armOver: true };
+}
 
 // 髖關節活動：椅子在身體旁邊（遠側手扶著）；swing 的 dir 1＝腿往前、-1＝往後
 const POSE_E2 = {
@@ -464,9 +472,9 @@ const TRAINING_SVG = {
   // E1 直向畫（像從天花板往下看一張床）：橫著畫會看起來像跪趴
   E1: () => tsvgCard("Open Book 胸椎旋轉：從上方往下看，側躺在墊上屈膝，雙手往前併攏；上側手臂像翻書一樣往後打開，眼睛跟著手，骨盆和膝蓋不動",
     tsvgTitle(8, "從上往下看：側躺，手併攏") + tsvgBed(6) +
-    tsvgFigure({ head: [80, 54], face: 1, neck: [82, 76], hip: [82, 126], leg: [[126, 114], [106, 154], [116, 164]], farLeg: [[131, 121], [112, 161], [123, 171]], arm: [[114, 78], [146, 80]], farArm: [[114, 87], [146, 90]] }) +
+    tsvgFigure(poseOpenBook(0)) +
     tsvgSep() + tsvgTitle(178, "上側手臂往後打開") + tsvgBed(176) +
-    tsvgFigure(tsvgShift({ head: [80, 54], face: -1, neck: [82, 76], hip: [82, 126], leg: [[126, 114], [106, 154], [116, 164]], farLeg: [[131, 121], [112, 161], [123, 171]], arm: [[50, 72], [18, 70]], farArm: [[114, 87], [146, 90]], target: [[[80, 77], [54, 73]]] }, 170)) +
+    tsvgFigure(tsvgShift({ ...poseOpenBook(1), target: [[[80, 77], [54, 73]]] }, 170)) +
     tsvgArrow("M 314 66 Q 252 4 194 54", [190, 58, 138]) +
     tsvgBadge(1, 318, 122) + tsvgBadge(2, 196, 92) + tsvgBadge(3, 224, 54),
     [[1, "膝蓋疊好不動"], [2, "上側手臂慢慢往後打開，停 2–3 秒"], [3, "眼睛跟著手"]], "紅色＝伸展：胸口、上背"),
@@ -617,8 +625,14 @@ function tsvgShiftAttr(name, val, dx) {
   return val;
 }
 function tsvgNums(v) { return v.match(/-?\d+(?:\.\d+)?/g) || []; }
-function tsvgAnimateTag(attr, a, b, numeric) {
+// via＝中途姿勢的值（依序）：直線內插會讓轉動的肢體縮成一點，所以中間多給幾個姿勢
+function tsvgAnimateTag(attr, a, b, numeric, via = []) {
   const kt = TSVG_ANIM_KT, dur = `${TSVG_ANIM_DUR}s`;
+  if (numeric && via.length) {
+    const n = via.length + 1, step = (from, i) => Math.round((from + .3 * i / n) * 1000) / 1000;
+    const times = [0, .15, ...via.map((_, i) => step(.15, i + 1)), .45, .65, ...via.map((_, i) => step(.65, i + 1)), .95, 1];
+    return `<animate attributeName="${attr}" values="${[a, a, ...via, b, b, ...[...via].reverse(), a, a].join(";")}" keyTimes="${times.join(";")}" dur="${dur}" repeatCount="indefinite"/>`;
+  }
   if (numeric) return `<animate attributeName="${attr}" values="${a};${a};${b};${b};${a};${a}" keyTimes="${kt}" dur="${dur}" repeatCount="indefinite"/>`;
   return `<animate attributeName="${attr}" calcMode="discrete" values="${a};${b};${b};${a};${a};${a}" keyTimes="${kt}" dur="${dur}" repeatCount="indefinite"/>`;
 }
@@ -690,6 +704,11 @@ const TRAINING_SVG_POSE1 = {
   E3: () => tsvgFoot(140, 112, 18),
 };
 
+// 起始與到底之間的中途姿勢（左格座標、元素順序要跟圖一樣）
+const TRAINING_SVG_VIA = {
+  E1: () => [.125, .25, .375, .5, .625, .75, .875].map(t => tsvgBed(6) + tsvgFigure(poseOpenBook(t))),
+};
+
 // 回傳 { svg, dur, label, mode: "morph"|"fade", hasTarget }；沒有動態版回傳 null
 function trainingSvgAnim(key) {
   const fn = TRAINING_SVG[key];
@@ -708,6 +727,8 @@ function trainingSvgAnim(key) {
   const sp = tsvgAnimSplit(two ? `${body}<line class="tsep" x1="0" y1="0" x2="0" y2="0"/>${two}` : body);
   if (!sp) return null;
   const same = sp.p1.length === sp.p2.length && sp.p1.every((a, i) => { const b = sp.p2[i]; return a.g ? a.g === b.g : (!b.g && a.tag === b.tag); });
+  const sepTag = `<line class="tsep" x1="0" y1="0" x2="0" y2="0"/>`;
+  const via = (TRAINING_SVG_VIA[key] ? TRAINING_SVG_VIA[key]() : []).map(v => tsvgAnimSplit(v + sepTag + v).p1);
   let art, mode;
   if (same) {
     mode = "morph";
@@ -726,7 +747,7 @@ function trainingSvgAnim(key) {
           return `<animateTransform attributeName="transform" type="rotate" values="${ka};${ka};${kb};${kb};${ka};${ka}" keyTimes="${TSVG_ANIM_KT}" dur="${TSVG_ANIM_DUR}s" repeatCount="indefinite"/>`;
         }
         const numeric = TSVG_ANIM_NUM_ATTRS.test(name) && na.length === nb.length && na.length > 0 && va.replace(/-?\d+(?:\.\d+)?/g, "").trim() === vb.replace(/-?\d+(?:\.\d+)?/g, "").trim();
-        return tsvgAnimateTag(name, va, vb, numeric);
+        return tsvgAnimateTag(name, va, vb, numeric, via.map(v => new Map(tsvgAnimAttrs(v[i].attrs)).get(name)));
       }).join("");
       return anims ? `<${a.tag} ${a.attrs.trim()}>${anims}</${a.tag}>` : a.html;
     }).join("");

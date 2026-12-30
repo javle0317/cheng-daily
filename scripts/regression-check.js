@@ -1476,7 +1476,19 @@ console.log("訓練：動作庫與菜單");
   })());
   check("訓練：示範影片的動作都存在、影片 id 格式正確、只連 YouTube；自選動作列出可選的影片", Object.entries(tr.EXERCISE_VIDEOS).every(([k, v]) => EX[k] && /^[\w-]{11}$/.test(v.yt))
     && Object.entries(tr.EXERCISE_VIDEO_SAME).every(([a, b]) => EX[a] && tr.EXERCISE_VIDEOS[b])
-    && Object.values(EX).every(e => tr.exerciseVideos(e).every(v => v.url.startsWith("https://www.youtube.com/watch?v="))) && tr.exerciseVideos(EX.E5).length === 3 && tr.exerciseVideos(EX.D3).length === 0);
+    && Object.values(EX).every(e => tr.exerciseVideos(e).every(v => v.url.startsWith("https://www.youtube.com/watch?v="))) && tr.exerciseVideos(EX.E5).length === 3);
+  trCtx.escapeHtml = trCtx.escapeHtml || String; // 正式版在 shared.js
+  const noVideo = Object.values(EX).filter(e => !tr.exerciseVideos(e).length).map(e => e.id).sort();
+  check("訓練：除了 C4、C5、D3、CD_EASY，每個動作都有示範影片（刻意不放的也不能誤放）", noVideo.join() === "C4,C5,CD_EASY,D3", noVideo);
+  check("訓練：影片連結另開視窗、逐步模式靠 data-act 暫停；放大畫面與逐步模式都有放", Object.values(EX).every(e => {
+    const n = tr.exerciseVideos(e).length, h = tr.exerciseVideoHtml(e), links = h.match(/<a [^>]*>/g) || [];
+    return links.length === n && links.every(l => l.includes('data-act="video"') && l.includes('target="_blank"') && l.includes('rel="noopener noreferrer"'));
+  }) && ["training.js", "training-player.js"].every(f => read(f).includes("${exerciseVideoHtml(e)}")));
+  const armFrames = [...tr.trainingSvgAnim("E1").svg.matchAll(/values="([^"]*)"/g)].map(m => m[1].split(";")).filter(v => v[0].startsWith("82,76 114,"));
+  check("訓練：E1 動態版手臂沿弧線翻過去，途中不會縮成一點", armFrames.length > 0 && armFrames.every(v => v.length > 6 && v.every(p => {
+    const [sh, , hand] = p.split(" ").map(q => q.split(",").map(Number)); return Math.hypot(hand[0] - sh[0], hand[1] - sh[1]) > 30;
+  })));
+  check("訓練：E3 動態版有放大要對準的紅色部位", tr.trainingSvgAnim("E3").svg.includes("tr-anim-focus") && tr.trainingSvgAnim("E3").hasTarget);
   check("訓練：小圖沒有數字標記與說明、高度 200", Object.keys(tr.TRAINING_SVG).every(k => { const s = tr.trainingSvg(k, { compact: true }); return !s.includes('class="tbadge"') && !s.includes('class="ttitle"') && s.includes('viewBox="0 0 340 200"'); }));
   check("訓練：每週固定一 A、三 B、四 C、六 D、日 E", JSON.stringify(tr.TRAINING_WEEKDAY_TEMPLATE) === JSON.stringify({ 0: "E", 1: "A", 3: "B", 4: "C", 6: "D" }) && Object.values(T).every(t => tr.TRAINING_WEEKDAY_TEMPLATE[t.day] === t.id));
   check("訓練：8 週主題、RPE 上限 4,4,5,5,6,6,7,5", tr.TRAINING_PHASES.map(p => p.rpeCap).join() === "4,4,5,5,6,6,7,5" && tr.TRAINING_PHASES.every((p, i) => p.week === i + 1));
