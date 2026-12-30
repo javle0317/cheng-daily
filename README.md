@@ -521,7 +521,7 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 3. Worker → Settings → Variables and Secrets，加上這五個（值不進 repo）：`DISCORD_PUBLIC_KEY`、`USER_ME`、`USER_WIFE`、`APPS_SCRIPT_URL`（同 `shared.js` 的 `WEBAPP_URL`）、`BOT_KEY`（選 Secret，跟第 1 步相同）。
 4. Discord Developer Portal → General Information → Interactions Endpoint URL 填 Worker 網址並儲存；Discord 會當場驗證，前三步沒做好會存不了。
 5. `node scripts/register-discord-commands.mjs`，照提示貼 Bot Token。指令的名稱、說明或參數改了才要重跑。
-6. 頭像（選填）：把 [icons/discord-bot.png](icons/discord-bot.png)（柴犬＋布偶貓，1024×1024，Discord 會裁成圓形）上傳到 Developer Portal → General Information 的 App Icon；Bot 頁的 Icon 沒跟著換就在那裡再傳一次。每日通知走 Webhook，頭像要另外在頻道設定 → 整合 → Webhook 換。改圖：改 `icons/discord-bot.svg` 後跑 `sh scripts/make-icons.sh`，再重新上傳。
+6. 頭像（選填）：把 [icons/discord-bot.png](icons/discord-bot.png)（布偶貓趴在柴犬頭上，1024×1024，Discord 會裁成圓形）上傳到 Developer Portal → General Information 的 App Icon；Bot 頁的 Icon 沒跟著換就在那裡再傳一次。每日通知走 Webhook，頭像要另外在頻道設定 → 整合 → Webhook 換。改圖：改 `icons/discord-bot.svg` 後跑 `sh scripts/make-icons.sh`，再重新上傳。
 
 找店與分頻道（選填，都加在 Worker 的 Variables and Secrets）：
 
