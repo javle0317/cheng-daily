@@ -1474,6 +1474,9 @@ console.log("訓練：動作庫與菜單");
     return ok.length === keys.length && ok.every(([, a]) => a.svg.startsWith("<svg") && a.svg.includes("<animate") && /aria-label="[^"]+"/.test(a.svg) && !/https?:|<image/.test(a.svg.replace('xmlns="http://www.w3.org/2000/svg"', "")))
       && ["A1", "A2", "B1", "D1"].every(k => tr.trainingSvgAnim(k) && tr.trainingSvgAnim(k).mode === "morph") && tr.trainingSvgAnim("A3").mode === "morph";
   })());
+  check("訓練：示範影片的動作都存在、影片 id 格式正確、只連 YouTube；自選動作列出可選的影片", Object.entries(tr.EXERCISE_VIDEOS).every(([k, v]) => EX[k] && /^[\w-]{11}$/.test(v.yt))
+    && Object.entries(tr.EXERCISE_VIDEO_SAME).every(([a, b]) => EX[a] && tr.EXERCISE_VIDEOS[b])
+    && Object.values(EX).every(e => tr.exerciseVideos(e).every(v => v.url.startsWith("https://www.youtube.com/watch?v="))) && tr.exerciseVideos(EX.E5).length === 3 && tr.exerciseVideos(EX.D3).length === 0);
   check("訓練：小圖沒有數字標記與說明、高度 200", Object.keys(tr.TRAINING_SVG).every(k => { const s = tr.trainingSvg(k, { compact: true }); return !s.includes('class="tbadge"') && !s.includes('class="ttitle"') && s.includes('viewBox="0 0 340 200"'); }));
   check("訓練：每週固定一 A、三 B、四 C、六 D、日 E", JSON.stringify(tr.TRAINING_WEEKDAY_TEMPLATE) === JSON.stringify({ 0: "E", 1: "A", 3: "B", 4: "C", 6: "D" }) && Object.values(T).every(t => tr.TRAINING_WEEKDAY_TEMPLATE[t.day] === t.id));
   check("訓練：8 週主題、RPE 上限 4,4,5,5,6,6,7,5", tr.TRAINING_PHASES.map(p => p.rpeCap).join() === "4,4,5,5,6,6,7,5" && tr.TRAINING_PHASES.every((p, i) => p.week === i + 1));

@@ -539,6 +539,7 @@ function openArt(id) {
   $t("trArtBody").innerHTML = `${anim ? animBlock(anim) : ""}${anim ? `<div class="tr-art-h">對照圖（起始 → 做到底）</div>` : ""}<div class="tr-art-big">${art || "圖解待補"}</div>
     <div class="tr-art-meta">${escapeHtml(e.nameEn)}・${escapeHtml(doseText(e.dose))}${e.tempo ? `・${escapeHtml(e.tempo)}` : ""}</div>
     <div class="tr-art-meta">${escapeHtml(e.muscles.join("、"))}${e.resistance ? `・${escapeHtml(e.resistance)}` : ""}</div>
+    ${exerciseVideoHtml(e)}
     <p class="tr-art-pb">🏓 ${escapeHtml(e.pickleball)}</p>
     ${list("要領", e.cues)}${list("常見錯誤", e.mistakes)}${list("安全", e.safety)}
     ${e.regression || e.progression ? `<div class="tr-art-sec"><div class="tr-art-h">降階／進階</div><ul>${e.regression ? `<li>降階：${escapeHtml(e.regression)}</li>` : ""}${e.progression ? `<li>進階：${escapeHtml(e.progression)}</li>` : ""}</ul></div>` : ""}

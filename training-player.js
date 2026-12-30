@@ -238,7 +238,8 @@ function renderPlayer() {
     <div class="tp-foot">
       <button type="button" class="ghost-btn" data-act="sound">${soundOn() ? "聲音：開" : "聲音：關"}</button>
       <button type="button" class="ghost-btn" data-act="end">結束</button>
-    </div>`;
+    </div>
+    ${exerciseVideoHtml(e)}`; // 影片放按鈕下面，才不會把暫停／結束擠出畫面
 }
 
 function renderTimer() {
@@ -283,6 +284,7 @@ document.getElementById("trPlayerBody").addEventListener("click", async (e) => {
   if (!b) return;
   const act = b.dataset.act;
   if (act === "pause") togglePause();
+  else if (act === "video") setTimeout(() => { if (!trPlayer.paused) togglePause(); }, 0); // 看影片時先暫停；等連結開了再重畫
   else if (act === "done") repsDone();
   else if (act === "skip") skipStep();
   else if (act === "prev") prevStep();

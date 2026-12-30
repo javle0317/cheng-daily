@@ -448,3 +448,53 @@ function templateExerciseIds(t) {
   ids.forEach(id => (EXERCISES[id]?.alternatives || []).forEach(a => ids.push(a)));
   return [...new Set(ids)];
 }
+
+// ---- 示範影片（YouTube，另開視窗）----
+// 只用來看動作怎麼做；次數、時間、強度一律照菜單。每支都看過畫面、確認動作跟我們的要領一致才放；
+// 找不到合適的就不放（C4、D3 找到的都是衝刺或跳躍版，C5、CD_EASY 沒有對應的）。
+// start＝從第幾秒開始；note＝影片跟我們做法不同的地方。
+const EXERCISE_VIDEOS = {
+  W_MARCH: { yt: "sLjB2hey-r4" },
+  W_HINGE: { yt: "saX7ySbMxM4" },
+  W_SHOULDER: { yt: "X7NtgY9kCCM" },
+  A1: { yt: "9FwV5CKn9-Y" },
+  A2: { yt: "RlaKHzjP-AA" },
+  A3: { yt: "L5x0B3uxrSg" },
+  A4: { yt: "xgf9ragMBWY", note: "影片蹲得比較深，你淺蹲就好" },
+  A5: { yt: "jenavjDOd4U" },
+  B1: { yt: "CA7_orMSiFY" },
+  B2: { yt: "-EQIbRinzhc" },
+  B2_ALT: { yt: "_BfJ6QPrzdU", note: "影片肩上扛棍子，你徒手就好" },
+  B3: { yt: "51P9MEDxUEs" },
+  B4: { yt: "ysAjxPSFC7M" },
+  B4_ALT: { yt: "Y8fCU2P0e6g" },
+  B4_ALT2: { yt: "oXgy4wa-G24" },
+  B5: { yt: "E--Ls5QtFqI" },
+  C1: { yt: "vAEs-QK3KYw", start: 15, note: "影片有好幾種玩法，看 0:15 起交叉換手那段" },
+  C2: { yt: "vAEs-QK3KYw", start: 4, note: "影片有好幾種玩法，看 0:04 起左右輪流那段" },
+  C3: { yt: "J3YqgSdEI2c", note: "這是體能測驗的動畫，不用計時" },
+  D1: { yt: "RnUeErXlzRg" },
+  D2: { yt: "g0O6nPe0piY" },
+  D4: { yt: "RESEoAnLEmk" },
+  D5: { yt: "aujGDKa4o8k" },
+  E1: { yt: "peeW19ofFUg", note: "影片膝蓋下墊滾筒，沒有就夾枕頭或不墊" },
+  E2: { yt: "QH0SRdCGXHU", note: "影片擺得比較高，你小幅就好" },
+  E3: { yt: "6XX3R9ibBfw" },
+  E4: { yt: "g_BYB0R-4Ws" },
+  E6: { yt: "qOG-oYzCs2E" },
+};
+const EXERCISE_VIDEO_SAME = { W_ANKLE: "E3", W_HIPTURN: "B2_ALT" }; // 同一個動作，共用影片
+// 回傳 [{ id, url, note }]；自選動作（E5）列出可選的每一個；沒有影片回傳 []
+function exerciseVideos(e) {
+  return (e.choiceFrom || [EXERCISE_VIDEO_SAME[e.id] || e.id]).filter(id => EXERCISE_VIDEOS[id]).map(id => {
+    const v = EXERCISE_VIDEOS[id];
+    return { id, url: `https://www.youtube.com/watch?v=${v.yt}${v.start ? `&t=${v.start}s` : ""}`, note: v.note || "" };
+  });
+}
+// 影片連結區塊（放大畫面與逐步模式共用）；逐步模式靠 data-act="video" 自動暫停
+function exerciseVideoHtml(e) {
+  const vs = exerciseVideos(e);
+  if (!vs.length) return "";
+  return `<div class="tr-video">${vs.map(v => `<a class="ghost-btn tr-video-link" data-act="video" href="${escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer">▶ 看示範影片${vs.length > 1 ? `：${escapeHtml(EXERCISES[v.id].nameZh)}` : ""}</a>${v.note ? `<span class="tr-video-note">${escapeHtml(v.note)}</span>` : ""}`).join("")}
+    <span class="tr-video-note">會開 YouTube。看動作就好，次數與時間照這裡的菜單。</span></div>`;
+}

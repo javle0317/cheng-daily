@@ -1463,6 +1463,9 @@ form[data-busy="1"] button { pointer-events: none; opacity: 0.6; }
 .tr-anim-bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .tr-anim-bar input[type=range] { flex: 1; min-width: 0; }
 .tr-anim-bar .ghost-btn.on { background: var(--brass); color: var(--card-bg); border-color: var(--brass); }
+.tr-video { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0; }
+.tr-video-link { text-decoration: none; display: inline-block; }
+.tr-video-note { font-size: 12px; color: var(--text-dim); }
 .tr-anim-end { font-size: 12px; color: var(--text-dim); }
 .tr-art-meta { font-size: 13px; color: var(--text-dim); margin-top: 6px; }
 .tr-art-pb { font-size: 14px; margin: 8px 0; }
