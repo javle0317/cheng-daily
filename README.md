@@ -391,7 +391,7 @@ Repo 的 Settings → Pages → Source 選 `main` 分支 `/ (root)`，存檔後�
 ### 名稱與外觀
 
 - App 名稱「承日常」：[manifest.webmanifest](manifest.webmanifest) 的 `name`／`short_name`，以及每個 `.html` 的 `<title>`、`apple-mobile-web-app-title`、鎖定畫面的 `<h1>`（用編輯器全域取代即可）。
-- 圖示：改 [icons/icon.svg](icons/icon.svg) 後跑 `sh scripts/make-icons.sh` 重新產生各尺寸 PNG（需要本機 Chrome）。
+- 圖示：改 [icons/icon.svg](icons/icon.svg) 後跑 `sh scripts/make-icons.sh` 重新產生各尺寸 PNG（需要本機 Chrome）。Discord Bot 頭像是另一張 [icons/discord-bot.svg](icons/discord-bot.svg)（畫的是家裡的柴犬與布偶貓），同一支腳本產生。
 - 行事曆同步建立的 Google 行事曆叫「承日常」（見下方「同步到 Google 行事曆」），可以改名，ID 放 `CALENDAR_ID`。
 
 ### 可以整段拿掉的東西
@@ -521,6 +521,7 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 3. Worker → Settings → Variables and Secrets，加上這五個（值不進 repo）：`DISCORD_PUBLIC_KEY`、`USER_ME`、`USER_WIFE`、`APPS_SCRIPT_URL`（同 `shared.js` 的 `WEBAPP_URL`）、`BOT_KEY`（選 Secret，跟第 1 步相同）。
 4. Discord Developer Portal → General Information → Interactions Endpoint URL 填 Worker 網址並儲存；Discord 會當場驗證，前三步沒做好會存不了。
 5. `node scripts/register-discord-commands.mjs`，照提示貼 Bot Token。指令的名稱、說明或參數改了才要重跑。
+6. 頭像（選填）：把 [icons/discord-bot.png](icons/discord-bot.png)（柴犬＋布偶貓，1024×1024，Discord 會裁成圓形）上傳到 Developer Portal → General Information 的 App Icon；Bot 頁的 Icon 沒跟著換就在那裡再傳一次。每日通知走 Webhook，頭像要另外在頻道設定 → 整合 → Webhook 換。改圖：改 `icons/discord-bot.svg` 後跑 `sh scripts/make-icons.sh`，再重新上傳。
 
 找店與分頻道（選填，都加在 Worker 的 Variables and Secrets）：
 

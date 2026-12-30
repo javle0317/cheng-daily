@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Discord Bot 頭像：柴犬＋布偶貓。Discord 會裁成圓形，重點都留在圓內。 -->
+  <defs>
+    <clipPath id="dogHead"><path d="M168 122C240 122 288 172 288 236C288 304 236 342 168 342C100 342 48 304 48 236C48 172 96 122 168 122z"/></clipPath>
+    <clipPath id="catHead"><path d="M350 226C416 226 460 272 460 334C460 400 412 438 350 438C288 438 240 400 240 334C240 272 284 226 350 226z"/></clipPath>
+  </defs>
+  <rect width="512" height="512" fill="#8ED3E6"/>
+  <circle cx="256" cy="290" r="200" fill="#B5E4F0"/>
+  <g stroke="#4A2F2A" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 柴犬 -->
+    <path d="M86 300C64 370 60 450 60 600H310V300z" fill="#F0A04B"/>
+    <path d="M112 330C112 410 130 460 176 480C220 460 240 410 240 330z" fill="#FFF6E6" stroke="none"/>
+    <path d="M72 200L78 90Q82 72 98 82L164 134z" fill="#F0A04B"/>
+    <path d="M264 200L258 90Q254 72 238 82L172 134z" fill="#F0A04B"/>
+    <path d="M94 150L98 112L126 134zM242 150L238 112L210 134z" fill="#FFE3C2" stroke="none"/>
+    <g clip-path="url(#dogHead)" stroke="none">
+      <rect x="40" y="110" width="260" height="240" fill="#F0A04B"/>
+      <path d="M168 252C160 226 158 190 134 170C112 162 96 184 90 212C78 222 58 224 36 216V350H300V216C278 224 258 222 246 212C240 184 224 162 202 170C178 190 176 226 168 252z" fill="#FFF6E6"/>
+      <path d="M168 122C184 122 188 158 168 206C148 158 152 122 168 122z" fill="#DE8534"/>
+    </g>
+    <path d="M168 122C240 122 288 172 288 236C288 304 236 342 168 342C100 342 48 304 48 236C48 172 96 122 168 122z" fill="none"/>
+    <path d="M168 266v18M124 280q6 12 22 10q14-1 22-8q8 7 22 8q16 2 22-10" fill="none" stroke-width="9"/>
+    <path d="M138 291Q154 292 168 284Q182 292 198 291Q196 330 168 330Q140 330 138 291z" fill="#6B2B33" stroke-width="8"/>
+    <path d="M151 316Q152 302 168 306Q184 302 185 316Q180 326 168 326Q156 326 151 316z" fill="#FF7F8E" stroke="none"/>
+    <!-- 布偶貓 -->
+    <path d="M272 410C240 460 234 520 234 600H480C480 520 462 460 428 410z" fill="#FFFDF8"/>
+    <path d="M250 304L254 194Q258 176 274 186L340 236z" fill="#87777A"/>
+    <path d="M450 304L446 194Q442 176 426 186L360 236z" fill="#87777A"/>
+    <path d="M270 250L273 214L302 236zM430 250L427 214L398 236z" fill="#F4B9B2" stroke="none"/>
+    <g clip-path="url(#catHead)" stroke="none">
+      <rect x="230" y="216" width="240" height="230" fill="#FFFDF8"/>
+      <path d="M340 210C336 270 330 326 298 368C280 392 246 384 226 366V210z" fill="#B9A8A5"/>
+      <path d="M360 210C364 270 370 326 402 368C420 392 454 384 474 366V210z" fill="#B9A8A5"/>
+      <ellipse cx="298" cy="332" rx="29" ry="35" fill="#87777A" transform="rotate(20 298 332)"/>
+      <ellipse cx="402" cy="332" rx="29" ry="35" fill="#87777A" transform="rotate(-20 402 332)"/>
+    </g>
+    <path d="M350 226C416 226 460 272 460 334C460 400 412 438 350 438C288 438 240 400 240 334C240 272 284 226 350 226z" fill="none"/>
+    <path d="M326 384q12 15 24 0q12 15 24 0" fill="none" stroke-width="9"/>
+    <path d="M330 456l10 14l10-12l10 12l10-14" fill="none" stroke="#D9CCC4" stroke-width="7"/>
+  </g>
+  <ellipse cx="168" cy="258" rx="20" ry="14" fill="#3A2522"/>
+  <g fill="#3A2522"><ellipse cx="118" cy="230" rx="16" ry="20"/><ellipse cx="218" cy="230" rx="16" ry="20"/></g>
+  <g fill="#fff"><circle cx="124" cy="222" r="6.5"/><circle cx="224" cy="222" r="6.5"/></g>
+  <g fill="#FFB9A6"><ellipse cx="84" cy="272" rx="18" ry="11"/><ellipse cx="292" cy="392" rx="16" ry="10"/><ellipse cx="408" cy="392" rx="16" ry="10"/></g>
+  <g fill="#3A2522"><ellipse cx="302" cy="338" rx="20" ry="23"/><ellipse cx="398" cy="338" rx="20" ry="23"/></g>
+  <g fill="#5FA8E8"><ellipse cx="302" cy="339" rx="14" ry="17"/><ellipse cx="398" cy="339" rx="14" ry="17"/></g>
+  <g fill="#22253A"><ellipse cx="302" cy="339" rx="8" ry="12"/><ellipse cx="398" cy="339" rx="8" ry="12"/></g>
+  <g fill="#fff"><circle cx="308" cy="330" r="6"/><circle cx="404" cy="330" r="6"/></g>
+  <path d="M339 368h22l-11 11z" fill="#F58A93" stroke="#F58A93" stroke-width="5" stroke-linejoin="round"/>
+</svg>
