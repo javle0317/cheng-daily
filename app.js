@@ -24,6 +24,7 @@ let state = {
   trainingProgram: null, // 進行中的訓練計畫（training.html）；首頁只用來判斷「今日訓練」哪天要出現
   trainingPast: [], // 已結束的各期（含 lastDate＝最後一筆紀錄），只給連續統計用
   trainingOverrides: [],
+  trainingPicks: [], // 新制每天選的大項（只有日期與大項）
   shoppingList: [],
   shoppingLoaded: false,
   holidayDates: new Set(),
@@ -102,11 +103,11 @@ function habitActiveOn(habit, dateStr, includePast = false) {
 const TRAINING_ID = typeof TRAINING_HABIT_ID === "string" ? TRAINING_HABIT_ID : "training";
 function trainingDayOn(dateStr, includePast = false) {
   if (typeof trainingDay !== "function") return null;
-  const day = trainingDay(state.trainingProgram, state.trainingOverrides, dateStr);
+  const day = trainingDay(state.trainingProgram, state.trainingOverrides, dateStr, state.trainingPicks);
   if (day || !includePast) return day;
   // 舊的一期只算到最後一筆紀錄
   const past = state.trainingPast.find(p => dateStr >= String(p.startDate) && dateStr <= String(p.lastDate));
-  return past ? trainingDay(past, state.trainingOverrides, dateStr) : null;
+  return past ? trainingDay(past, state.trainingOverrides, dateStr, state.trainingPicks) : null;
 }
 
 function getWeekStart(dateStr) {
@@ -302,6 +303,7 @@ function applyData(data) {
   if ("trainingProgram" in data) state.trainingProgram = data.trainingProgram;
   if (data.trainingPast) state.trainingPast = data.trainingPast;
   if (data.trainingOverrides) state.trainingOverrides = data.trainingOverrides;
+  if (data.trainingPicks) state.trainingPicks = data.trainingPicks;
   if (data.shoppingList) { state.shoppingList = data.shoppingList; state.shoppingLoaded = true; }
   if (data.holidays) state.holidayDates = new Set(data.holidays.map(h => h.date));
 }

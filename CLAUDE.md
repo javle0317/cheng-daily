@@ -41,6 +41,7 @@ repo 是公開的。真實的健康、訓練紀錄、裝潢報價（商家、金
 - 使用者貼「【每週健康摘要】」時，照 skill 的 `references/weekly-review.md` 分析，不是匯入。
 
 ## 訓練（`training*.js`）
+- 第一期與新制共用 `training.js`：改共用函式時兩邊都要看（`day.flex` 分流，新制畫面在 `training-flex.js`）。寫入一律用 `trWrite`，不要直接 `api(...)`；取某天的安排用 `dayOn(日期)`。
 完整規則見 README「訓練」。
 - 改動作或第一期菜單要更新 `TRAINING_LIBRARY_VERSION`；改新制菜單（`TRAINING_FLEX_MENU`）改的是 `TRAINING_FLEX_LIBRARY`（一定以 `flex-` 開頭）；動作下架不要刪，改標 `retired`（欄位第一次需要時再加）。
 - 新動作先從現有動作庫挑，不夠才加；有跳／單腳承重／跨步一律 `footLoad: "high"`。影片、網紅的劑量與效果宣稱不採用，說明用自己的話寫。圖解只用原創 SVG。

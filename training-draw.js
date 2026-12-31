@@ -189,3 +189,34 @@ function flexWeekHints(days, prev) {
   if (ball > FLEX_RULES.weeklyBallMax) out.push(`打球排了 ${ball} 天，留意恢復。`);
   return out;
 }
+
+// ---- 畫面用的判斷（一樣是純函式）----
+const FLEX_BACKFILL_DAYS = 7; // 跟 Code.gs 的 TRAINING_PICK_BACKFILL_DAYS 一致
+const FLEX_SHORT = { LEG: "下肢", POWER: "動力", CHASE: "追球", CORE: "核心", CARDIO: "有氧", STRETCH: "伸展" }; // 週曆格子用
+const FLEX_CHOICE_LABEL = { normal: "正常", reduced: "減量", increased: "增量", rest: "休息", stop: "停止" };
+
+// 評估後可以選的方案。locked：這天已經存了做完的紀錄，菜單固定，只能維持原本的選擇
+function flexChoiceOptions(decision, canInc, locked) {
+  const n = FLEX_RULES.count, all = { normal: `正常（${n.normal} 個動作）`, reduced: `減量（${n.reduced} 個動作）`, increased: `增量（${n.increased} 個動作）`, rest: "今天休息" };
+  if (locked) return [[locked, all[locked] || FLEX_CHOICE_LABEL[locked] || locked]];
+  if (decision === "STOP") return [["stop", "停止，今天不練"]];
+  return ["normal", "reduced", ...(canInc ? ["increased"] : []), "rest"].map(k => [k, all[k]]);
+}
+// 之前抽的動作還能不能用：大項、方案、疼痛變了就要重抽
+function flexDrawFits(draw, { category, choice, pain }) {
+  const m = TRAINING_FLEX_MENU[category];
+  if (!draw || !m || draw.category !== category || draw.choice !== choice || !Array.isArray(draw.items)) return false;
+  const ids = draw.items.map(i => i.id), p = flexNum(pain);
+  if (m.painOnly && p !== null && p >= 3) return ids.length === 1 && ids[0] === m.painOnly;
+  const pool = flexPool(category, choice, p);
+  return ids.length === FLEX_RULES.count[choice] && ids.every(id => pool.includes(id));
+}
+// 這天的大項、打球能不能改（跟後端 setTrainingPicks 同一套規則）；空字串＝可以改，否則是原因
+function flexDayLock({ date, day, session, today }) {
+  const past = date < today, old = date < trDateAdd(today, -FLEX_BACKFILL_DAYS);
+  const pk = session && flexJson(session.pickleJson), ballDone = !!pk && flexNum(pk.minutes) > 0;
+  const cat = session && session.status !== "skipped" && session.templateId ? "已經有紀錄"
+    : past && day.templateId ? "已經過了" : old ? `超過 ${FLEX_BACKFILL_DAYS} 天` : "";
+  const ball = day.pickle && ballDone ? "已經記了打球" : day.pickle && past ? "已經過了" : old ? `超過 ${FLEX_BACKFILL_DAYS} 天` : "";
+  return { cat, ball };
+}

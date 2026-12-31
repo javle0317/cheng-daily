@@ -279,7 +279,7 @@ function buildPlayerSteps(plan) {
       } else {
         phases.push({ kind: "reps", seconds: slot, side: d.perSide ? "左右各做" : "" });
       }
-      steps.push({ id: it.id, part: "main", round: r, rounds: plan.rounds, station: idx + 1, stations: stationItems.length, dose: d, phases });
+      steps.push({ id: it.id, part: "main", round: r, rounds: plan.rounds, station: idx + 1, stations: stationItems.length, dose: d, easy: it.easy ? it.note : "", phases });
     });
   }
   plan.items.filter(i => i.part === "main" && !i.perRound && !i.removed).forEach(i => steps.push(segmentStep(i)));
@@ -295,7 +295,7 @@ function segmentStep(it) {
       if (left > 0) { const r = Math.min(it.restSec, left); phases.push({ kind: "rest", seconds: r }); left -= r; }
     }
   } else phases.push({ kind: "work", seconds: it.seconds });
-  return { id: it.id, part: it.part, dose: it.dose, phases };
+  return { id: it.id, part: it.part, dose: it.dose, easy: it.easy ? it.note : "", phases };
 }
 function playerStepsSeconds(steps) { return steps.reduce((a, s) => a + s.phases.reduce((b, p) => b + p.seconds, 0), 0); }
 

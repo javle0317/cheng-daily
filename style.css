@@ -1650,3 +1650,41 @@ body.tr-player-open { overflow: hidden; }
 .tr-tool-link { color: var(--accent); font-size: 13px; }
 .tp-voice { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 6px; }
 .tp-cue { font-size: 44px; font-weight: 700; line-height: 1.1; }
+
+/* 訓練新制：選大項、抽動作、排一週 */
+.tr-fx-cats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.tr-fx-cats .tr-choice { min-height: 48px; padding: 8px 4px; }
+.tr-fx-ball { margin-bottom: 8px; }
+.tr-choice:disabled { opacity: .5; cursor: default; }
+.tr-fx-change > summary { cursor: pointer; color: var(--accent); font-size: 14px; }
+.tr-ex-tag { margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; font-weight: 700; }
+.tr-fx-mark { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.tr-fx-q { display: flex; gap: 4px; }
+.tr-fx-q .tr-choice { flex: 0 0 auto; min-height: 40px; padding: 6px 10px; font-size: 13px; }
+.tr-fx-saved { list-style: none; margin: 6px 0; padding: 0; font-size: 14px; }
+.tr-fx-saved li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.tr-fx-saved span { color: var(--text-dim); }
+.tr-fx-week { display: flex; flex-direction: column; gap: 6px; }
+.tr-fx-row { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.tr-fx-row select { width: 100%; min-width: 0; min-height: 42px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 16px; }
+.tr-fx-row select:disabled { opacity: .55; }
+.tr-fx-row.today .tr-fx-date { font-weight: 700; color: var(--accent); }
+.tr-fx-date { font-size: 14px; }
+.tr-fx-why { grid-column: 2 / -1; font-size: 12px; color: var(--text-dim); }
+.tr-inc { margin-top: 6px; font-size: 13px; }
+.tr-inc summary { cursor: pointer; }
+.tp-easy { font-size: 14px; color: var(--brass-text); }
+
+/* 訓練：以前的紀錄（唯讀） */
+.tr-view-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-left: 4px solid var(--brass); border-radius: 10px; background: var(--card-bg); font-size: 14px; }
+.tr-view-bar .ghost-btn { flex: none; }
+.tr-past-list { display: flex; flex-direction: column; gap: 6px; }
+.tr-past-btn { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; }
+.tr-past-btn span { flex: none; font-size: 13px; color: var(--text-dim); }
+.tr-readonly :is(#trTodayBtn, #trPickleToggle, #trMoveBtn, #trCancelBtn, #trRestoreBtn, #trEditSaved, #trTestForm, .tr-end, .tr-pg-btn, .tr-pg-all, .tr-tool-link) { display: none; }
+/* 表單裡的主按鈕樣式會蓋過切換鈕，這裡還原 */
+#trSetupMode .seg-btn { background: transparent; color: var(--text); font-weight: 400; border-radius: 0; margin: 0; }
+#trSetupMode .seg-btn.on { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+#trFlexMarks .tr-choice { background: var(--card-bg); color: var(--text); font-weight: 400; margin: 0; }
+#trFlexMarks .tr-choice.on { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.tr-fx-week button[type="submit"]:disabled { opacity: .5; }

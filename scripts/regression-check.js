@@ -1605,6 +1605,40 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
     && F.flexWeekHints(wk(["LEG"], ["CARDIO"]), { date: "2027-02-07", category: "CHASE", pickle: false }).length === 1);
 }
 
+console.log("訓練新制：畫面用的判斷、首頁、唯讀");
+{
+  const F = loadFrontend(["training-library.js", "training-logic.js", "training-draw.js"]);
+  const g = k => vm.runInContext(k, F);
+  const ids = (...a) => a.map(id => ({ id }));
+  const fits = (draw, o) => F.flexDrawFits(draw, { category: "LEG", choice: "normal", pain: 1, ...o });
+  const leg = { category: "LEG", choice: "normal", items: ids("A1", "D3", "A3", "L1", "D5") };
+  check("新制：抽過的動作還能用嗎——方案、大項變了、疼痛 3 以上含站姿提踵、數量不對都要重抽", fits(leg) && !fits(leg, { choice: "reduced" }) && !fits(leg, { category: "CORE" }) && !fits(leg, { pain: 3 }) && !fits({ ...leg, items: ids("A1") }) && !fits(null));
+  const card = { category: "CARDIO", choice: "reduced", items: ids("R1", "R2", "R3", "R4") }, seat = { category: "CARDIO", choice: "reduced", items: ids("R5") };
+  check("新制：有氧在疼痛 3 以上只認坐姿那一套，疼痛降下來要重抽", !fits(card, { category: "CARDIO", choice: "reduced", pain: 3 }) && fits(seat, { category: "CARDIO", choice: "reduced", pain: "4" }) && !fits(seat, { category: "CARDIO", choice: "reduced", pain: 1 }));
+  const opt = (...a) => F.flexChoiceOptions(...a).map(o => o[0]).join();
+  check("新制：方案——符合條件才有增量、警訊只能停止、做完的紀錄固定原本方案", opt("NORMAL", true, "") === "normal,reduced,increased,rest" && opt("NORMAL", false, "") === "normal,reduced,rest" && opt("STOP", true, "") === "stop" && opt("REST", false, "increased") === "increased");
+  check("新制：能補登的天數前後端一致；週曆短名稱六項都有", g("FLEX_BACKFILL_DAYS") === be.TRAINING_PICK_BACKFILL_DAYS && Object.keys(g("FLEX_SHORT")).join() === Object.keys(g("TRAINING_FLEX_LABEL")).join());
+  const lock = (date, templateId, pickle, session) => { const l = F.flexDayLock({ date, day: { templateId, pickle }, session, today: "2027-02-10" }); return [!!l.cat, !!l.ball].join(); };
+  check("新制：哪些日子能改（跟後端同一套）——未來都可改；過去排過的不行、沒排的 7 天內可補；有紀錄的不行、略過可以", lock("2027-02-11", "LEG", true) === "false,false" && lock("2027-02-09", "LEG", false) === "true,false" && lock("2027-02-09", "", true) === "false,true" && lock("2027-02-03", "", false) === "false,false" && lock("2027-02-02", "", false) === "true,true"
+    && lock("2027-02-10", "LEG", true, { status: "completed", templateId: "LEG", pickleJson: '{"minutes":60}' }) === "true,true" && lock("2027-02-10", "LEG", false, { status: "skipped", templateId: "LEG" }) === "false,false" && lock("2027-02-10", "", true, { status: "pickleball", templateId: "", pickleJson: "" }) === "false,false");
+
+  // 首頁：只看選過的日子；沒選不中斷、排了沒做會中斷、跟第一期接得上
+  const T = { id: "training", frequency: "daily", target: 1 };
+  const old = { id: "p1", startDate: "2026-12-07", weeks: 8, pickleDays: "", status: "completed", lastDate: "2027-01-31" };
+  const home = (today, done, picks) => { const h = loadFrontend(["shared.js", "training-logic.js", "app.js"], "// ====== Boot ======", today + "T12:00:00");
+    vm.runInContext(`applyData(${JSON.stringify({ trainingProgram: FLEX_PROG, trainingPast: [old], trainingOverrides: [], trainingPicks: picks.map(([date, category]) => ({ programId: "f1", date, category })), habitLogs: done.map(k => ({ habitId: "training", periodKey: k, count: 1 })) })});`, h); return h; };
+  const P = [["2027-02-01", "LEG"], ["2027-02-03", "CORE"], ["2027-02-06", "CARDIO"]];
+  const h = home("2027-02-06", ["2027-01-30", "2027-01-31", "2027-02-01", "2027-02-03", "2027-02-06"], P);
+  check("新制首頁：選了大項的日子才出現今日訓練，沒選的不出現", h.habitActiveOn(T, "2027-02-03") && !h.habitActiveOn(T, "2027-02-04") && h.trainingHabitLabel(h.trainingDayOn("2027-02-03")) === "今日訓練・核心");
+  check("新制首頁：沒選的日子不中斷，且接得上第一期（5 次）", h.computeStreak(T) === 5 && h.computeHabitStats(T).longest === 5, [h.computeStreak(T), h.computeHabitStats(T)]);
+  check("新制首頁：排了沒做會中斷", home("2027-02-06", ["2027-01-31", "2027-02-01", "2027-02-06"], P).computeStreak(T) === 1);
+
+  const js = read("training.js"), fx = read("training-flex.js"), html = read("training.html");
+  check("訓練頁：寫入一律走 trWrite（看以前的紀錄時擋下）", ![js, fx].some(s => /[^.\w]api\("(?!get)/.test(s)) && /if \(tr\.viewId\) return Promise\.reject/.test(js));
+  check("訓練頁：載入順序——抽選規則在畫面之前、新制畫面在 training.js 之後", ["training-library.js", "training-logic.js", "training-draw.js", "training.js", "training-flex.js"].map(f => html.indexOf(`src="${f}?`)).every((n, i, a) => n > 0 && (!i || n > a[i - 1])));
+  check("訓練頁：toggle 的條件不直接用可能是 undefined 的 day.flex", !/toggle\([^;]*\|\| day\.flex\)/.test(js));
+}
+
 console.log("訓練新制：後端存檔（記憶體試算表）");
 {
   const keep = ["SpreadsheetApp", "todayStr_", "getSleepData", "getExerciseData", "getBloodPressureData", "markHabitProgress_", "clearDailyHabitLog_"].map(k => [k, be[k]]);

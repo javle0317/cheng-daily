@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20270101005356">
+<link rel="stylesheet" href="style.css?v=20270101010643">
 </head>
 <body data-page="training">
 
@@ -44,16 +44,26 @@
     </header>
 
     <main class="tr-main">
+      <!-- 正在看以前的紀錄（唯讀） -->
+      <section id="trViewBar" class="tr-view-bar hidden" role="status">
+        <span id="trViewText"></span>
+        <button id="trViewClose" class="ghost-btn" type="button">回到現在</button>
+      </section>
+
       <!-- 還沒有進行中的計畫 -->
       <section id="trSetup" class="card hidden">
         <h2 id="trSetupTitle">開始一期訓練</h2>
         <p id="trSetupPrev" class="tr-info-line hidden"></p>
         <form id="trSetupForm" class="entry-form entry-form-rows modal-form">
-          <p class="progress-line">8 週居家訓練：一 A 下肢穩定、三 B Drive 動力鏈、四 C 反應協調、六 D 下肢與煞車、日 E 恢復；每次 20 分鐘。</p>
+          <div id="trSetupMode" class="seg-switch seg-small" role="radiogroup" aria-label="訓練方式">
+            <button type="button" class="seg-btn" role="radio" data-mode="flex">自選大項</button>
+            <button type="button" class="seg-btn on" role="radio" data-mode="fixed">8 週固定菜單</button>
+          </div>
+          <p id="trSetupText" class="progress-line"></p>
           <label class="mf">開始日（建議週一）
             <input id="trStartDate" type="date" required>
           </label>
-          <div class="mf">每週固定打球的日子（之後每一天都還能單獨改）
+          <div id="trSetupFixed" class="mf">每週固定打球的日子（之後每一天都還能單獨改）
             <div id="trPickleDays" class="tr-weekday-checks"></div>
           </div>
           <p id="trSetupMsg" class="import-msg" role="status"></p>
@@ -94,6 +104,9 @@
           <button id="trRestoreBtn" class="ghost-btn hidden" type="button"></button>
         </div>
       </section>
+
+      <!-- 新制：選這天的大項 -->
+      <section id="trFlexPickCard" class="card hidden" data-tab="day"></section>
 
       <section id="trSavedCard" class="card hidden" data-tab="day">
         <h2>這天的紀錄</h2>
@@ -150,6 +163,7 @@
         <p id="trPlanMeta" class="tr-info-line"></p>
         <div id="trPlanHint" class="tr-pg-hint hidden"></div>
         <div id="trConcept"></div>
+        <div id="trFlexDraw"></div>
         <button id="trStartPlayer" class="add-primary tr-start hidden" type="button">▶ 開始逐步模式（一次一個動作＋計時）</button>
         <div id="trPlan"></div>
       </section>
@@ -172,6 +186,7 @@
               </label>
             </div>
           </div>
+          <div id="trFlexMarks" class="hidden"></div>
           <div id="trPickleFields">
             <div class="tr-sub">打球</div>
             <div class="form-row">
@@ -211,6 +226,15 @@
         </form>
       </section>
 
+      <!-- 新制的週曆：排一週、過去幾週 -->
+      <section id="trFlexWeekCard" class="card hidden" data-tab="week"></section>
+      <section id="trFlexHistCard" class="card hidden" data-tab="week">
+        <h2>每週紀錄</h2>
+        <div id="trFlexHist"></div>
+        <div class="tr-legend"><span><b>球</b> 打球</span><span><b>✓</b> 完成</span><span><b>↓</b> 減量</span><span><b>↑</b> 增量</span><span><b>休</b> 依評估休息</span><span><b>略</b> 略過</span><span><b>停</b> 警訊停止</span><span><b>✕</b> 排了沒記錄</span></div>
+        <button class="ghost-btn tr-end" type="button">結束這份計畫</button>
+      </section>
+
       <!-- 週曆 -->
       <section id="trWeekCard" class="card hidden" data-tab="week">
         <h2>8 週週曆</h2>
@@ -244,11 +268,17 @@
         <div id="trProg"></div>
       </section>
 
+      <!-- 以前的紀錄：打開是唯讀 -->
+      <section id="trPastCard" class="card hidden" data-tab="week">
+        <h2>以前的紀錄</h2>
+        <div id="trPastList" class="tr-past-list"></div>
+      </section>
+
       <!-- 成果測試 -->
       <section id="trTestsCard" class="card hidden" data-tab="tests">
-        <h2>成果測試（W1・W4・W8）</h2>
+        <h2 id="trTestsTitle">成果測試</h2>
         <div id="trTestTable"></div>
-        <div class="tr-sub">W1／W4／W8 比較</div>
+        <div id="trTestsSub" class="tr-sub">比較</div>
         <div id="trTestCharts" class="tr-test-figs"></div>
         <form id="trTestForm" class="entry-form entry-form-rows modal-form">
           <div class="tr-sub">記錄一次測試</div>
@@ -452,14 +482,16 @@
     </div>
   </div>
 
-  <script src="shared.js?v=20270101005356"></script>
-  <script src="training-library.js?v=20270101005356"></script>
-  <script src="training-logic.js?v=20270101005356"></script>
-  <script src="training-stats.js?v=20270101005356"></script>
-  <script src="training-svg.js?v=20270101005356"></script>
-  <script src="training-progress.js?v=20270101005356"></script>
-  <script src="training-player.js?v=20270101005356"></script>
-  <script src="training.js?v=20270101005356"></script>
-  <script src="training-tools.js?v=20270101005356"></script>
+  <script src="shared.js?v=20270101010643"></script>
+  <script src="training-library.js?v=20270101010643"></script>
+  <script src="training-logic.js?v=20270101010643"></script>
+  <script src="training-draw.js?v=20270101010643"></script>
+  <script src="training-stats.js?v=20270101010643"></script>
+  <script src="training-svg.js?v=20270101010643"></script>
+  <script src="training-progress.js?v=20270101010643"></script>
+  <script src="training-player.js?v=20270101010643"></script>
+  <script src="training.js?v=20270101010643"></script>
+  <script src="training-flex.js?v=20270101010643"></script>
+  <script src="training-tools.js?v=20270101010643"></script>
 </body>
 </html>

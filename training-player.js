@@ -218,6 +218,7 @@ function renderPlayer() {
     <div class="tp-art${resting ? " tp-art-rest" : ""}">${(() => { const an = trainingSvgAnim(exerciseArtKey(e)); return an ? `<div class="tp-anim">${an.svg}</div>` : trainingSvg(exerciseArtKey(e)); })() || `<div class="tp-noart">${escapeHtml(e.nameZh)}</div>`}</div>
     <div class="tp-name">${escapeHtml(e.nameZh)} <span class="tr-ex-en">${escapeHtml(e.nameEn)}</span></div>
     <div class="tp-dose">${escapeHtml(doseText(s.dose))}${s.part === "main" && s.round ? "／輪" : ""}${e.tempo ? `・${escapeHtml(e.tempo)}` : ""}</div>
+    ${s.easy ? `<div class="tp-easy">${escapeHtml(s.easy)}</div>` : ""}
     <div class="tp-phase tp-ph-${ph.kind}">
       <div class="tp-ph-label">${PHASE_LABEL[ph.kind]}${ph.side ? `・${escapeHtml(ph.side)}` : ""}${trPlayer.paused ? "（暫停）" : ""}</div>
       <div id="tpClock" class="tp-clock">${fmtClock(phaseLeftMs())}</div>
