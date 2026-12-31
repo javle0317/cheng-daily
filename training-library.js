@@ -2,7 +2,7 @@
 // 個人資料一律只放 Sheet，不寫進這裡（repo 是公開的）。
 // 改了動作或菜單 → 更新 TRAINING_LIBRARY_VERSION；紀錄存的是當時的菜單快照。一期 8 週內容固定。
 
-const TRAINING_LIBRARY_VERSION = "2026-12.4";
+const TRAINING_LIBRARY_VERSION = "2026-12.5";
 
 // 動作類別（菜單時間分布用；不是生理測量）
 const TRAINING_CATEGORIES = {
@@ -11,6 +11,7 @@ const TRAINING_CATEGORIES = {
   reaction: "反應與協調",
   upper: "上肢與肩胛",
   mobility: "活動度與恢復",
+  cardio: "有氧",
   warmup: "暖身／緩和",
 };
 
@@ -345,6 +346,271 @@ const EXERCISES = {
     cues: ["仰躺屈膝", "鼻子自然吸氣", "嘴巴慢慢吐氣，吐得比吸長"], mistakes: ["刻意深吸到頭暈"],
     safety: [], pickleball: "幫助恢復。", footLoad: "none",
   },
+
+  // ==== 新制（自選大項）的動作，2027-02 起使用；第一期菜單（A–E）沒有引用 ====
+  // 全部是不跳的版本：說明與進階步驟都不要寫跳躍版，避免進階建議叫人去跳。
+  // ---- L 下肢穩定 ----
+  L1: {
+    id: "L1", nameZh: "站姿提踵", nameEn: "Standing Calf Raise", category: "lower",
+    muscles: ["小腿", "足踝"], equipment: ["chair"], mode: "reps", dose: { reps: 10 },
+    tempo: "抬 2 秒・停 1 秒・降 3 秒", resistance: "徒手",
+    cues: ["手扶穩固椅背，雙腳與髖同寬", "腳跟慢慢抬起，重量放在大拇趾那側", "頂端停 1 秒，再慢慢放下", "身體往正上方，不往前倒"],
+    mistakes: ["快速彈上彈下", "腳踝往外翻", "整個人靠在椅子上"],
+    safety: ["足底疼痛或晨起較痛時改坐姿提踵（D5）", "椅子要穩，不能滑"],
+    pickleball: "小腿耐力，支撐長時間站位與小碎步。",
+    regression: "改坐姿提踵（D5），或只抬一半高。", progression: "下降拉長到 4 秒。",
+    alternatives: ["D5"], footLoad: "high",
+  },
+  L2: {
+    id: "L2", nameZh: "站姿髖外展", nameEn: "Standing Hip Abduction", category: "lower",
+    muscles: ["臀中肌", "足踝穩定肌群"], equipment: ["chair"], mode: "reps", dose: { reps: 8, perSide: true },
+    tempo: "抬 1 秒・停 1 秒・放 2 秒", resistance: "徒手",
+    cues: ["手扶穩固椅背，支撐腳膝蓋微彎", "另一腳往側邊抬，腳尖朝前", "骨盆保持水平，身體不往旁邊倒", "慢慢放回來"],
+    mistakes: ["身體側倒來換高度", "腳尖轉向天花板", "用甩的"],
+    safety: ["支撐物一定在手邊", "支撐腳的足底不舒服就換邊或停"],
+    pickleball: "臀部側邊把骨盆撐穩，橫移和單腳承重才不會晃。",
+    regression: "抬低一點，或腳尖輕點地。", progression: "停留拉長到 2 秒；穩了再套短彈力帶。",
+    footLoad: "high",
+  },
+
+  // ---- P 動力與上肢 ----
+  P1: {
+    id: "P1", nameZh: "靠牆伏地挺身", nameEn: "Wall Push-up", category: "upper",
+    muscles: ["胸大肌", "三頭肌"], equipment: ["wall"], mode: "reps", dose: { reps: [8, 12] },
+    tempo: "靠近 2 秒・推回 1 秒", resistance: "徒手",
+    cues: ["雙手撐牆，與肩同高、略寬於肩", "頭到腳跟一直線", "手肘約 45 度往後彎，胸口靠近牆", "平均推回，不甩"],
+    mistakes: ["腰塌或屁股往後翹", "只有頭往前伸", "聳肩"],
+    safety: ["地面不能滑，穿防滑鞋", "不憋氣"],
+    pickleball: "推的力量與肩膀控制，對應截擊與推擋。",
+    regression: "站近一點。", progression: "腳往後站遠一點；穩了再換上斜伏地挺身（B5）。",
+    footLoad: "low",
+  },
+  P2: {
+    id: "P2", nameZh: "彈力帶肩外旋", nameEn: "Band External Rotation", category: "upper",
+    muscles: ["旋轉肌群", "後三角肌"], equipment: ["longBand"], mode: "reps", dose: { reps: [8, 12] },
+    tempo: "打開 1 秒・停 1 秒・回 2 秒", resistance: "雙手握短一點的長帶",
+    cues: ["手肘夾在身體兩側，彎 90 度", "雙手握住帶子，前臂往外打開", "肩胛往後往下，胸口打開", "慢慢回來，不被帶子彈回"],
+    mistakes: ["手肘離開身體", "聳肩", "手腕往外折"],
+    safety: ["用輕的帶子", "肩膀前側有刺痛就停"],
+    pickleball: "肩膀後側幫手臂減速，減少反覆揮拍的負擔。",
+    regression: "徒手做，或帶子握長一點。", progression: "停留拉長到 2 秒；穩了再把帶子握短一點。",
+    footLoad: "low",
+  },
+  P3: {
+    id: "P3", nameZh: "低到高斜拉", nameEn: "Low-to-High Band Chop", category: "hipCore",
+    muscles: ["腹斜肌", "髖部", "肩部"], equipment: ["longBand"], mode: "reps", dose: { reps: [6, 8], perSide: true },
+    tempo: "拉上 1 秒・回程 2 秒", resistance: "一腳踩住長帶",
+    cues: ["一腳踩穩帶子，雙手在那側的膝蓋旁握住", "髖先轉，帶著雙手斜向上拉到對側肩膀上方", "後腳跟可以自然轉起", "回程放慢"],
+    mistakes: ["只用手臂拉", "腰往後仰", "帶子沒踩牢"],
+    safety: ["每次開始前確認帶子踩穩，不會彈到臉", "腰或肩不舒服就縮小幅度"],
+    pickleball: "由下往上的轉體發力，對應低球往上帶的揮拍。",
+    regression: "徒手做，或只拉到胸口高度。", progression: "回程拉長到 3 秒；穩了再換較緊的帶子。",
+    footLoad: "low",
+  },
+
+  // ---- T 追球與腳步 ----（自己放球，知道方向，所以練的是腳步、預判與低接；不宣稱練到比賽反應）
+  T1: {
+    id: "T1", nameZh: "跨身低接", nameEn: "Cross-body Low Catch", category: "reaction",
+    muscles: ["手眼協調", "臀中肌", "股四頭肌"], equipment: ["balls"], mode: "time", dose: { seconds: 30 },
+    tempo: "放球・跨步・接住・回中間",
+    cues: ["一手拿球，伸過身體中線後放開", "往那一側跨出一步，屈膝降低", "用同一隻手跨過身體，在低處接住", "先允許彈兩下，站穩回中間再換邊"],
+    mistakes: ["只彎腰、膝蓋沒彎", "膝蓋往內倒", "還沒站穩就急著下一球"],
+    safety: ["清空周圍，球滾到腳下先停再撿", "跨小步，不撲接、不跳"],
+    pickleball: "球落在身體側邊或過中線時，腳先到位再低手接。",
+    regression: "跨小步、允許彈兩下。", progression: "成功率約八成後，改成只彈一下就接住。",
+    footLoad: "high", lateral: true,
+  },
+  T2: {
+    id: "T2", nameZh: "旋轉低接", nameEn: "Rotational Low Catch", category: "reaction",
+    muscles: ["手眼協調", "髖部", "股四頭肌"], equipment: ["balls"], mode: "time", dose: { seconds: 30 },
+    tempo: "放球・轉身・接住・回正",
+    cues: ["雙腳與肩同寬，膝微彎，球放在身體一側", "放開球，腳、髖、肩一起轉向那側", "成小弓步，彎膝在低處接住", "回正再換邊"],
+    mistakes: ["腳釘死只扭膝蓋或腰", "彎腰去撈球", "弓步跨太大"],
+    safety: ["後腳跟要能跟著轉", "膝蓋有扭的感覺就縮小幅度"],
+    pickleball: "側邊低球的轉身到位，正反手切換的腳步。",
+    regression: "只轉身、接高一點的球。", progression: "放球高度降低一點，讓反彈變低、時間變短。",
+    footLoad: "high", lateral: true,
+  },
+  T3: {
+    id: "T3", nameZh: "開合低接", nameEn: "Step-out Low Catch", category: "reaction",
+    muscles: ["手眼協調", "股四頭肌", "內收肌"], equipment: ["balls"], mode: "time", dose: { seconds: 30 },
+    tempo: "放球・左右腳踏開・低接・收回",
+    cues: ["雙腳併攏、膝微彎，球在身前輕輕放開", "左右腳依序踏開，屈膝降重心", "球彈起時在兩腿之間低處接住", "收腳回中間，左右手輪流"],
+    mistakes: ["彎腰低頭代替屈膝", "膝蓋往內夾", "兩腳同時離地"],
+    safety: ["用踏的，兩腳不同時離地", "足底不舒服就縮小步幅或停"],
+    pickleball: "低球來時腳先踏開、重心先降，再出手。",
+    regression: "雙腳固定站開，只練屈膝接球。", progression: "踏開與收回的節奏加快一點。",
+    footLoad: "high",
+  },
+  T4: {
+    id: "T4", nameZh: "換腳低接", nameEn: "Step-switch Low Catch", category: "reaction",
+    muscles: ["手眼協調", "股四頭肌", "臀大肌"], equipment: ["balls"], mode: "time", dose: { seconds: 30 },
+    tempo: "放球・踏步換腳・低接",
+    cues: ["前後腳站開，球在身前放開", "後腳踏到前面、前腳退到後面", "站穩、屈膝，在低處接住", "膝蓋對準腳尖，連續交替"],
+    mistakes: ["用跳的換腳", "前膝往內倒", "步伐太長站不穩"],
+    safety: ["一次動一隻腳，踏穩再接", "旁邊放穩固的椅子備用"],
+    pickleball: "前後調整步伐後馬上能接球。",
+    regression: "先不拿球，只練踏步換腳。", progression: "換腳節奏加快一點，仍然一次動一隻腳。",
+    footLoad: "high",
+  },
+  T5: {
+    id: "T5", nameZh: "交替抬膝傳球", nameEn: "Under-leg Ball Pass", category: "reaction",
+    muscles: ["協調", "髖屈肌", "核心"], equipment: ["balls"], mode: "time", dose: { seconds: 30 },
+    tempo: "抬膝・腿下傳球・放下・換邊",
+    cues: ["一腳抬膝，大約到髖的高度就好", "球從大腿外側穿到下方，交給另一手", "腳放下踩穩，再換邊反方向傳", "上身挺直，不後仰"],
+    mistakes: ["為了傳球彎腰駝背", "聳肩或往後仰", "腳用力跺地"],
+    safety: ["站不穩就靠牆邊做", "足底不舒服改坐著傳"],
+    pickleball: "單腳站穩時，雙手還能協調做事。",
+    regression: "抬低一點，或坐在椅子上傳。", progression: "連續 10 次不掉球後，節奏加快一點。",
+    footLoad: "high",
+  },
+  T6: {
+    id: "T6", nameZh: "單腳擺腿拋接", nameEn: "Leg-swing Toss", category: "reaction",
+    muscles: ["足踝穩定肌群", "臀中肌", "手眼協調"], equipment: ["balls"], mode: "time", dose: { seconds: 30 },
+    tempo: "擺腿與拋接同一個節奏",
+    cues: ["單腳站，支撐腳膝蓋微彎", "另一腳前後放鬆小幅擺動", "雙手在胸前小幅左右拋接", "每一輪換支撐腳"],
+    mistakes: ["甩腿太大把身體帶歪", "支撐膝鎖死", "球拋太高"],
+    safety: ["站在牆或穩固椅子旁邊", "站不穩先扶著、只練擺腿"],
+    pickleball: "身體晃動時，眼睛還能盯住球。",
+    regression: "一手扶牆只擺腿，或腳尖點地再拋接。", progression: "擺腿幅度加大一點，拋接高度不變。",
+    footLoad: "high",
+  },
+  T7: {
+    id: "T7", nameZh: "移動後停穩", nameEn: "Shuffle and Set", category: "reaction",
+    muscles: ["臀中肌", "股四頭肌"], equipment: [], mode: "time", dose: { seconds: 30 },
+    tempo: "側移 2 小步・停 2 秒・換邊",
+    cues: ["準備姿勢，往側邊踏兩小步", "雙腳踩穩停住，重心在兩腳中間", "雙手在胸前，做截擊預備", "停 2 秒，再往另一側"],
+    mistakes: ["停下時身體還往外滑", "雙腳交叉", "站直了才停"],
+    safety: ["地面淨空、不能滑", "用踏的，不滑跳"],
+    pickleball: "到位先停穩再出手，前場截擊的基本功。",
+    regression: "只踏一步。", progression: "踏步加快一點，仍要停滿 2 秒。",
+    footLoad: "high", lateral: true,
+  },
+
+  // ---- K 核心 ----
+  K1: {
+    id: "K1", nameZh: "鳥狗式", nameEn: "Bird Dog", category: "hipCore",
+    muscles: ["核心", "臀大肌", "背部"], equipment: ["mat"], mode: "reps", dose: { reps: 6, perSide: true },
+    tempo: "伸出 2 秒・停 2 秒・收回 2 秒", resistance: "徒手",
+    cues: ["四足跪姿，手在肩下、膝在髖下", "對側的手和腳慢慢伸直", "骨盆保持水平，不往旁邊歪", "慢慢收回再換邊"],
+    mistakes: ["腿抬太高、腰往下塌", "骨盆翻轉", "抬頭看前面"],
+    safety: ["膝蓋下墊軟墊", "手腕不舒服改用前臂撐"],
+    pickleball: "手腳在動、軀幹不晃，揮拍時身體比較穩。",
+    regression: "只伸腳，或只伸手。", progression: "停留拉長到 4 秒。",
+    footLoad: "none",
+  },
+  K2: {
+    id: "K2", nameZh: "膝撐側棒式", nameEn: "Knee Side Plank", category: "hipCore",
+    muscles: ["腹斜肌", "臀中肌"], equipment: ["mat"], mode: "time", dose: { seconds: 20, perSide: true },
+    tempo: "抬起後停住，正常呼吸", resistance: "徒手",
+    cues: ["側躺，手肘在肩膀正下方，膝蓋彎曲，上面的手扶髖或指向天花板", "把骨盆往上抬，肩、髖、膝一直線", "肩膀不縮起來", "全程正常呼吸"],
+    mistakes: ["骨盆往下掉或往後翹", "肩膀擠到耳朵", "憋氣"],
+    safety: ["不憋氣，撐不住就放下來", "肩膀痛就停"],
+    pickleball: "側邊核心撐住身體，側向伸展接球不會垮。",
+    regression: "縮短到 10 秒，分兩次做。", progression: "每側加到 25 秒。",
+    footLoad: "none",
+  },
+  K3: {
+    id: "K3", nameZh: "膝撐棒式", nameEn: "Knee Plank", category: "hipCore",
+    muscles: ["腹部", "肩部穩定"], equipment: ["mat"], mode: "time", dose: { seconds: 20 },
+    tempo: "停住，正常呼吸", resistance: "徒手",
+    cues: ["前臂撐地，手肘在肩膀正下方", "膝蓋著地，肩、髖、膝一直線", "肚子收緊，腰不往下塌", "全程正常呼吸"],
+    mistakes: ["腰往下塌", "屁股翹太高", "憋氣"],
+    safety: ["不憋氣，腰痠就先停", "膝蓋下墊軟墊"],
+    pickleball: "軀幹撐得住，長時間低姿勢比較不累。",
+    regression: "縮短到 10 秒，分兩次做。", progression: "加到 30 秒。",
+    footLoad: "none",
+  },
+
+  // ---- R 在家有氧 ----（輪流做；維持能說話的強度）
+  R1: {
+    id: "R1", nameZh: "左右踏步", nameEn: "Side Step Touch", category: "cardio",
+    muscles: ["全身循環", "臀中肌"], equipment: [], mode: "time", dose: { seconds: 60 }, tempo: "穩定節奏，能說話",
+    cues: ["往側邊踏一步，另一腳跟上併攏", "換邊，左右來回", "手臂跟著自然打開", "膝蓋微彎，腳步放輕"],
+    mistakes: ["步伐太大", "腳用力跺地", "快到講不出話"],
+    safety: ["不跳；喘到不能說話就放慢", "胸痛、暈眩或異常喘立刻停"],
+    pickleball: "側向移動的節奏與耐力。",
+    regression: "步幅縮小，手臂放下。", progression: "手臂抬高一點，仍要能說話。",
+    footLoad: "high", lateral: true,
+  },
+  R2: {
+    id: "R2", nameZh: "前後踏步", nameEn: "Front-back Step", category: "cardio",
+    muscles: ["全身循環", "下肢"], equipment: [], mode: "time", dose: { seconds: 60 }, tempo: "穩定節奏，能說話",
+    cues: ["一腳往前踏、收回，再往後踏、收回", "做 30 秒換另一腳帶頭", "整個腳掌踩穩", "手臂自然擺動"],
+    mistakes: ["只用腳尖點地", "身體前後晃太大", "快到講不出話"],
+    safety: ["不跳；喘到不能說話就放慢", "胸痛、暈眩或異常喘立刻停"],
+    pickleball: "上前與後退的步伐節奏。",
+    regression: "步幅縮小。", progression: "手臂擺大一點，仍要能說話。",
+    footLoad: "high",
+  },
+  R3: {
+    id: "R3", nameZh: "舒適抬膝", nameEn: "Easy Knee Lift", category: "cardio",
+    muscles: ["全身循環", "髖屈肌", "核心"], equipment: [], mode: "time", dose: { seconds: 60 }, tempo: "穩定節奏，能說話",
+    cues: ["雙手舉到肩膀旁", "抬起一邊膝蓋，雙手往下帶", "腳輕輕放下，換邊", "上身挺直"],
+    mistakes: ["為了抬高而後仰", "彎腰去碰膝蓋", "腳用力跺地"],
+    safety: ["不跳；喘到不能說話就放慢", "胸痛、暈眩或異常喘立刻停"],
+    pickleball: "全身動起來，累積打球的底子。",
+    regression: "抬低一點，或改原地踏步。", progression: "膝蓋抬到髖的高度，仍要能說話。",
+    footLoad: "high",
+  },
+  R4: {
+    id: "R4", nameZh: "交替出拳", nameEn: "Alternating Punches", category: "cardio",
+    muscles: ["全身循環", "肩部", "核心"], equipment: [], mode: "time", dose: { seconds: 60 }, tempo: "穩定節奏，能說話",
+    cues: ["雙腳與肩同寬、膝微彎", "雙手放在下巴前，輪流往前出拳", "手肘不鎖死，收回再換手", "軀幹跟著小幅轉動"],
+    mistakes: ["手肘打到鎖死", "聳肩", "憋氣"],
+    safety: ["喘到不能說話就放慢", "胸痛、暈眩或異常喘立刻停"],
+    pickleball: "雙腳不動也能提高心跳，順便練手臂回位。",
+    regression: "放慢，拳頭高度降低。", progression: "出拳節奏快一點，仍要能說話。",
+    footLoad: "low",
+  },
+  R5: {
+    id: "R5", nameZh: "坐姿踏步出拳", nameEn: "Seated March and Punch", category: "cardio",
+    muscles: ["全身循環", "髖屈肌", "肩部"], equipment: ["chair"], mode: "time", dose: { seconds: 60 }, tempo: "穩定節奏，能說話",
+    cues: ["坐在椅子前半，背挺直", "抬起一腳，同時對側手往前出拳", "放下再換邊", "腳輕輕放"],
+    mistakes: ["往後靠著椅背", "駝背", "憋氣"],
+    safety: ["椅子要穩，不能滑", "胸痛、暈眩或異常喘立刻停"],
+    pickleball: "足底需要休息的日子，也能維持體能。",
+    regression: "只踏步，不出拳。", progression: "節奏快一點，仍要能說話。",
+    footLoad: "none",
+  },
+
+  // ---- S 伸展 ----（每側約 30 秒，左右輪流到時間結束）
+  S1: {
+    id: "S1", nameZh: "小腿伸展", nameEn: "Wall Calf Stretch", category: "mobility",
+    muscles: ["小腿"], equipment: ["wall"], mode: "time", dose: { seconds: 180 }, tempo: "每側停 30 秒，左右輪流",
+    cues: ["雙手扶牆，前後腳站開", "後腳伸直、腳跟踩地，腳尖朝前", "身體慢慢往前，小腿有輕輕拉的感覺", "停住呼吸不要憋"],
+    mistakes: ["後腳跟離地", "腳尖往外轉", "用彈的"],
+    safety: ["拉到有感覺就好，不拉到痛", "足底或跟腱痛就縮小幅度"],
+    pickleball: "打球後放鬆一直在用的小腿。",
+    footLoad: "low",
+  },
+  S2: {
+    id: "S2", nameZh: "大腿後側伸展", nameEn: "Seated Hamstring Stretch", category: "mobility",
+    muscles: ["大腿後側"], equipment: ["chair"], mode: "time", dose: { seconds: 180 }, tempo: "每側停 30 秒，左右輪流",
+    cues: ["坐在椅子前緣，一腳伸直、腳跟著地", "背打直，從髖往前傾", "大腿後側有輕輕拉的感覺就停", "慢慢呼吸，再換邊"],
+    mistakes: ["駝背去搆腳尖", "膝蓋用力鎖死", "用彈的"],
+    safety: ["椅子要穩，不能滑", "腿後有麻或電的感覺就停"],
+    pickleball: "大腿後側放鬆，低姿勢時髖比較好往後坐。",
+    footLoad: "none",
+  },
+  S3: {
+    id: "S3", nameZh: "髖前側伸展", nameEn: "Half-kneeling Hip Flexor Stretch", category: "mobility",
+    muscles: ["髖屈肌", "大腿前側"], equipment: ["mat"], mode: "time", dose: { seconds: 180 }, tempo: "每側停 30 秒，左右輪流",
+    cues: ["一膝跪在軟墊上，另一腳踩在前面", "後腿那側臀部夾緊", "身體直直往前移一點", "髖前側有輕輕拉的感覺就停"],
+    mistakes: ["腰往後拱來換幅度", "身體往前趴", "前膝往內倒"],
+    safety: ["膝蓋下墊厚一點", "旁邊放椅子，起身時扶著"],
+    pickleball: "久坐和長時間屈膝後，讓髖打開。",
+    footLoad: "none",
+  },
+  S4: {
+    id: "S4", nameZh: "胸肩伸展", nameEn: "Hands-behind Chest Stretch", category: "mobility",
+    muscles: ["胸大肌", "前三角肌"], equipment: [], mode: "time", dose: { seconds: 180 }, tempo: "停 30 秒・休息 10 秒，重複",
+    cues: ["站直，雙手在背後交握", "肩胛往後往下", "手臂慢慢往後延伸，胸口打開", "慢慢呼吸"],
+    mistakes: ["腰往後拱", "頭往前伸", "聳肩"],
+    safety: ["肩膀前側刺痛就停", "手握不到就抓一條毛巾"],
+    pickleball: "放鬆揮拍一直在用的胸口與肩膀前側。",
+    footLoad: "low",
+  },
 };
 
 // 菜單：warmup / cooldown 是 [{ id, seconds }]；stations 每站 stationSec（含休息與換邊）× rounds 輪；
@@ -451,7 +717,7 @@ function templateExerciseIds(t) {
 
 // ---- 示範影片（YouTube，另開視窗）----
 // 只用來看動作怎麼做；次數、時間、強度一律照菜單。每支都看過畫面、確認動作跟我們的要領一致才放；
-// 找不到合適的就不放（C4、D3 找到的都是衝刺或跳躍版，C5、CD_EASY 沒有對應的）。
+// 找不到合適的就不放（C4、D3 找到的都是衝刺或跳躍版，C5、CD_EASY 沒有對應的；T1～T6 找到的是跳躍版或要搭檔、R2 是排舞，都跟我們的做法不同）。
 // start＝從第幾秒開始；note＝影片跟我們做法不同的地方。
 const EXERCISE_VIDEOS = {
   W_MARCH: { yt: "sLjB2hey-r4" },
@@ -482,6 +748,23 @@ const EXERCISE_VIDEOS = {
   E3: { yt: "6XX3R9ibBfw" },
   E4: { yt: "g_BYB0R-4Ws" },
   E6: { yt: "qOG-oYzCs2E" },
+  L1: { yt: "aZh9tCFh46o", start: 14, note: "影片後半是單腳版，你做雙腳就好" },
+  L2: { yt: "wGbwn1-2jjg" },
+  P1: { yt: "b01muAD0_NI", start: 8 },
+  P2: { yt: "qh79lu80uo4", start: 5 },
+  P3: { yt: "d7XYZYxQuVM", note: "影片把帶子固定在低處，你用腳踩住就好" },
+  T7: { yt: "pp4hnMqZmgo", note: "影片速度比較快，你用踏的、停滿 2 秒" },
+  K1: { yt: "-LRjkbEy-qU", start: 8 },
+  K2: { yt: "U7cLUU7110k" },
+  K3: { yt: "pw-Rgw36ZJA" },
+  R1: { yt: "mSX_hByjKFc", note: "影片手會往下伸，你自然打開就好" },
+  R3: { yt: "pGo78U1_9k4", note: "影片扶著椅子、手沒有動；站得穩就加上雙手往下帶" },
+  R4: { yt: "TuTw9Ur4O-o", note: "影片是側身拳擊站姿，你雙腳平行站就好" },
+  R5: { yt: "h4BoCMjrj2s" },
+  S1: { yt: "fU9QaxB7XBI", start: 7 },
+  S2: { yt: "2j07XBjaYiM" },
+  S3: { yt: "F55tzqJggAY" },
+  S4: { yt: "UdU4XnU855Q" },
 };
 const EXERCISE_VIDEO_SAME = { W_ANKLE: "E3", W_HIPTURN: "B2_ALT" }; // 同一個動作，共用影片
 // 回傳 [{ id, url, note }]；自選動作（E5）列出可選的每一個；沒有影片回傳 []

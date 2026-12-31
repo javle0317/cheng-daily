@@ -275,7 +275,7 @@ function trainingPainChart(program, series) {
 
 // 菜單時間分布：每套菜單一條橫向堆疊長條＋標準週合計；類別名稱與分鐘列在下面（不靠顏色分辨）
 const TRS_CAT_FILL = {
-  lower: "var(--series-systolic)", hipCore: "var(--series-pulse)", reaction: "var(--pop)", upper: "var(--brass)", mobility: "var(--text-dim)", warmup: "url(#trsCatHatch)",
+  lower: "var(--series-systolic)", hipCore: "var(--series-pulse)", reaction: "var(--pop)", upper: "var(--brass)", mobility: "var(--text-dim)", cardio: "var(--ok)", warmup: "url(#trsCatHatch)",
 };
 function trainingCategoryChart(dist) {
   const ids = Object.keys(dist.byTemplate), W = 400, rowH = 30, ml = 64, mr = 12, mt = 6;

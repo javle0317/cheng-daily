@@ -1462,6 +1462,7 @@ console.log("訓練：動作庫與菜單");
     || !e.dose || !Array.isArray(e.cues) || !e.cues.length || !Array.isArray(e.mistakes) || !Array.isArray(e.safety) || !e.pickleball
     || !["none", "low", "high"].includes(e.footLoad) || (e.equipment || []).some(q => !tr.TRAINING_EQUIPMENT[q]));
   check("訓練：每個動作都有名稱、類別、劑量、要領、常見錯誤、安全、球場用途、足部負荷", bad.length === 0, bad.map(e => e.id));
+  check("訓練：替代動作都存在", Object.values(EX).every(e => (e.alternatives || []).every(a => EX[a])));
   check("訓練：動作 id 與鍵一致", Object.entries(EX).every(([k, e]) => e.id === k));
   const noArt = Object.values(EX).filter(e => !tr.trainingSvg(tr.exerciseArtKey(e))).map(e => e.id)
     .concat(Object.values(T).filter(t => t.concept && !tr.trainingSvg(t.concept)).map(t => t.id));
@@ -1479,7 +1480,14 @@ console.log("訓練：動作庫與菜單");
     && Object.values(EX).every(e => tr.exerciseVideos(e).every(v => v.url.startsWith("https://www.youtube.com/watch?v="))) && tr.exerciseVideos(EX.E5).length === 3);
   trCtx.escapeHtml = trCtx.escapeHtml || String; // 正式版在 shared.js
   const noVideo = Object.values(EX).filter(e => !tr.exerciseVideos(e).length).map(e => e.id).sort();
-  check("訓練：除了 C4、C5、D3、CD_EASY，每個動作都有示範影片（刻意不放的也不能誤放）", noVideo.join() === "C4,C5,CD_EASY,D3", noVideo);
+  check("訓練：除了 C4、C5、D3、CD_EASY、R2、T1～T6，每個動作都有示範影片（刻意不放的也不能誤放）", noVideo.join() === "C4,C5,CD_EASY,D3,R2,T1,T2,T3,T4,T5,T6", noVideo);
+  // 新制（自選大項）的動作：編號開頭 L／P／T／K／R／S
+  const flex = Object.values(EX).filter(e => /^[LPTKRS]\d$/.test(e.id));
+  check("訓練：新制動作 24 個（L2、P3、T7、K3、R5、S4）", ["L2", "P3", "T7", "K3", "R5", "S4"].every(x => flex.filter(e => e.id[0] === x[0]).length === Number(x[1])) && flex.length === 24, flex.map(e => e.id));
+  check("訓練：新制動作的進階步驟不叫人跳（App 會把它當建議顯示）", flex.every(e => !/跳/.test(e.progression || "")), flex.filter(e => /跳/.test(e.progression || "")).map(e => e.id));
+  check("訓練：新制動作除了伸展都有降階與進階；追球動作與有氧踏步是高足部負荷", flex.every(e => e.id[0] === "S" || (e.regression && e.progression))
+    && ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "R1", "R2", "R3"].every(id => EX[id].footLoad === "high"));
+  check("訓練：第一期菜單（A–E）沒有引用新制動作", Object.values(T).every(t => tr.templateExerciseIds(t).every(id => !flex.some(e => e.id === id))));
   check("訓練：影片連結另開視窗、逐步模式靠 data-act 暫停；放大畫面與逐步模式都有放", Object.values(EX).every(e => {
     const n = tr.exerciseVideos(e).length, h = tr.exerciseVideoHtml(e), links = h.match(/<a [^>]*>/g) || [];
     return links.length === n && links.every(l => l.includes('data-act="video"') && l.includes('target="_blank"') && l.includes('rel="noopener noreferrer"'));
@@ -1488,6 +1496,12 @@ console.log("訓練：動作庫與菜單");
   check("訓練：E1 動態版手臂沿弧線翻過去，途中不會縮成一點", armFrames.length > 0 && armFrames.every(v => v.length > 6 && v.every(p => {
     const [sh, , hand] = p.split(" ").map(q => q.split(",").map(Number)); return Math.hypot(hand[0] - sh[0], hand[1] - sh[1]) > 30;
   })));
+  check("訓練：T4、T5 動態版換腳時任何一格都至少一腳踩地（不能看起來像在跳）", ["T4", "T5"].every(id => {
+    // 腿是 hip,膝,踝,腳尖 四點的 polyline；取遠側（to-far）與近側（to）各一條，比每一格較低的那隻腳踝
+    const legs = cls => [...tr.trainingSvgAnim(id).svg.matchAll(new RegExp(`<polyline class="${cls}"[^>]*><animate attributeName="points" values="([^"]*)"`, "g"))].map(m => m[1].split(";").map(v => v.split(" ").map(q => q.split(",").map(Number)))).find(f => f[0].length === 4);
+    const near = legs("to"), far = legs("to-far");
+    return near && far && near.length > 6 && near.every((v, i) => Math.max(v[2][1], far[i][2][1]) >= 186);
+  }));
   check("訓練：E3 動態版有放大要對準的紅色部位", tr.trainingSvgAnim("E3").svg.includes("tr-anim-focus") && tr.trainingSvgAnim("E3").hasTarget);
   check("訓練：小圖沒有數字標記與說明、高度 200", Object.keys(tr.TRAINING_SVG).every(k => { const s = tr.trainingSvg(k, { compact: true }); return !s.includes('class="tbadge"') && !s.includes('class="ttitle"') && s.includes('viewBox="0 0 340 200"'); }));
   check("訓練：每週固定一 A、三 B、四 C、六 D、日 E", JSON.stringify(tr.TRAINING_WEEKDAY_TEMPLATE) === JSON.stringify({ 0: "E", 1: "A", 3: "B", 4: "C", 6: "D" }) && Object.values(T).every(t => tr.TRAINING_WEEKDAY_TEMPLATE[t.day] === t.id));
