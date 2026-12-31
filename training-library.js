@@ -2,7 +2,7 @@
 // 個人資料一律只放 Sheet，不寫進這裡（repo 是公開的）。
 // 改了動作或菜單 → 更新 TRAINING_LIBRARY_VERSION；紀錄存的是當時的菜單快照。一期 8 週內容固定。
 
-const TRAINING_LIBRARY_VERSION = "2026-12.5";
+const TRAINING_LIBRARY_VERSION = "2026-12.6";
 
 // 動作類別（菜單時間分布用；不是生理測量）
 const TRAINING_CATEGORIES = {
@@ -440,7 +440,7 @@ const EXERCISES = {
     safety: ["用踏的，兩腳不同時離地", "足底不舒服就縮小步幅或停"],
     pickleball: "低球來時腳先踏開、重心先降，再出手。",
     regression: "雙腳固定站開，只練屈膝接球。", progression: "踏開與收回的節奏加快一點。",
-    footLoad: "high",
+    footLoad: "high", lateral: true,
   },
   T4: {
     id: "T4", nameZh: "換腳低接", nameEn: "Step-switch Low Catch", category: "reaction",
@@ -536,7 +536,7 @@ const EXERCISES = {
   R2: {
     id: "R2", nameZh: "前後踏步", nameEn: "Front-back Step", category: "cardio",
     muscles: ["全身循環", "下肢"], equipment: [], mode: "time", dose: { seconds: 60 }, tempo: "穩定節奏，能說話",
-    cues: ["一腳往前踏、收回，再往後踏、收回", "做 30 秒換另一腳帶頭", "整個腳掌踩穩", "手臂自然擺動"],
+    cues: ["一腳往前踏、收回，再往後踏、收回", "每一輪換另一腳帶頭", "整個腳掌踩穩", "手臂自然擺動"],
     mistakes: ["只用腳尖點地", "身體前後晃太大", "快到講不出話"],
     safety: ["不跳；喘到不能說話就放慢", "胸痛、暈眩或異常喘立刻停"],
     pickleball: "上前與後退的步伐節奏。",

@@ -69,7 +69,7 @@ function flexTrainingDay(program, overrides, ds, picks) {
   if (diff < 0 || diff >= (Number(program.weeks) || TRAINING_FLEX_WEEKS) * 7) return null;
   const week = Math.floor(diff / 7) + 1;
   const pick = (picks || []).find(p => p.programId === program.id && String(p.date) === ds);
-  const templateId = pick && TRAINING_FLEX_LABEL[pick.category] ? pick.category : "";
+  const templateId = pick && Object.prototype.hasOwnProperty.call(TRAINING_FLEX_LABEL, pick.category) ? pick.category : "";
   const pickle = (overrides || []).some(o => o.programId === program.id && String(o.date) === ds && o.action === "pickleOn");
   return {
     date: ds, week, templateId, baseTemplate: templateId, movedTo: "", movedFrom: "", cancelled: false, pickle, pickleDefault: false,

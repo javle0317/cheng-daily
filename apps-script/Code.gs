@@ -386,7 +386,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2027-01-01.1";
+var BACKEND_VERSION = "2027-01-01.2";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -3618,7 +3618,7 @@ function getTraining() {
 
 function createTrainingProgram(p) {
   var startDate = dateArg_(p.startDate, "開始日");
-  var flex = String(p.libraryVersion || "").indexOf(TRAINING_FLEX_PREFIX) === 0;
+  var flex = String(p.libraryVersion || "").trim().indexOf(TRAINING_FLEX_PREFIX) === 0; // 存檔時會去空白，判斷也要一樣
   var weeks = numArg_(p.weeks, "週數", { emptyValue: flex ? TRAINING_FLEX_WEEKS : 8, int: true, min: 1, max: flex ? TRAINING_FLEX_WEEKS : 26 });
   var pickleDays = textArg_(p.pickleDays, "打球日", { max: 20 });
   if (pickleDays && !/^[0-6](,[0-6])*$/.test(pickleDays)) throw new Error("打球日格式錯誤");
@@ -3743,6 +3743,8 @@ function setTrainingPicks(p) {
     var date = dateArg_(it && it.date, "排程日期");
     if (seen[date]) throw new Error("同一天重複了：" + date);
     seen[date] = true;
+    // 少帶一項會被當成取消，所以缺了就整批擋下
+    if (typeof it.category !== "string" || [true, false, "true", "false"].indexOf(it.pickle) < 0) throw new Error(date + " 的排程資料不完整");
     var category = enumArg_(it.category, "大項", Object.keys(TRAINING_FLEX_CATEGORIES_), { emptyValue: "" });
     var pickle = boolArg_(it.pickle);
     var now = trainingDay_(program, overrides, date, picks);
@@ -3871,6 +3873,13 @@ function saveTrainingDay(p) {
   };
   if (flex && f.templateId !== day.templateId) throw new Error("這天的大項已經改了，請重新整理");
   if (flex && !day.pickle && trainingPickleMinutes_(f.pickleJson) > 0) throw new Error("這天沒有排打球，要先在排程加上");
+  if (flex && !day.templateId && (f.kind === "home" || f.kind === "both" || f.minutes)) throw new Error("這天沒有排居家訓練");
+  // 增量的底線在後端再擋一次；完整條件在前端 canIncrease
+  if (flex && f.choice === "increased") {
+    if (day.testWeek) throw new Error("測試週不能增量");
+    if (f.painBefore === "") throw new Error("增量前要先填足底疼痛");
+    if (f.painBefore >= 3) throw new Error("足底疼痛 3 以上不能增量");
+  }
   // 先把 ExerciseLog 要寫的內容驗證好，全部通過才寫
   var ex = [];
   if (f.minutes && ["completed", "reduced", "recovery"].indexOf(f.status) >= 0) {

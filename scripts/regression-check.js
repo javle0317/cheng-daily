@@ -1496,6 +1496,11 @@ console.log("訓練：動作庫與菜單");
   check("訓練：E1 動態版手臂沿弧線翻過去，途中不會縮成一點", armFrames.length > 0 && armFrames.every(v => v.length > 6 && v.every(p => {
     const [sh, , hand] = p.split(" ").map(q => q.split(",").map(Number)); return Math.hypot(hand[0] - sh[0], hand[1] - sh[1]) > 30;
   })));
+  check("訓練：P3 動態版的前臂途中不會縮成一點", (() => {
+    const mv = [...tr.trainingSvgAnim("P3").svg.matchAll(/<polyline class="to"[^>]*><animate attributeName="points" values="([^"]*)"/g)].map(m => m[1].split(";").map(v => v.split(" ").map(q => q.split(",").map(Number)))).filter(f => f[0].length === 3);
+    const len = p => Math.hypot(p[2][0] - p[1][0], p[2][1] - p[1][1]), mid = (a, b) => a.map((q, i) => q.map((n, k) => (n + b[i][k]) / 2));
+    return mv.length >= 2 && mv.every(f => f.length === 10 && f.every((p, i) => len(p) >= 15 && (!i || len(mid(f[i - 1], p)) >= 15)));
+  })());
   check("訓練：T4、T5 動態版換腳時任何一格都至少一腳踩地（不能看起來像在跳）", ["T4", "T5"].every(id => {
     // 腿是 hip,膝,踝,腳尖 四點的 polyline；取遠側（to-far）與近側（to）各一條，比每一格較低的那隻腳踝
     const legs = cls => [...tr.trainingSvgAnim(id).svg.matchAll(new RegExp(`<polyline class="${cls}"[^>]*><animate attributeName="points" values="([^"]*)"`, "g"))].map(m => m[1].split(";").map(v => v.split(" ").map(q => q.split(",").map(Number)))).find(f => f[0].length === 4);
@@ -1525,7 +1530,7 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
   check("新制：抽選池沒有已退出的 C4、C5、E5", !cats.some(c => MENU[c].pool.some(id => ["C4", "C5", "E5"].includes(id))));
 
   // 排程：前後端每天一致（整年、含選大項／打球／兩者／別的計畫）
-  const picks = [{ programId: "f1", date: "2027-02-01", category: "LEG" }, { programId: "f1", date: "2027-02-03", category: "CORE" }, { programId: "f1", date: "2027-03-01", category: "CARDIO" }, { programId: "x", date: "2027-02-05", category: "LEG" }, { programId: "f1", date: "2027-02-06", category: "壞掉" }];
+  const picks = [{ programId: "f1", date: "2027-02-01", category: "LEG" }, { programId: "f1", date: "2027-02-03", category: "CORE" }, { programId: "f1", date: "2027-03-01", category: "CARDIO" }, { programId: "x", date: "2027-02-05", category: "LEG" }, { programId: "f1", date: "2027-02-06", category: "壞掉" }, { programId: "f1", date: "2027-02-07", category: "constructor" }];
   const ovs = [{ programId: "f1", date: "2027-02-02", action: "pickleOn" }, { programId: "f1", date: "2027-02-03", action: "pickleOn" }, { programId: "x", date: "2027-02-04", action: "pickleOn" }];
   const dates = F.trainingProgramDates(FLEX_PROG), day = d => F.trainingDay(FLEX_PROG, ovs, d, picks);
   check("新制：後端 trainingDay_ 與前端整年每天一致", dates.length === 364 && dates.every(d => { const f = day(d), b = be.trainingDay_(FLEX_PROG, ovs, d, picks); return ["week", "templateId", "pickle", "active", "block", "testWeek", "flex"].every(k => f[k] === b[k]); }));
@@ -1575,6 +1580,9 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
   check("新制：上次不穩的動作標簡單版做法", (() => { const p = F.buildFlexPlan({ category: "POWER", choice: "normal", items: [{ id: "P1", main: false }, { id: "P2", main: false }] }, H).items; return p.find(i => i.id === "P1").easy && p.find(i => i.id === "P1").note.includes(EX.P1.regression) && !p.find(i => i.id === "P2").easy; })());
   check("新制：菜單的劑量是複製的，改了不影響動作庫", (() => { const p = F.buildFlexPlan({ category: "LEG", choice: "normal", items: [{ id: "A1", main: true }] }); p.items.find(i => i.id === "A1").dose.reps = 99; return EX.A1.dose.reps === 8; })());
 
+  check("新制：存檔裡有不認得的動作就略過，全都不認得回傳 null", ["LEG", "CHASE", "CARDIO"].every(c => { const id = MENU[c].pool[0]; return F.buildFlexPlan({ category: c, choice: "normal", items: [{ id: "XX" }, { id }] }).items.filter(i => i.part === "main").map(i => i.id).join() === id && F.buildFlexPlan({ category: c, choice: "normal", items: [{ id: "XX" }] }) === null; })
+    && F.swapFlex({ category: "LEG", choice: "normal", items: [{ id: "XX" }, { id: "A1" }], swapped: [] }, "A1", { date: "2027-02-10", sessions: [], rng: rngOf(1) }) !== null);
+  check("新制：左右踏開或側移的動作都標 lateral（減量才抽不到）", ["T1", "T2", "T3", "T7", "R1", "A4", "D2", "D3"].every(id => EX[id].lateral));
   // 主項
   const mains = [{ programId: "f1", block: 2, category: "LEG", exerciseIds: "D1,A3" }, { programId: "f1", block: "4", category: "LEG", exerciseIds: "A1,XX" }];
   check("新制：主項＝這段的設定 → 沿用最近一段 → 預設；動作不存在就回預設", [1, 2, 3, 4].map(b => F.flexMains(mains, "f1", b, "LEG").join("+")).join() === "A1+D3,D1+A3,D1+A3,A1+D3" && F.flexMains(mains, "x", 3, "LEG").join() === "A1,D3" && F.flexMains([], "f1", 1, "CARDIO").length === 0);
@@ -1624,7 +1632,7 @@ console.log("訓練新制：後端存檔（記憶體試算表）");
   check("後端新制：改大項是更新同一列、取消打球會刪掉", rows("TrainingPicks") === 2 && t.picks.find(k => k.date === "2027-02-03").category === "POWER" && !t.overrides.some(o => o.date === "2027-02-03"));
   const snap = () => JSON.stringify([tables.TrainingPicks.g, tables.TrainingOverrides.g]);
   const before = snap();
-  check("後端新制：有一天不合格就整批不寫（重複、期間外、大項不對、日期不對）", [[D("2027-02-05", "LEG"), D("2027-02-05", "CORE")], [D("2027-02-05", "LEG"), D("2027-01-30", "LEG")], [D("2027-02-05", "LEG"), D("2027-02-06", "A")], [D("2027-02-05", "LEG"), D("2027-02-31", "LEG")], [], [D("2027-02-05", "LEG"), null]].every(x => throws(() => set(x))) && snap() === before);
+  check("後端新制：有一天不合格就整批不寫（重複、期間外、大項不對、日期不對、少帶大項或打球）", [[D("2027-02-05", "LEG"), D("2027-02-05", "CORE")], [D("2027-02-05", "LEG"), D("2027-01-30", "LEG")], [D("2027-02-05", "LEG"), D("2027-02-06", "A")], [D("2027-02-05", "LEG"), D("2027-02-31", "LEG")], [], [D("2027-02-05", "LEG"), null], [D("2027-02-05", "LEG"), { date: "2027-02-01" }], [D("2027-02-05", "LEG"), { date: "2027-02-01", category: "LEG" }], [D("2027-02-05", "LEG"), { date: "2027-02-01", pickle: true }], [D("2027-02-05", "LEG"), D("2027-02-01", "LEG", "壞")]].every(x => throws(() => set(x))) && snap() === before);
   check("後端新制：舊制的改期、打球設定不能用在新制", throws(() => be.setTrainingPickle({ programId: id, date: "2027-02-05", mode: "on" })) && throws(() => be.setTrainingMove({ programId: id, date: "2027-02-01", mode: "cancel" })));
 
   today("2027-02-01");
@@ -1637,9 +1645,11 @@ console.log("訓練新制：後端存檔（記憶體試算表）");
   check("後端新制：抽選格式不對、重複、大項不符、還沒到、沒選的日子都擋", throws(() => saveDraw("2027-02-01", "LEG", draw("LEG", ["A1", "A1"]))) && throws(() => saveDraw("2027-02-01", "LEG", draw("LEG", ["<b>"]))) && throws(() => saveDraw("2027-02-01", "LEG", draw("LEG", ["A1"], "rest"))) && throws(() => saveDraw("2027-02-01", "LEG", draw("LEG", []))) && throws(() => saveDraw("2027-02-01", "CORE", draw("CORE", ["K1"])), "已經改了") && throws(() => saveDraw("2027-02-03", "POWER", draw("POWER", ["B1"])), "還沒到") && throws(() => saveDraw("2027-02-01", "LEG", "{壞")));
   const save = o => be.saveTrainingDay(Object.assign({ programId: id, date: "2027-02-01", kind: "home", templateId: "LEG", status: "completed", choice: "normal", minutes: 20, rpe: 5 }, o));
   check("後端新制：存一天——舊代號、舊選項、大項不符、沒排的日子、沒排打球卻記打球都擋", throws(() => save({ templateId: "A" })) && throws(() => save({ choice: "recovery" })) && throws(() => save({ templateId: "CORE" }), "已經改了") && throws(() => { today("2027-02-04"); save({ date: "2027-02-04" }); }, "還沒選") && throws(() => { today("2027-02-01"); save({ pickleJson: '{"minutes":60}' }); }, "沒有排打球") && rows("TrainingSessions") === 0);
-  today("2027-02-01"); save({ choice: "increased" });
+  today("2027-02-01");
+  check("後端新制：測試週不能存增量；版本字串前後有空白也照新制規則擋", throws(() => save({ choice: "increased", painBefore: 0 }), "測試週") && rows("TrainingSessions") === 0 && throws(() => be.createTrainingProgram({ startDate: "2028-06-01", libraryVersion: " flex-2027.1", pickleDays: "2" }), "固定打球日"));
+  save({});
   const exRow = () => { const g = tables.ExerciseLog.g, h = g[0]; return g.slice(1).map(r => Object.fromEntries(h.map((k, i) => [k, r[i]]))); };
-  check("後端新制：存下增量那天，ExerciseLog 寫肌力與中文大項、習慣打卡", rows("TrainingSessions") === 1 && exRow().length === 1 && exRow()[0].type === "strength" && exRow()[0].note === "居家訓練 下肢穩定" && ticks.join() === "+2027-02-01");
+  check("後端新制：存一天，ExerciseLog 寫肌力與中文大項、習慣打卡", rows("TrainingSessions") === 1 && exRow().length === 1 && exRow()[0].type === "strength" && exRow()[0].note === "居家訓練 下肢穩定" && ticks.join() === "+2027-02-01");
   check("後端新制：已記錄的日子不能改大項、不能重抽，但可以再加打球", throws(() => set([D("2027-02-01", "CORE", false)]), "已經有紀錄") && throws(() => saveDraw("2027-02-01", "LEG", draw("LEG", ["A1"])), "不能重抽") && set([D("2027-02-01", "LEG", true)]).overrides.some(o => o.date === "2027-02-01"));
   save({ kind: "both", pickleJson: '{"minutes":60,"rpe":5}' });
   check("後端新制：居家與打球各寫一筆運動；記了打球就不能取消打球", exRow().length === 2 && throws(() => set([D("2027-02-01", "LEG", false)]), "不能取消打球"));
@@ -1653,12 +1663,18 @@ console.log("訓練新制：後端存檔（記憶體試算表）");
   check("後端新制：主項同一段同大項只留一列；格式、重複、沒有主項的大項、過去的段都擋", rows("TrainingMains") === 1 && be.getTraining().mains[0].exerciseIds === "D1,A3" && throws(() => M(1, "LEG", "A1")) && throws(() => M(1, "LEG", "A1,A1")) && throws(() => M(1, "CARDIO", "R1,R2")) && throws(() => M(14, "LEG", "A1,D1")) && throws(() => { today("2027-03-02"); M(1, "LEG", "A1,D3"); }, "過去"));
   check("後端新制：跨身低接測試可以存；進階建議認得新大項、不認舊代號", be.saveTrainingTests({ programId: id, weekIndex: 1, date: "2027-02-02", items: '[{"testKey":"crossCatch","side":"","value":"12"}]' }).tests.length === 1 && be.confirmProgression({ programId: id, weekIndex: 2, items: '[{"scope":"template","targetId":"LEG","state":"Maintain"}]' }).progressions.length === 1 && throws(() => be.confirmProgression({ programId: id, weekIndex: 2, items: '[{"scope":"template","targetId":"A","state":"Maintain"}]' })));
 
+  today("2027-02-09"); set([D("2027-02-09", "CORE", false)]);
+  const inc = o => save(Object.assign({ date: "2027-02-09", templateId: "CORE", choice: "increased" }, o));
+  check("後端新制：增量要填足底疼痛且小於 3 才存得進去", throws(() => inc({}), "先填") && throws(() => inc({ painBefore: 3 }), "3 以上") && inc({ painBefore: 2 }).sessions.find(s => s.date === "2027-02-09").choice === "increased");
+  const n0 = exRow().length; today("2027-02-09");
+  check("後端新制：只排打球的日子不能存成居家訓練，記打球或略過可以", throws(() => save({ date: "2027-02-02", templateId: "" }), "沒有排居家") && throws(() => save({ date: "2027-02-02", templateId: "", kind: "pickleball", status: "pickleball" }), "沒有排居家") && exRow().length === n0
+    && save({ date: "2027-02-02", templateId: "", kind: "pickleball", status: "pickleball", choice: "", minutes: "", pickleJson: '{"minutes":60,"rpe":5}' }) && exRow().length === n0 + 1);
   const home = be.getData(["training"]);
-  check("後端新制：首頁資料只帶日期與大項，不帶抽到的動作", home.trainingPicks.length === 3 && home.trainingPicks.every(k => Object.keys(k).join() === "programId,date,category"));
+  check("後端新制：首頁資料只帶日期與大項，不帶抽到的動作", home.trainingPicks.length === 4 && home.trainingPicks.every(k => Object.keys(k).join() === "programId,date,category"));
   check("後端新制：桌布的今日訓練只在有排的日子出現", be.trainingActiveOn_("2027-02-03") && be.trainingActiveOn_("2027-02-02") && !be.trainingActiveOn_("2027-02-06"));
   be.endTrainingProgram(id, "completed");
   const past = be.getData(["training"]);
-  check("後端新制：結束後變成舊的一期，仍帶版本與選過的大項（連續統計要用）；結束後不能再排", past.trainingPast[0].libraryVersion === "flex-2027.1" && past.trainingPicks.length === 3 && throws(() => set([D("2027-03-03", "LEG", false)]), "已經結束"));
+  check("後端新制：結束後變成舊的一期，仍帶版本與選過的大項（連續統計要用）；結束後不能再排", past.trainingPast[0].libraryVersion === "flex-2027.1" && past.trainingPicks.length === 4 && throws(() => set([D("2027-03-03", "LEG", false)]), "已經結束"));
   keep.forEach(([k, v]) => { be[k] = v; });
 }
 

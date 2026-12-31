@@ -99,7 +99,7 @@ function drawFlex(ctx) {
 function swapFlex(draw, id, ctx) {
   const at = draw.items.findIndex(i => i.id === id);
   if (at < 0) return null;
-  const swapped = (draw.swapped || []).concat(id), rest = draw.items.filter(i => i.id !== id).map(i => i.id);
+  const swapped = (draw.swapped || []).concat(id), rest = draw.items.filter(i => i.id !== id && EXERCISES[i.id]).map(i => i.id);
   const limits = flexLimits(draw.category, draw.choice), history = flexHistory(ctx.sessions, ctx.date, draw.category);
   if (draw.items.length === 1) return null; // 只剩坐姿有氧那種情況
   const can = flexPool(draw.category, draw.choice, flexNum(ctx.pain)).filter(x => !swapped.includes(x) && flexFits(rest, x, limits));
@@ -113,10 +113,12 @@ function swapFlex(draw, id, ctx) {
 function buildFlexPlan(draw, history) {
   const m = draw && TRAINING_FLEX_MENU[draw.category];
   if (!m) return null;
+  const drawn = draw.items.filter(i => EXERCISES[i.id]); // 存檔裡有動作庫不認得的動作就略過
+  if (!drawn.length) return null;
   const reduced = draw.choice === "reduced", items = [];
   const copy = d => JSON.parse(JSON.stringify(d));
   m.warmup.forEach(id => items.push({ id, part: "warmup", seconds: 60, dose: { seconds: 60 } }));
-  draw.items.forEach(({ id, main }) => {
+  drawn.forEach(({ id, main }) => {
     const e = EXERCISES[id], it = { id, part: "main", main: !!main, note: "" };
     const easy = history && history.last[id] && history.last[id].quality === "unstable" && e.regression;
     if (m.format === "station") {
@@ -136,7 +138,7 @@ function buildFlexPlan(draw, history) {
   items.push({ id: "CD_EASY", part: "cooldown", seconds: 120, dose: { seconds: 120 } });
   let rounds = 1, stationSec = 0;
   if (m.format === "station") { rounds = 2; stationSec = 90; }
-  if (m.format === "circuit") { stationSec = 60; rounds = draw.items.length === 1 ? 8 : reduced ? 2 : 3; } // 只剩坐姿有氧：8 輪＝8 分鐘
+  if (m.format === "circuit") { stationSec = 60; rounds = drawn.length === 1 ? 8 : reduced ? 2 : 3; } // 只剩坐姿有氧：8 輪＝8 分鐘
   return { templateId: draw.category, choice: draw.choice, rounds, stationSec, items, note: "" };
 }
 
