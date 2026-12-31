@@ -7,6 +7,14 @@ const TRAINING_WEEKDAY_TEMPLATE = { 1: "A", 3: "B", 4: "C", 6: "D", 0: "E" };
 const TRAINING_TEMPLATE_SHORT = { A: "下肢穩定", B: "Drive 動力鏈", C: "反應協調", D: "下肢與煞車", E: "恢復" };
 const TRAINING_HABIT_ID = "training"; // Habits 分頁「今日訓練」那一列的 id（要手動在 Sheet 加；Code.gs 同名常數要一致）
 
+// ---- 新制（自選大項）：計畫的 libraryVersion 以 flex- 開頭就用新規則；舊的一期照原本固定星期 ----
+// 大項代號跟 Code.gs 的 TRAINING_FLEX_CATEGORIES_ 一致
+const TRAINING_FLEX_PREFIX = "flex-";
+const TRAINING_FLEX_WEEKS = 52;     // 一次開一年，不用每期重開
+const TRAINING_FLEX_BLOCK = 4;      // 每 4 週一段：第一週測試、檢討主項
+const TRAINING_FLEX_LABEL = { LEG: "下肢穩定", POWER: "動力與上肢", CHASE: "追球與腳步", CORE: "核心", CARDIO: "在家有氧", STRETCH: "伸展恢復" };
+function isFlexProgram(program) { return !!program && String(program.libraryVersion || "").indexOf(TRAINING_FLEX_PREFIX) === 0; }
+
 // ---- 日期（只用 yyyy-MM-dd 字串與 UTC 計算，不受裝置時區影響）----
 function trUtc(ds) { return Date.UTC(Number(ds.slice(0, 4)), Number(ds.slice(5, 7)) - 1, Number(ds.slice(8, 10))); }
 function trDateAdd(ds, n) { return new Date(trUtc(ds) + n * 86400000).toISOString().slice(0, 10); }
@@ -21,8 +29,10 @@ function trPickleSet(program) {
 // { date, week, templateId("" 表示沒有居家菜單), baseTemplate（星期固定的菜單）, movedTo（這天的菜單改到哪天）,
 //   movedFrom（這天的菜單是從哪天改來的）, cancelled, pickle, pickleDefault, pickleChanged, active, homeOptional }
 // 例外（TrainingOverrides）：pickleOff／pickleOn 調整打球；move（date＝原日期、newDate＝新日期）／cancel 調整居家菜單。
-function trainingDay(program, overrides, ds) {
+// 新制（flex）：看 picks（TrainingPicks 那天選的大項）＋pickleOn，沒選也沒打球就是沒安排；多回傳 flex、block（第幾個 4 週）、testWeek。
+function trainingDay(program, overrides, ds, picks) {
   if (!program || !program.startDate || !ds) return null;
+  if (isFlexProgram(program)) return flexTrainingDay(program, overrides, ds, picks);
   const diff = trDaysBetween(String(program.startDate), ds);
   const weeks = Number(program.weeks) || 8;
   if (diff < 0 || diff >= weeks * 7) return null;
@@ -51,6 +61,20 @@ function trainingDay(program, overrides, ds) {
     date: ds, week: Math.floor(diff / 7) + 1, templateId, baseTemplate, movedTo, movedFrom, cancelled, pickle, pickleDefault,
     pickleChanged: pickle !== pickleDefault, active: !!(templateId || pickle),
     homeOptional: !!(templateId && pickle && !movedFrom), // 打球日剛好有固定菜單 → 選做；特地改來的不算選做
+  };
+}
+
+function flexTrainingDay(program, overrides, ds, picks) {
+  const diff = trDaysBetween(String(program.startDate), ds);
+  if (diff < 0 || diff >= (Number(program.weeks) || TRAINING_FLEX_WEEKS) * 7) return null;
+  const week = Math.floor(diff / 7) + 1;
+  const pick = (picks || []).find(p => p.programId === program.id && String(p.date) === ds);
+  const templateId = pick && TRAINING_FLEX_LABEL[pick.category] ? pick.category : "";
+  const pickle = (overrides || []).some(o => o.programId === program.id && String(o.date) === ds && o.action === "pickleOn");
+  return {
+    date: ds, week, templateId, baseTemplate: templateId, movedTo: "", movedFrom: "", cancelled: false, pickle, pickleDefault: false,
+    pickleChanged: pickle, active: !!(templateId || pickle), homeOptional: false,
+    flex: true, block: Math.floor((week - 1) / TRAINING_FLEX_BLOCK) + 1, testWeek: (week - 1) % TRAINING_FLEX_BLOCK === 0,
   };
 }
 
@@ -102,6 +126,7 @@ function activeTrainingProgram(programs) {
 // 首頁習慣列的文字
 function trainingHabitLabel(day) {
   if (!day || !day.active) return "";
+  if (day.flex) return "今日訓練・" + [day.templateId && TRAINING_FLEX_LABEL[day.templateId], day.pickle && "打球"].filter(Boolean).join("＋");
   if (day.homeOptional) return `今日訓練・打球日＋${day.templateId}（選做）`;
   if (day.templateId && day.pickle) return `今日訓練・${day.templateId} ${TRAINING_TEMPLATE_SHORT[day.templateId]}（W${day.week}）＋打球`; // 改過來的菜單不是選做
   if (day.pickle) return "今日訓練・打球日";

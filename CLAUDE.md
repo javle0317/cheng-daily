@@ -28,7 +28,7 @@ repo 是公開的。真實的健康、訓練紀錄、裝潢報價（商家、金
 ## 要一起改的地方
 - **習慣哪天出現**（暫停、`skipOnTrip` 旅遊略過、訓練日）：前端 `habitActiveOn`／`isHabitPaused` ↔ 後端 `habitActiveToday_`／`isTripDay_`／`pausedHabitIds_`。
 - **月曆／行程／習慣的判斷規則** ↔ 桌布頁的 `getWallpaperData_`。桌布頁（`wallpaper.html/js`）獨立，不載入 shared.js／app.js、不進 `APP_NAV`，只認 `WALLPAPER_TOKEN`（不是 `PASSWORD`）。
-- **訓練排程**：`training-logic.js` 的 `trainingDay` ↔ `Code.gs` 的 `trainingDay_`。
+- **訓練排程**：`training-logic.js` 的 `trainingDay` ↔ `Code.gs` 的 `trainingDay_`；新制（`libraryVersion` 以 `flex-` 開頭）的大項代號 `TRAINING_FLEX_LABEL` ↔ `TRAINING_FLEX_CATEGORIES_`。第一期的舊規則要留著，舊紀錄與連續統計還在用。
 - **特殊習慣 id** 寫死在程式裡，要跟 Sheet 的 Habits 那一列一致（行為見 README「習慣的呈現與連續統計」與各功能段落）：
   - 前後端都有：`CHALLENGE_HABIT_ID`、`HEALTH_HABIT_ID`（`app.js`）、`TRAINING_HABIT_ID`（`training-logic.js`）
   - 只在 `app.js`：`PRACTICE_HABIT_ID`、`LANG_HABIT_ID`；只在 `Code.gs`：`BODY_HABIT_ID`
