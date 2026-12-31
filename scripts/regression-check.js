@@ -1633,8 +1633,12 @@ console.log("訓練新制：畫面用的判斷、首頁、唯讀");
   check("新制首頁：沒選的日子不中斷，且接得上第一期（5 次）", h.computeStreak(T) === 5 && h.computeHabitStats(T).longest === 5, [h.computeStreak(T), h.computeHabitStats(T)]);
   check("新制首頁：排了沒做會中斷", home("2027-02-06", ["2027-01-31", "2027-02-01", "2027-02-06"], P).computeStreak(T) === 1);
 
-  const js = read("training.js"), fx = read("training-flex.js"), html = read("training.html");
-  check("訓練頁：寫入一律走 trWrite（看以前的紀錄時擋下）", ![js, fx].some(s => /[^.\w]api\("(?!get)/.test(s)) && /if \(tr\.viewId\) return Promise\.reject/.test(js));
+  const js = read("training.js"), fx = read("training-flex.js"), tl = read("training-tools.js"), html = read("training.html");
+  check("訓練頁：寫入一律走 trWrite（看以前的紀錄時擋下）", ![js, fx, tl, read("training-player.js")].some(s => /[^.\w]api\("(?!get)/.test(s)) && /if \(tr\.viewId\) return Promise\.reject/.test(js));
+  // 只打球的紀錄修改時，選單要有「只打球」，不然會回退成「完成」
+  vm.runInContext(js.slice(js.indexOf("function statusOptions"), js.indexOf("function renderRecordForm")), F);
+  const st = d => F.statusOptions({ active: true, ...d }, "normal").map(o => o[0]);
+  check("訓練頁：居家＋打球的日子，結果可以是只打球（第一期、新制都要）；沒打球的日子沒有這項", st({ templateId: "A", pickle: true }).includes("pickleball") && st({ flex: true, templateId: "LEG", pickle: true }).includes("pickleball") && !st({ templateId: "A" }).includes("pickleball") && !st({ flex: true, templateId: "LEG" }).includes("pickleball") && F.defaultStatus({ active: true, templateId: "A", pickle: true }, "normal") === "completed");
   check("訓練頁：載入順序——抽選規則在畫面之前、新制畫面在 training.js 之後", ["training-library.js", "training-logic.js", "training-draw.js", "training.js", "training-flex.js"].map(f => html.indexOf(`src="${f}?`)).every((n, i, a) => n > 0 && (!i || n > a[i - 1])));
   check("訓練頁：toggle 的條件不直接用可能是 undefined 的 day.flex", !/toggle\([^;]*\|\| day\.flex\)/.test(js));
 }
@@ -1700,6 +1704,7 @@ console.log("訓練新制：後端存檔（記憶體試算表）");
   today("2027-02-09"); set([D("2027-02-09", "CORE", false)]);
   const inc = o => save(Object.assign({ date: "2027-02-09", templateId: "CORE", choice: "increased" }, o));
   check("後端新制：增量要填足底疼痛且小於 3 才存得進去", throws(() => inc({}), "先填") && throws(() => inc({ painBefore: 3 }), "3 以上") && inc({ painBefore: 2 }).sessions.find(s => s.date === "2027-02-09").choice === "increased");
+  check("後端新制：已存的增量紀錄可以補正疼痛分數；原本不是增量的紀錄照樣擋", inc({ painBefore: 4 }).sessions.find(s => s.date === "2027-02-09").painBefore === 4 && rows("TrainingSessions") > 0 && inc({ painBefore: "" }) && inc({ choice: "normal", painBefore: 4 }) && throws(() => inc({ painBefore: 4 }), "3 以上") && inc({ painBefore: 2 }));
   const n0 = exRow().length; today("2027-02-09");
   check("後端新制：只排打球的日子不能存成居家訓練，記打球或略過可以", throws(() => save({ date: "2027-02-02", templateId: "" }), "沒有排居家") && throws(() => save({ date: "2027-02-02", templateId: "", kind: "pickleball", status: "pickleball" }), "沒有排居家") && exRow().length === n0
     && save({ date: "2027-02-02", templateId: "", kind: "pickleball", status: "pickleball", choice: "", minutes: "", pickleJson: '{"minutes":60,"rpe":5}' }) && exRow().length === n0 + 1);

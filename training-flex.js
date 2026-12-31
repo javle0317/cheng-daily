@@ -53,7 +53,7 @@ $t("trFlexPickCard").addEventListener("click", async e => {
   await withRowLock($t("trFlexPickCard"), async () => {
     try {
       const data = await trWrite("setTrainingPicks", { programId: tr.program.id, items: JSON.stringify([{ date: ds, category, pickle }]) });
-      if (category !== day.templateId) { delete tr.actual[ds]; clearFlexDay(ds); }
+      if (category !== day.templateId) { dropActual(ds); clearFlexDay(ds); }
       applyTraining(data);
     } catch (err) { showToast("沒改成：" + err.message, { error: true }); }
   });
@@ -106,13 +106,15 @@ function renderFlexPlan(day, isFuture, saved) {
   tr.playPlan = canRecord ? plan : null;
 }
 // 存抽到的動作：一般存進 TrainingPicks（換裝置也一樣）；這天已有休息紀錄時後端不收，先留在這台，存紀錄時一起存
-async function saveFlexDraw(ds, draw, btn) {
+// onSaved：存成功才清掉舊菜單的結果；失敗時原本勾的都還在
+async function saveFlexDraw(ds, draw, btn, onSaved) {
   await withRowLock(btn.closest(".tr-ex") || btn, async () => {
     try {
       if (flexRecorded(sessionOn(ds))) tr.localDraw[ds] = draw;
       else applyTraining(await trWrite("saveTrainingDraw", { programId: tr.program.id, date: ds, category: draw.category, planJson: JSON.stringify(draw) }));
+      onSaved();
     } catch (err) { showToast("沒存成：" + err.message, { error: true }); }
-  }, [$t("trPlan"), $t("trChoices"), $t("trReadyForm")]);
+  }, ["trPlan", "trChoices", "trReadyForm", "trStartPlayer", "trRecordForm", "trFlexPickCard"].map($t)); // 等回應時不能用舊菜單開始或存檔
   if (tr.date !== ds || tr.tab !== "day") return;
   const day = dayOn(ds);
   if (!day || !day.templateId) { render(); return; }
@@ -125,17 +127,15 @@ $t("trPlanCard").addEventListener("click", async e => {
   const ds = tr.date, day = dayOn(ds), r = readyState(ds);
   if (drawBtn) {
     if (tr.actual[ds] && !(await showConfirm("逐步模式做的結果還沒存，重新抽會清掉。確定嗎？"))) return;
-    delete tr.actual[ds]; delete tr.marks[ds];
     const draw = drawFlex({ category: day.templateId, choice: r.choice || "normal", date: ds, pain: r.pain, sessions: tr.sessions, mains: flexMains(tr.mains, tr.program.id, day.block, day.templateId) });
-    if (draw) await saveFlexDraw(ds, draw, drawBtn);
+    if (draw) await saveFlexDraw(ds, draw, drawBtn, () => { dropActual(ds); delete tr.marks[ds]; });
     return;
   }
   const st = flexPlanState(day, r.choice || "normal");
   if (!st.plan || !st.draw) return;
   const next = swapFlex(st.draw, swapBtn.dataset.swap, { date: ds, pain: r.pain, sessions: tr.sessions });
   if (!next) { showToast("沒有其他適合的動作可以換"); return; }
-  if (tr.marks[ds]) delete tr.marks[ds][swapBtn.dataset.swap];
-  await saveFlexDraw(ds, next, swapBtn);
+  await saveFlexDraw(ds, next, swapBtn, () => { if (tr.marks[ds]) delete tr.marks[ds][swapBtn.dataset.swap]; });
 });
 
 // ---- 記錄：逐項勾穩不穩（逐步模式的結果也在這裡補或改）----
@@ -241,7 +241,7 @@ $t("trFlexWeekCard").addEventListener("submit", async e => {
   setFormBusy(form, true);
   try {
     const data = await trWrite("setTrainingPicks", { programId: tr.program.id, items: JSON.stringify(changes.map(c => ({ date: c.date, category: c.category, pickle: c.pickle }))) });
-    changes.filter(c => c.category !== c.day.templateId).forEach(c => { delete tr.actual[c.date]; clearFlexDay(c.date); });
+    changes.filter(c => c.category !== c.day.templateId).forEach(c => { dropActual(c.date); clearFlexDay(c.date); });
     applyTraining(data);
     render();
     showToast("這週排好了");

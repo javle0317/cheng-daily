@@ -386,7 +386,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2027-01-01.2";
+var BACKEND_VERSION = "2027-01-01.3";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -3875,7 +3875,11 @@ function saveTrainingDay(p) {
   if (flex && !day.pickle && trainingPickleMinutes_(f.pickleJson) > 0) throw new Error("這天沒有排打球，要先在排程加上");
   if (flex && !day.templateId && (f.kind === "home" || f.kind === "both" || f.minutes)) throw new Error("這天沒有排居家訓練");
   // 增量的底線在後端再擋一次；完整條件在前端 canIncrease
-  if (flex && f.choice === "increased") {
+  // 已經存過的增量紀錄可以改數字（例如補正疼痛分數），不再擋
+  var wasIncreased = flex && f.choice === "increased" && trainingRows_("TrainingSessions").some(function (s) {
+    return s.programId === program.id && String(s.date) === date && s.choice === "increased" && ["completed", "reduced", "recovery"].indexOf(s.status) >= 0;
+  });
+  if (flex && f.choice === "increased" && !wasIncreased) {
     if (day.testWeek) throw new Error("測試週不能增量");
     if (f.painBefore === "") throw new Error("增量前要先填足底疼痛");
     if (f.painBefore >= 3) throw new Error("足底疼痛 3 以上不能增量");

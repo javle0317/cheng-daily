@@ -52,7 +52,7 @@ document.querySelector(".tr-tools").addEventListener("click", async e => {
   const b = e.target.closest("[data-del]"); if (!b) return;
   if (!(await showConfirm("刪掉這筆紀錄？"))) return;
   await withRowLock(b, async () => {
-    try { applyTraining(await api("deleteReactionLog", { id: b.dataset.del })); render(); showToast("刪掉了"); }
+    try { applyTraining(await trWrite("deleteReactionLog", { id: b.dataset.del })); render(); showToast("刪掉了"); }
     catch (err) { showToast("刪除失敗：" + err.message, { error: true }); }
   });
 });
@@ -118,7 +118,7 @@ $t("trRtForm").addEventListener("submit", async e => {
   if (rt.phase !== "done") return;
   setFormBusy(form, true);
   try {
-    applyTraining(await api("addReactionLog", { date: todayStr(), tool: "simple", statsJson: JSON.stringify({ times: rt.times, falseStarts: rt.falseStarts }) }));
+    applyTraining(await trWrite("addReactionLog", { date: todayStr(), tool: "simple", statsJson: JSON.stringify({ times: rt.times, falseStarts: rt.falseStarts }) }));
     rtReset(); render();
     showToast("這組存好了");
   } catch (err) { $t("trRtMsg").textContent = err.message; }
@@ -195,7 +195,7 @@ $t("trChForm").addEventListener("submit", async e => {
   if (s !== "" && Number(s) + Number(m) > ch.commands) { $t("trChMsg").textContent = `成功加失誤不能超過指令數 ${ch.commands}`; return; }
   setFormBusy(form, true);
   try {
-    applyTraining(await api("addReactionLog", { date: todayStr(), tool: "choice", mode: ch.level, durationSec: REACTION_CHOICE_SECONDS, commands: ch.commands, success: s, miss: m }));
+    applyTraining(await trWrite("addReactionLog", { date: todayStr(), tool: "choice", mode: ch.level, durationSec: REACTION_CHOICE_SECONDS, commands: ch.commands, success: s, miss: m }));
     ch.phase = "idle";
     render();
     showToast("這回合存好了");
@@ -276,7 +276,7 @@ $t("trCaForm").addEventListener("submit", async e => {
   if (!/^\d+$/.test(s) || !/^\d+$/.test(m)) { $t("trCaMsg").textContent = "成功與失誤都要是整數（沒有就填 0）"; return; }
   setFormBusy(form, true);
   try {
-    applyTraining(await api("addReactionLog", { date: todayStr(), tool: "catch", mode: ca.item, durationSec: ca.saveSec, success: s, miss: m }));
+    applyTraining(await trWrite("addReactionLog", { date: todayStr(), tool: "catch", mode: ca.item, durationSec: ca.saveSec, success: s, miss: m }));
     ca.phase = "idle"; ca.log = [];
     render();
     showToast("這次存好了");
