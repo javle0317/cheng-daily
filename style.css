@@ -1688,3 +1688,13 @@ body.tr-player-open { overflow: hidden; }
 #trFlexMarks .tr-choice { background: var(--card-bg); color: var(--text); font-weight: 400; margin: 0; }
 #trFlexMarks .tr-choice.on { background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .tr-fx-week button[type="submit"]:disabled { opacity: .5; }
+
+/* 訓練新制：每週統計、換主項 */
+.tr-fx-stats td, .tr-fx-stats th { font-size: 13px; }
+.tr-mains { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.tr-mains:last-child { border-bottom: 0; }
+.tr-mains-sel { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tr-mains-sel select { width: 100%; min-width: 0; min-height: 42px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 16px; }
+.tr-mains-act { display: flex; justify-content: flex-end; gap: 8px; }
+.tr-mains .tr-fx-saved span { flex: none; }
+.tr-fx-stats th, .tr-fx-stats td:nth-child(2) { white-space: nowrap; }

@@ -35,7 +35,7 @@ function dropActual(ds) {
 }
 // 結束或開始一份計畫：還沒存的評估、逐步結果、表單都不帶到另一份計畫
 function clearDayInputs() {
-  tr.ready = {}; tr.actual = {}; tr.marks = {}; tr.localDraw = {}; tr.editing = false;
+  tr.ready = {}; tr.actual = {}; tr.marks = {}; tr.localDraw = {}; tr.mainsEdit = {}; tr.editing = false;
   $t("trRecordForm").dataset.date = "";
 }
 
@@ -974,16 +974,23 @@ function renderWeek() {
 }
 // ---- 計畫儀表板 ----
 function renderDashboard() {
+  const flex = isFlexProgram(tr.program);
   $t("trDashCard").classList.remove("hidden");
-  const p = tr.program;
+  $t("trDashTitle").textContent = flex ? "最近 8 週" : "計畫儀表板";
+  $t("trDashRpeSub").textContent = flex ? "RPE（自覺強度）" : "八週 RPE（自覺強度）";
+  $t("trDashCat").classList.toggle("hidden", flex);
+  $t("trFlexStats").classList.toggle("hidden", !flex);
+  const p = flex ? flexStatsWindow(tr.program, flexLastWeek()) : tr.program; // 新制只畫到這週為止的 8 週
+  if (flex) renderFlexStats(p);
   const rpe = trainingRpeChart(p, trainingRpePoints(p, tr.sessions));
   $t("trChartRpe").innerHTML = rpe.svg + rpe.legend
-    + `<p class="tr-info-line">居家 ${rpe.nHome} 筆、打球 ${rpe.nPk} 筆${rpe.over ? `；<b>有 ${rpe.over} 次居家肌力日超過當週上限</b>（圓點外圈）` : ""}。上限是「不要超過」的天花板，不是每天都要做到。沒填 RPE 的不畫。</p>`;
+    + `<p class="tr-info-line">居家 ${rpe.nHome} 筆、打球 ${rpe.nPk} 筆${rpe.over ? `；<b>有 ${rpe.over} 次居家${flex ? "超過大項上限" : "肌力日超過當週上限"}</b>（圓點外圈）` : ""}。${flex ? `上限：${Object.keys(TRAINING_FLEX_MENU).map(c => `${FLEX_SHORT[c]} ${TRAINING_FLEX_MENU[c].rpeCap}`).join("、")}。` : ""}上限是「不要超過」的天花板，不是每天都要做到。沒填 RPE 的不畫。</p>`;
   const mins = trainingMinutesChart(trainingWeekStats(p, tr.sessions));
-  $t("trChartMinutes").innerHTML = mins.svg + mins.legend + `<p class="tr-info-line">居家只算「完成／降量完成／改做恢復」；沒有紀錄的週顯示「—」。</p>`;
+  $t("trChartMinutes").innerHTML = mins.svg + mins.legend + `<p class="tr-info-line">居家只算${flex ? "「完成／減量完成」" : "「完成／降量完成／改做恢復」"}；沒有紀錄的週顯示「—」。</p>`;
   const pain = trainingPainChart(p, trainingPainSeries(p, tr.sessions));
   $t("trChartPain").innerHTML = pain.svg + pain.legend
     + `<p class="tr-info-line">晨起 ${pain.counts.morning}・練前 ${pain.counts.before}・練後 ${pain.counts.after} 筆。沒填的日子是斷點，不當 0。虛線 3、5 是每日評估的降量、休息門檻。</p>`;
+  if (flex) return;
   const cat = trainingCategoryChart(trainingCategorySeconds());
   $t("trChartCat").innerHTML = cat.svg + cat.list + `<p class="tr-info-line">標準週＝A–E 各做一次、原定菜單（不含降量），依各站秒數與動作類別算出來。</p>`;
 }
@@ -993,12 +1000,14 @@ const PG_ICON = { Progress: "▲", Maintain: "＝", Regress: "▼", Recovery: "�
 tr.progOpen = null; // 展開的週（Set）；第一次畫＝最新那週
 tr.pgCache = {};
 function progSuggestion(w) {
+  if (isFlexProgram(tr.program)) return suggestFlexProgression({ program: tr.program, programs: tr.programs, sessions: tr.sessions, tests: tr.tests, progressions: tr.progressions, mains: tr.mains, week: w, today: todayStr() });
   return suggestProgression({ program: tr.program, overrides: tr.overrides, sessions: tr.sessions, tests: tr.tests, progressions: tr.progressions, week: w, today: todayStr() });
 }
 function pgItemName(it) {
+  if (it.scope === "template" && TRAINING_FLEX_LABEL[it.targetId]) return TRAINING_FLEX_LABEL[it.targetId];
   if (it.scope === "template") return `${it.targetId} ${WORKOUT_TEMPLATES[it.targetId].title}`;
   const e = EXERCISES[it.targetId];
-  return `${it.targetId} ${e ? e.nameZh : ""}`.trim();
+  return isFlexProgram(tr.program) && e ? e.nameZh : `${it.targetId} ${e ? e.nameZh : ""}`.trim();
 }
 function pgBadge(state) { return `<span class="tr-state tr-st-${state.toLowerCase()}">${PG_ICON[state]} ${PROGRESSION_STATE_LABEL[state]}</span>`; }
 function pgRow(w, it) {
@@ -1015,9 +1024,11 @@ function pgRow(w, it) {
 }
 function renderProgression() {
   const card = $t("trProgCard");
-  const today = todayStr(), weeks = Number(tr.program.weeks) || 8, start = String(tr.program.startDate);
-  const started = [];
+  const today = todayStr(), weeks = Number(tr.program.weeks) || 8, start = String(tr.program.startDate), flex = isFlexProgram(tr.program);
+  $t("trProgInfo").classList.toggle("hidden", flex); $t("trProgInfoFlex").classList.toggle("hidden", !flex);
+  let started = [];
   for (let w = 1; w <= weeks; w++) if (trDateAdd(start, (w - 1) * 7) <= today) started.push(w);
+  if (flex) started = started.filter(w => w <= flexLastWeek()).slice(-8); // 新制一次開 52 週，只列最近 8 週
   card.classList.toggle("hidden", !started.length);
   if (!started.length) return;
   if (!tr.progOpen) tr.progOpen = new Set([started[started.length - 1]]);
@@ -1026,20 +1037,20 @@ function renderProgression() {
     const sg = tr.pgCache[w] = progSuggestion(w), st = sg.stats;
     const tm = sg.items.filter(i => i.scope === "template"), ex = sg.items.filter(i => i.scope === "exercise");
     const nums = [
-      st.rate !== null ? `居家完成率 ${Math.round(st.rate * 100)}%（${st.full} / ${st.scheduled - st.excused}）` : "這週還沒有該做的居家菜單",
-      sg.cap !== null ? `RPE 上限 ${sg.cap}${st.rpeOver ? `・超過 ${st.rpeOver} 次` : ""}` : "",
+      flex ? `居家 ${st.home} 次` : st.rate !== null ? `居家完成率 ${Math.round(st.rate * 100)}%（${st.full} / ${st.scheduled - st.excused}）` : "這週還沒有該做的居家菜單",
+      flex ? (st.rpeOver ? `RPE 超過上限 ${st.rpeOver} 次` : "") : sg.cap !== null ? `RPE 上限 ${sg.cap}${st.rpeOver ? `・超過 ${st.rpeOver} 次` : ""}` : "",
       st.painMax !== null ? `足底疼痛最高 ${st.painMax}` : "疼痛未記錄",
       st.morningWorse ? `起床比平常痛 ${st.morningWorse} 天` : "",
       st.poorRecovery ? `隔天恢復不好 ${st.poorRecovery} 次` : "",
     ].filter(Boolean).join("・");
     const open = tr.progOpen.has(w) ? " open" : "";
-    return `<details class="tr-pg-week" data-w="${w}"${open}><summary><b>W${w}</b>・${TRAINING_PHASES[w - 1].theme}　${pgBadge(sg.state)}</summary>
+    return `<details class="tr-pg-week" data-w="${w}"${open}><summary><b>W${w}</b>・${flex ? `${fmtDayShort(trDateAdd(start, (w - 1) * 7))} 起${sg.testWeek ? "・測試週" : ""}` : TRAINING_PHASES[w - 1].theme}　${pgBadge(sg.state)}</summary>
       <p class="tr-info-line">${escapeHtml(nums)}</p>
       ${sg.blockers.length ? `<div class="tr-pg-block"><b>目前不進階的原因</b><ul>${sg.blockers.map(b => `<li>${escapeHtml(b)}</li>`).join("")}</ul></div>` : ""}
-      <ul class="tr-pg-list">${tm.map(i => pgRow(w, i)).join("") || `<li class="tr-info-line">這週沒有菜單。</li>`}</ul>
-      ${ex.length ? `<div class="tr-sub">各動作（逐步模式「穩不穩」）</div><ul class="tr-pg-list">${ex.filter(i => i.state !== "Maintain").map(i => pgRow(w, i)).join("")}</ul>
-        ${ex.some(i => i.state === "Maintain") ? `<details class="tr-pg-more"><summary>維持的動作（${ex.filter(i => i.state === "Maintain").length}）</summary><ul class="tr-pg-list">${ex.filter(i => i.state === "Maintain").map(i => pgRow(w, i)).join("")}</ul></details>` : ""}` : `<p class="tr-info-line">這週沒有逐步模式的動作紀錄，沒有動作層級的建議。</p>`}
-      <div class="tr-pg-all"><button type="button" class="ghost-btn" data-pg-all="${w}">確認這週全部（${tm.length + ex.length} 項）</button></div>
+      <ul class="tr-pg-list">${tm.map(i => pgRow(w, i)).join("") || `<li class="tr-info-line">${flex ? "這週還沒有居家紀錄。" : "這週沒有菜單。"}</li>`}</ul>
+      ${ex.length ? `<div class="tr-sub">各動作（${flex ? "" : "逐步模式"}「穩不穩」）</div><ul class="tr-pg-list">${ex.filter(i => i.state !== "Maintain").map(i => pgRow(w, i)).join("")}</ul>
+        ${ex.some(i => i.state === "Maintain") ? `<details class="tr-pg-more"><summary>維持的動作（${ex.filter(i => i.state === "Maintain").length}）</summary><ul class="tr-pg-list">${ex.filter(i => i.state === "Maintain").map(i => pgRow(w, i)).join("")}</ul></details>` : ""}` : `<p class="tr-info-line">${flex ? (["Rest", "Recovery"].includes(sg.state) ? "這週先以恢復為主，不看個別動作。" : "這週沒有勾穩不穩，沒有動作層級的建議。") : "這週沒有逐步模式的動作紀錄，沒有動作層級的建議。"}</p>`}
+      ${tm.length + ex.length ? `<div class="tr-pg-all"><button type="button" class="ghost-btn" data-pg-all="${w}">確認這週全部（${tm.length + ex.length} 項）</button></div>` : ""}
     </details>`;
   }).join("");
 }
@@ -1131,22 +1142,42 @@ document.querySelectorAll(".tr-end").forEach(b => b.addEventListener("click", as
 // ====== 成果測試 ======
 const TEST_FIELDS = PERFORMANCE_TESTS.flatMap(t => t.perSide ? [{ ...t, side: "L", label: t.label + "（左腳）" }, { ...t, side: "R", label: t.label + "（右腳）" }] : [{ ...t, side: "" }]);
 
+// 記錄用的欄位：新制停測雙球換手、加跨身低接
+const FLEX_TEST_FIELDS = FLEX_TESTS.flatMap(t => t.perSide ? [{ ...t, side: "L", label: t.label + "（左腳）" }, { ...t, side: "R", label: t.label + "（右腳）" }] : [{ ...t, side: "" }]);
+function testFields() { return isFlexProgram(tr.program) ? FLEX_TEST_FIELDS : TEST_FIELDS; }
+
 function testValue(week, key, side) {
   const r = tr.tests.find(x => x.programId === tr.program.id && Number(x.weekIndex) === week && x.testKey === key && String(x.side || "") === side);
   return r && r.value !== "" ? Number(r.value) : null;
 }
 
-// 第一期 W1／W4／W8；新制每 4 週一次（W1、W5、W9…），顯示最近三次
+// 可以記錄的測試週。第一期 W1／W4／W8；新制每 4 週一次（W1、W5、W9…），列最近三次
 function testWeeks() {
   if (!isFlexProgram(tr.program)) return PERFORMANCE_TEST_WEEKS;
-  const cur = dayOn(todayStr()), n = cur ? cur.week : 1, out = [];
+  const n = flexLastWeek(), out = [];
   for (let w = 1; w <= n; w += TRAINING_FLEX_BLOCK) out.push(w);
   return out.slice(-3);
 }
 
 function renderTests() {
   $t("trTestsCard").classList.remove("hidden");
-  const weeks = testWeeks();
+  const weeks = testWeeks(), flex = isFlexProgram(tr.program);
+  $t("trTestsHint").classList.toggle("hidden", !flex);
+  if (flex) { renderFlexTests(); renderMains(); } else renderFixedTests(weeks);
+
+  const wsel = $t("trTestWeek");
+  const wkey = tr.program.id + weeks.join();
+  if (wsel.dataset.key !== wkey) {
+    wsel.dataset.key = wkey;
+    wsel.innerHTML = weeks.map(w => `<option value="${w}">W${w}</option>`).join("");
+    const cur = dayOn(todayStr());
+    const before = todayStr() < String(tr.program.startDate); // 還沒開始 → W1；已經結束 → 最後一次
+    wsel.value = String(before ? weeks[0] : cur ? (weeks.filter(w => w <= cur.week).pop() || weeks[0]) : weeks[weeks.length - 1]);
+  }
+  renderTestInputs();
+}
+// 第一期：W1／W4／W8 比較
+function renderFixedTests(weeks) {
   $t("trTestsTitle").textContent = `成果測試（${weeks.map(w => "W" + w).join("・")}）`;
   $t("trTestsSub").textContent = `${weeks.map(w => "W" + w).join("／")} 比較`;
   let html = `<table class="tr-test-table"><thead><tr><th>項目</th>${weeks.map(w => `<th>W${w}</th>`).join("")}<th>變化</th></tr></thead><tbody>`;
@@ -1164,21 +1195,10 @@ function renderTests() {
   $t("trTestTable").innerHTML = html;
   $t("trTestCharts").innerHTML = trainingTestCharts(trainingTestComparison(tr.tests, tr.program.id, weeks), weeks)
     + `<p class="tr-info-line">柱子只畫有測的週，「—」＝沒測（不是 0，也不算進步）。變化只比 W${weeks[0]} 和之後最近一次；鞋子、椅高、球種、單腳站支撐不一樣時會標示。</p>`;
-
-  const wsel = $t("trTestWeek");
-  const wkey = tr.program.id + weeks.join();
-  if (wsel.dataset.key !== wkey) {
-    wsel.dataset.key = wkey;
-    wsel.innerHTML = weeks.map(w => `<option value="${w}">W${w}</option>`).join("");
-    const cur = dayOn(todayStr());
-    const before = todayStr() < String(tr.program.startDate); // 還沒開始 → W1；已經結束 → 最後一次
-    wsel.value = String(before ? weeks[0] : cur ? (weeks.filter(w => w <= cur.week).pop() || weeks[0]) : weeks[weeks.length - 1]);
-  }
-  renderTestInputs();
 }
 function renderTestInputs() {
   const week = Number($t("trTestWeek").value);
-  $t("trTestInputs").innerHTML = TEST_FIELDS.map(f => {
+  $t("trTestInputs").innerHTML = testFields().map(f => {
     const v = testValue(week, f.key, f.side);
     return `<label class="mf">${escapeHtml(f.label)}（${escapeHtml(f.unit)}${f.max ? `，最多 ${f.max}` : ""}）
       <input type="number" inputmode="decimal" min="0" ${f.max ? `max="${f.max}"` : ""} data-key="${f.key}" data-side="${f.side}" value="${v === null ? "" : v}"></label>`;
@@ -1199,7 +1219,7 @@ $t("trTestForm").addEventListener("submit", async (e) => {
   const week = Number($t("trTestWeek").value);
   const cleared = items.filter(i => i.value === "" && testValue(week, i.testKey, i.side) !== null);
   if (cleared.length) {
-    const names = cleared.map(i => TEST_FIELDS.find(f => f.key === i.testKey && f.side === i.side)?.label || i.testKey).join("、");
+    const names = cleared.map(i => testFields().find(f => f.key === i.testKey && f.side === i.side)?.label || i.testKey).join("、");
     if (!(await showConfirm(`會刪掉 W${week} 已存的：${names}。確定？`))) return;
   }
   setFormBusy(form, true);

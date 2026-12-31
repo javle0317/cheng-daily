@@ -22,6 +22,33 @@ function pgFirstStep(text) {
   return t.replace(/。$/, "");
 }
 
+// 身體訊號（第一期、新制共用）。all＝這份計畫的全部紀錄；dates＝這週 7 天
+function pgBodySignals(all, dates) {
+  const byDate = {}, byDateAll = {};
+  all.forEach(s => { byDateAll[String(s.date)] = s; if (s.status !== "skipped") byDate[String(s.date)] = s; });
+  const wk = dates.map(d => byDate[d]).filter(Boolean);
+  const wkAll = dates.map(d => byDateAll[d]).filter(Boolean); // 含「略過」：沒做訓練，但那天記的疼痛、晨起變化仍是身體訊號
+  const painVals = wkAll.flatMap(s => [trNum(s.painMorning), trNum(s.painBefore), trNum(s.painAfter)]).filter(v => v !== null);
+  // 隔日恢復：前一天有練（居家完成或有打球），隔天的評估是休息／停止、非常累、或起床第一步比平常痛
+  const poorNext = s => {
+    const pk = trParseJson(s.pickleJson), n = byDateAll[trDateAdd(String(s.date), 1)];
+    return !!((PG_HOME_DONE.includes(s.status) || (pk && trNum(pk.minutes) > 0)) && n && (["REST", "STOP"].includes(n.suggestion) || n.fatigue === "exhausted" || n.morningChange === "worse"));
+  };
+  let worseStreak = 0;
+  if (typeof morningWorseStreak === "function") dates.forEach(d => { worseStreak = Math.max(worseStreak, morningWorseStreak(all, d)); });
+  return { byDate, wk, wkAll, painMax: painVals.length ? Math.max(...painVals) : null, morningWorse: wkAll.filter(s => s.morningChange === "worse").length,
+    stopped: wk.filter(s => s.status === "stopped" || String(s.warnings || "").trim() !== "").length, poorNext, poorRecovery: wk.filter(poorNext).length, worseStreak };
+}
+// 安全優先的整週狀態：{ state: "Rest"｜"Recovery"｜"", reasons }
+function pgWeekState({ stopped, painMax, poorRecovery, worseStreak }) {
+  if (stopped) return { state: "Rest", reasons: [`有 ${stopped} 天出現警訊或停止訓練：先休息，持續不適請就醫評估`] };
+  if (painMax !== null && painMax >= 5) return { state: "Rest", reasons: [`足底疼痛最高 ${painMax}／10（≥ 5，同每日評估的休息門檻）`] };
+  const reasons = [];
+  if (poorRecovery >= 2) reasons.push(`隔天恢復不好 ${poorRecovery} 次（休息／停止、非常累或起床第一步比平常痛）`);
+  if (worseStreak >= 3) reasons.push(`起床第一步連續 ${worseStreak} 天比平常痛`);
+  return { state: reasons.length ? "Recovery" : "", reasons };
+}
+
 // input: { program, overrides, sessions, tests, progressions（已確認的，選填）, week(1 起算), today }
 // 回傳 { week, cap, state, stats, blockers[], items:[{ scope:"template"|"exercise", targetId, state, reasons[], change }] }
 function suggestProgression(input) {
@@ -34,12 +61,8 @@ function suggestProgression(input) {
   const dates = Array.from({ length: 7 }, (_, i) => trDateAdd(start, i));
   const all = (sessions || []).filter(s => s.programId === program.id);
   const mine = all.filter(s => s.status !== "skipped");
-  const byDate = {}, byDateAll = {};
-  mine.forEach(s => { byDate[String(s.date)] = s; });
-  all.forEach(s => { byDateAll[String(s.date)] = s; });
+  const { byDate, wk, wkAll, painMax, morningWorse, stopped, poorRecovery, worseStreak } = pgBodySignals(all, dates);
   const days = dates.map(d => trainingDay(program, overrides, d)).filter(Boolean);
-  const wk = dates.map(d => byDate[d]).filter(Boolean);
-  const wkAll = dates.map(d => byDateAll[d]).filter(Boolean); // 含「略過」：沒做訓練，但那天記的疼痛、晨起變化仍是身體訊號
 
   // ---- 數字 ----
   const scheduled = days.filter(d => d.templateId && d.date <= today);
@@ -48,23 +71,9 @@ function suggestProgression(input) {
   const effective = scheduled.length - excused;
   const rate = effective > 0 ? full / effective : null;
   const homeDone = wk.filter(s => PG_HOME_DONE.includes(s.status)).length;
-  const painVals = wkAll.flatMap(s => [trNum(s.painMorning), trNum(s.painBefore), trNum(s.painAfter)]).filter(v => v !== null);
-  const painMax = painVals.length ? Math.max(...painVals) : null;
-  const morningWorse = wkAll.filter(s => s.morningChange === "worse").length;
   const rpeOver = wk.filter(s => TR_STRENGTH_DAYS.includes(s.templateId) && cap !== null && trNum(s.rpe) !== null && trNum(s.rpe) > cap).length;
   const strengthDone = wk.filter(s => TR_STRENGTH_DAYS.includes(s.templateId) && PG_HOME_DONE.includes(s.status));
   const rpeMissing = strengthDone.length > 0 && strengthDone.every(s => trNum(s.rpe) === null);
-  const stopped = wk.filter(s => s.status === "stopped" || String(s.warnings || "").trim() !== "").length;
-  // 隔日恢復：前一天有練（居家完成或有打球），隔天的評估是休息／停止、非常累、或起床第一步比平常痛
-  let poorRecovery = 0;
-  wk.forEach(s => {
-    const pk = trParseJson(s.pickleJson);
-    const trained = PG_HOME_DONE.includes(s.status) || (pk && trNum(pk.minutes) > 0);
-    const n = byDateAll[trDateAdd(String(s.date), 1)];
-    if (trained && n && (["REST", "STOP"].includes(n.suggestion) || n.fatigue === "exhausted" || n.morningChange === "worse")) poorRecovery++;
-  });
-  let worseStreak = 0;
-  if (typeof morningWorseStreak === "function") dates.forEach(d => { worseStreak = Math.max(worseStreak, morningWorseStreak(all, d)); });
   // W1／W4 測試
   const tv = (w, key, side) => {
     const r = (tests || []).find(x => x.programId === program.id && Number(x.weekIndex) === w && x.testKey === key && String(x.side || "") === side);
@@ -78,14 +87,8 @@ function suggestProgression(input) {
   const out = { week, cap, state: "Maintain", stats, blockers: [], items: [] };
 
   // ---- 整週的狀態（安全優先）----
-  let weekState = "", weekReasons = [];
-  if (stopped) { weekState = "Rest"; weekReasons.push(`有 ${stopped} 天出現警訊或停止訓練：先休息，持續不適請就醫評估`); }
-  else if (painMax !== null && painMax >= 5) { weekState = "Rest"; weekReasons.push(`足底疼痛最高 ${painMax}／10（≥ 5，同每日評估的休息門檻）`); }
-  else if (poorRecovery >= 2 || worseStreak >= 3) {
-    weekState = "Recovery";
-    if (poorRecovery >= 2) weekReasons.push(`隔天恢復不好 ${poorRecovery} 次（休息／停止、非常累或起床第一步比平常痛）`);
-    if (worseStreak >= 3) weekReasons.push(`起床第一步連續 ${worseStreak} 天比平常痛`);
-  } else if (week >= weeks) { weekState = "Regress"; weekReasons.push(`第 ${week} 週是驗收週（${phase ? phase.theme : "最後一週"}）：降低阻力與量，不進階`); }
+  let { state: weekState, reasons: weekReasons } = pgWeekState({ stopped, painMax, poorRecovery, worseStreak });
+  if (!weekState && week >= weeks) { weekState = "Regress"; weekReasons = [`第 ${week} 週是驗收週（${phase ? phase.theme : "最後一週"}）：降低阻力與量，不進階`]; }
 
   // ---- 不能進階的條件（任何一項成立就不 Progress）----
   const blockers = [];
@@ -210,4 +213,91 @@ function progressionHintText(row, currentWeek) {
     : row.state === "Regress" && e && e.regression ? `（${e.regression}）` : "";
   const name = row.scope === "template" ? `${row.targetId} 菜單` : row.targetId;
   return `${when}確認：${name} ${PROGRESSION_STATE_LABEL[row.state]}${detail}`;
+}
+
+// ====== 新制（自選大項）的進階建議 ======
+// 不看完成率（沒排不算缺課）。動作要 Progress，下面全部成立：
+// - 最近 28 天內、上次確認進階之後，最近 2 次都「穩」；減量或做簡單版的那次不算，因為那不是原本的做法。
+// - 那 2 次都有記 RPE 且沒超過大項上限、有記足底疼痛且 < 3、隔天沒有恢復不好；剛做完的今天先不判斷。
+// - 這週不是測試週、居家至少做 2 次、RPE 沒超過上限、足底有記且 < 3、起床沒有比平常痛、隔天恢復正常、最近一次測試沒有 2 項以上退步。
+// - 這週沒有動作要先降階；整週最多一個動作進階，主項優先。
+const PG_FLEX_DAYS = 28;
+function suggestFlexProgression({ program, programs, sessions, tests, progressions, mains, week, today }) {
+  const start = trDateAdd(String(program.startDate), (week - 1) * 7), dates = Array.from({ length: 7 }, (_, i) => trDateAdd(start, i)), end = dates[6];
+  const all = (sessions || []).filter(s => s.programId === program.id);
+  const sig = pgBodySignals(all, dates), { wk, wkAll, painMax } = sig;
+  const capOf = s => (TRAINING_FLEX_MENU[s.templateId] ? TRAINING_FLEX_MENU[s.templateId].rpeCap : null);
+  const isOver = s => capOf(s) !== null && trNum(s.rpe) !== null && trNum(s.rpe) > capOf(s);
+  const home = wk.filter(s => PG_HOME_DONE.includes(s.status) && TRAINING_FLEX_MENU[s.templateId]);
+  const rpeOver = home.filter(isOver).length, testWeek = (week - 1) % TRAINING_FLEX_BLOCK === 0, blockStart = week - (week - 1) % TRAINING_FLEX_BLOCK;
+  // 這 4 週的測試跟前一次比
+  const testDrops = trainingTestSeries(tests, programs || [program], program.id, end).filter(t => !t.retired).flatMap(t => t.series)
+    .filter(s => s.prev && s.latest.programId === program.id && s.latest.week >= blockStart && s.latest.value < s.prev.value).length;
+  const { state: weekState, reasons: weekReasons } = pgWeekState(sig);
+
+  const blockers = [];
+  if (testWeek) blockers.push("這週是測試週，不進階");
+  if (home.length < 2) blockers.push(`這週居家做了 ${home.length} 次（至少 2 次才看得出來）`);
+  if (rpeOver) blockers.push(`有 ${rpeOver} 次居家 RPE 超過大項上限`);
+  if (painMax !== null && painMax >= 3) blockers.push(`足底疼痛最高 ${painMax}／10（≥ 3）`);
+  if (painMax === null && wkAll.length) blockers.push("這週沒有記足底疼痛（沒記錄不能當成沒痛）");
+  if (sig.morningWorse) blockers.push(`起床第一步比平常痛 ${sig.morningWorse} 天`);
+  if (sig.poorRecovery) blockers.push(`隔天恢復不好 ${sig.poorRecovery} 次`);
+  if (testDrops >= 2) blockers.push(`最近一次成果測試有 ${testDrops} 項比前一次低`);
+
+  // ---- 各動作：最近 28 天的「穩不穩」----
+  const weekOf = d => Math.floor(trDaysBetween(String(program.startDate), d) / 7) + 1, from = trDateAdd(end, 1 - PG_FLEX_DAYS);
+  const samples = {};
+  all.filter(s => PG_HOME_DONE.includes(s.status) && String(s.date) >= from && String(s.date) <= end).sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(s => {
+    const a = trParseJson(s.actualJson), plan = trParseJson(s.plannedJson), planned = Object.fromEntries(((plan && plan.items) || []).map(i => [i.id, i]));
+    const pains = [trNum(s.painMorning), trNum(s.painBefore), trNum(s.painAfter)].filter(v => v !== null);
+    Object.entries((a && a.items) || {}).forEach(([id, v]) => {
+      if (!EXERCISES[id] || (!v.skipped && !v.quality)) return; // 做了沒勾穩不穩，不算一次
+      const why = s.choice === "reduced" || s.status !== "completed" ? "減量" : planned[id] && planned[id].easy ? "簡單版" : trNum(s.rpe) === null ? "沒記 RPE" : isOver(s) ? "RPE 超過上限"
+        : !pains.length ? "沒記足底疼痛" : Math.max(...pains) >= 3 ? "足底疼痛 3 以上" : sig.poorNext(s) ? "隔天恢復不好" : String(s.date) >= today ? "今天剛做完，明天再看" : "";
+      (samples[id] = samples[id] || []).push({ week: weekOf(String(s.date)), q: v.skipped ? "skipped" : v.quality, why });
+    });
+  });
+  const confirmedP = (progressions || []).filter(r => r.programId === program.id && r.scope === "exercise" && r.state === "Progress");
+  const lastProg = id => Math.max(0, ...confirmedP.filter(r => r.targetId === id && Number(r.weekIndex) < week).map(r => Number(r.weekIndex)));
+  const already = confirmedP.filter(r => Number(r.weekIndex) === week).map(r => r.targetId); // 這週已經確認過進階的，不再建議第二個
+  const block = Math.floor((week - 1) / TRAINING_FLEX_BLOCK) + 1;
+  const mainIds = new Set(Object.keys(TRAINING_FLEX_MENU).flatMap(c => flexMains(mains, program.id, block, c)));
+  const order = Object.keys(EXERCISES).filter(id => (samples[id] || []).some(x => x.week === week && x.q !== "skipped") && (EXERCISES[id].progression || EXERCISES[id].regression))
+    .sort((a, b) => (mainIds.has(b) ? 1 : 0) - (mainIds.has(a) ? 1 : 0));
+  const name = id => EXERCISES[id].nameZh, exItems = {}, cand = [], regress = [];
+  order.forEach(id => {
+    const e = EXERCISES[id], arr = samples[id].filter(x => x.week > lastProg(id)), did = arr.filter(x => x.q !== "skipped"), last2 = did.slice(-2);
+    const it = exItems[id] = { scope: "exercise", targetId: id, state: "Maintain", reasons: [], change: "" };
+    if (last2.length === 2 && last2.every(x => x.q === "unstable")) { it.state = "Regress"; it.reasons.push("最近 2 次都「不穩」"); it.change = e.regression || "降低難度（減少次數、阻力或幅度）"; regress.push(id); }
+    else if (did.length && did[did.length - 1].q === "unstable") it.reasons.push("最近一次不穩，先維持");
+    else if (did.length < PG_MIN_SAMPLES) it.reasons.push(`最近 ${PG_FLEX_DAYS} 天記到 ${did.length} 次（至少 ${PG_MIN_SAMPLES} 次）`);
+    else if (!last2.every(x => x.q === "stable")) it.reasons.push("最近 2 次要都「穩」才進階");
+    else if (last2.some(x => x.why)) it.reasons.push(`最近 2 次都「穩」，但有一次不能算：${[...new Set(last2.map(x => x.why).filter(Boolean))].join("、")}`);
+    else if (!e.progression) it.reasons.push("最近 2 次都「穩」，但這個動作沒有進階步驟");
+    else cand.push(id);
+  });
+  let chosen = "";
+  if (!weekState && !blockers.length && !regress.length) chosen = already.length ? cand.find(id => already.includes(id)) || "" : cand[0] || "";
+  cand.forEach(id => {
+    const it = exItems[id];
+    if (id === chosen) {
+      it.state = "Progress"; it.change = pgFirstStep(EXERCISES[id].progression);
+      it.reasons.push("最近 2 次都「穩」，RPE 沒超過上限、足底疼痛 < 3、隔天恢復正常", "一次只調一個變因：這週只進階這一項");
+    } else it.reasons.push(`最近 2 次都「穩」，但${blockers.length || weekState ? "整週不進階（原因見上方）" : regress.length ? `${regress.map(name).join("、")}要先降階，這週不進階` : `一次只調一個，這週先進階${chosen ? name(chosen) : already.map(id2 => (EXERCISES[id2] ? name(id2) : id2)).join("、")}`}`);
+  });
+
+  // ---- 各大項 ----
+  const inCat = c => new Set(wk.filter(s => s.templateId === c).flatMap(s => Object.keys((trParseJson(s.actualJson) || {}).items || {})));
+  const items = Object.keys(TRAINING_FLEX_MENU).filter(c => wk.some(s => s.templateId === c)).map(c => {
+    const it = { scope: "template", targetId: c, state: "Maintain", reasons: [], change: "" }, ids = inCat(c), rg = regress.filter(id => ids.has(id));
+    if (weekState) { it.state = weekState; it.reasons = weekReasons.slice(); it.change = weekState === "Rest" ? "先休息，不加量" : "接下來選減量或伸展恢復，或多休一天"; }
+    else if (rg.length) { it.state = "Regress"; it.reasons.push(`${rg.map(name).join("、")}不穩，先降階`); it.change = EXERCISES[rg[0]].regression || ""; }
+    else if (chosen && ids.has(chosen)) { it.state = "Progress"; it.reasons.push(`${name(chosen)}可以進階（這週只調這一項）`); it.change = pgFirstStep(EXERCISES[chosen].progression); }
+    else it.reasons.push(blockers.length ? "整週不進階（原因見上方）" : "沒有動作符合進階條件，維持");
+    return it;
+  });
+  if (!weekState) items.push(...order.map(id => exItems[id])); // 整週要休息或恢復時，看大項就夠了
+  return { week, cap: null, state: weekState || (chosen ? "Progress" : regress.length ? "Regress" : "Maintain"), testWeek,
+    stats: { home: home.length, rpeOver, painMax, morningWorse: sig.morningWorse, stopped: sig.stopped, poorRecovery: sig.poorRecovery, testDrops }, blockers, items };
 }

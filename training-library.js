@@ -720,6 +720,8 @@ const PERFORMANCE_TESTS = [
   { key: "lateralStick", label: "側向跨步煞停（10 次）", unit: "次成功", better: "higher", max: 10 },
 ];
 const PERFORMANCE_TEST_WEEKS = [1, 4, 8];
+// 新制的測試：雙球換手停測（舊數字保留在圖上），加跨身低接。每 4 週一次。
+const FLEX_TESTS = PERFORMANCE_TESTS.filter(t => t.key !== "twoBall").concat({ key: "crossCatch", label: "30 秒跨身低接", unit: "次成功", better: "higher", note: "踏步版，不跳；算成功接住的次數" });
 
 // ---- 純函式（回歸檢查會用）----
 function templateSeconds(t) {

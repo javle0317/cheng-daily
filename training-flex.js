@@ -4,6 +4,8 @@ tr.marks = {};      // 沒用逐步模式時逐項勾的「穩不穩」，還沒
 tr.localDraw = {};  // 這天已有「休息／停止」紀錄後又改成要練：抽到的動作先留在這台，存紀錄時一起存
 tr.fw = { offset: null, edits: {} }; // 排一週：0 這週／1 下週；edits＝還沒存的 { [date]: { category, pickle } }
 
+tr.mainsEdit = {};  // 換主項還沒存的選擇：{ 大項: [id, id] }
+
 function resetFlexWeek() { tr.fw.edits = {}; }
 function clearFlexDay(ds) { delete tr.marks[ds]; delete tr.localDraw[ds]; }
 function pickOn(ds) { return tr.picks.find(p => p.programId === tr.program.id && String(p.date) === ds) || null; }
@@ -22,6 +24,7 @@ function flexDaySummary(day) {
   const parts = [];
   if (day.templateId) parts.push(`<div class="tr-plan-chip">${TRAINING_FLEX_LABEL[day.templateId]}</div>`);
   if (day.pickle) parts.push(`<div class="tr-plan-chip tr-chip-pickle">打球</div>`);
+  if (day.testWeek && !tr.viewId && !tr.tests.some(t => t.programId === tr.program.id && Number(t.weekIndex) === day.week)) parts.push(`<div class="tr-info-line">這週要做一次成果測試。<button type="button" class="tr-link" data-go-tests="1">去記錄</button></div>`);
   if (!day.active) parts.push(`<div class="tr-plan-chip tr-chip-off">這天沒有安排，不算缺課</div>`);
   return parts.join("");
 }
@@ -94,7 +97,7 @@ function renderFlexPlan(day, isFuture, saved) {
   if (!plan) {
     const mains = flexMains(tr.mains, tr.program.id, day.block, day.templateId);
     $t("trPlanMeta").textContent = isFuture ? "當天填完身體狀況再抽動作。" : stale ? "身體狀況或方案改了，之前抽的不適用，要重新抽。" : "填好上面的身體狀況，再抽今天的動作。";
-    $t("trFlexDraw").innerHTML = `${mains.length ? `<p class="tr-info-line">固定主項：${mains.map(id => escapeHtml(EXERCISES[id].nameZh)).join("、")}</p>` : ""}
+    $t("trFlexDraw").innerHTML = `${mains.length ? `<p class="tr-info-line">固定主項：${mains.map(id => escapeHtml(EXERCISES[id].nameZh)).join("、")}${canRecord ? `　<button type="button" class="tr-link" data-go-tests="mains">換主項</button>` : ""}</p>` : ""}
       ${canRecord ? `<button type="button" class="add-primary tr-start" data-draw="1">${stale ? "重新抽動作" : "抽今天的動作"}</button>` : ""}`;
     return;
   }
@@ -102,6 +105,10 @@ function renderFlexPlan(day, isFuture, saved) {
   $t("trPlanMeta").textContent = `約 ${Math.round(planSeconds(plan) / 60)} 分鐘・${how}・自覺強度最多 ${menu.rpeCap}${day.templateId === "CARDIO" ? "，要能說話" : ""}`;
   const started = !!tr.actual[ds] || flexDone(sessionOn(ds));
   $t("trPlan").innerHTML = planItemsHtml(plan, { flex: true, swap: canRecord && !started && plan.items.filter(i => i.part === "main").length > 1 });
+  document.querySelectorAll("#trPlan .tr-ex").forEach((el, i) => {
+    const t = flexProgressHint(day.week, plan.items[i]);
+    if (t) el.querySelector(".tr-ex-body").insertAdjacentHTML("beforeend", `<div class="tr-pg-hint tr-pg-hint-ex">${escapeHtml(t)}</div>`);
+  });
   $t("trStartPlayer").classList.toggle("hidden", !canRecord);
   tr.playPlan = canRecord ? plan : null;
 }
@@ -178,6 +185,25 @@ function flexSavedItems(s) {
   return items.length ? `<ul class="tr-fx-saved">${items.map(i => { const v = m[i.id] || {}; return `<li>${escapeHtml(EXERCISES[i.id].nameZh)}<span>${v.skipped ? "沒做" : TRAINING_QUALITY_LABEL[v.quality] || "—"}</span></li>`; }).join("")}</ul>` : "";
 }
 
+// 之前確認過的進階／降階：抽到那個動作時提醒。這次要做簡單版就不提進階，免得兩句話打架
+function flexProgressHint(week, item) {
+  if (!item || item.part !== "main") return "";
+  const step = tr.progressions.filter(r => ["Progress", "Regress"].includes(r.state)); // 之後確認「維持」＝維持進階後的做法，照樣提醒
+  const row = progressionHint(step, tr.program.id, week, "exercise", item.id), e = EXERCISES[item.id];
+  if (!row || (item.easy && row.state === "Progress")) return "";
+  const how = row.state === "Progress" ? pgFirstStep(e.progression) : e.regression;
+  return `W${row.weekIndex} 確認過${PROGRESSION_STATE_LABEL[row.state]}${how ? `：${how}` : ""}`;
+}
+
+// 看到第幾週：進行中＝這週；還沒開始＝1；看以前的紀錄或已過期＝最後一筆紀錄或測試的那週
+function flexLastWeek() {
+  const p = tr.program, t = todayStr(), cur = tr.viewId ? null : dayOn(t);
+  if (cur) return cur.week;
+  if (t < String(p.startDate)) return 1;
+  const last = tr.sessions.concat(tr.tests).filter(x => x.programId === p.id).map(x => dayOn(String(x.date))).filter(Boolean).reduce((m, d) => Math.max(m, d.week), 1);
+  return tr.viewId ? last : Number(p.weeks);
+}
+
 // ====== 週曆：排一週、過去幾週 ======
 function flexWeekDates(offset) {
   const t = todayStr(), start = String(tr.program.startDate), base = t < start ? start : t;
@@ -190,6 +216,8 @@ function flexWeekChanges(rows) { return rows.filter(r => r.category !== r.day.te
 function renderFlexWeek() {
   renderFlexPlanner();
   renderFlexHistory();
+  renderDashboard();
+  renderProgression();
 }
 function renderFlexPlanner() {
   const card = $t("trFlexWeekCard"), t = todayStr();
@@ -259,9 +287,7 @@ function flexCell(ds) {
 }
 function renderFlexHistory() {
   $t("trFlexHistCard").classList.remove("hidden");
-  const t = todayStr(), start = String(tr.program.startDate), cur = dayOn(t);
-  const lastRec = tr.sessions.filter(s => s.programId === tr.program.id).reduce((m, s) => (String(s.date) > m ? String(s.date) : m), "");
-  const lastWeek = tr.viewId ? (lastRec ? dayOn(lastRec).week : 1) : cur ? cur.week : t < start ? 0 : Number(tr.program.weeks);
+  const t = todayStr(), start = String(tr.program.startDate), lastWeek = t < start ? 0 : flexLastWeek();
   if (!lastWeek) { $t("trFlexHist").innerHTML = `<p class="tr-info-line">${fmtDay(start)} 開始。</p>`; return; }
   const head = `<div class="tr-grid-row tr-grid-head"><span></span>${Array.from({ length: 7 }, (_, i) => `<span>${WEEKDAY_ZH[trWeekday(trDateAdd(start, i))]}</span>`).join("")}</div>`;
   const row = w => {
@@ -284,4 +310,75 @@ $t("trFlexHist").addEventListener("click", e => {
   history.replaceState(null, "", `#day=${tr.date}`);
   render();
   window.scrollTo(0, 0);
+});
+
+// 每週統計：不看完成率，看做了幾次、哪些大項、疼痛
+function renderFlexStats(win) {
+  const rows = flexStatRows(win, tr.sessions, todayStr()).reverse();
+  $t("trFlexStats").innerHTML = rows.length ? `<table class="tr-test-table tr-fx-stats"><thead><tr><th>週</th><th>居家</th><th>大項</th><th>打球</th><th>足痛</th></tr></thead><tbody>${rows.map(r => `<tr><td>W${r.week}<span class="tr-unit">${fmtDayShort(r.start)}</span></td><td>${r.home}／${FLEX_RULES.weeklyHomeTarget}${r.home >= FLEX_RULES.weeklyHomeTarget ? " ✓" : ""}</td>
+      <td>${Object.keys(TRAINING_FLEX_MENU).filter(c => r.cats[c]).map(c => FLEX_SHORT[c] + (r.cats[c] > 1 ? `×${r.cats[c]}` : "")).join("、") || "—"}</td><td>${r.balls || "—"}</td><td>${r.painMax === null ? "沒記" : r.painMax}</td></tr>`).join("")}</tbody></table><p class="tr-info-line">居家目標每週 ${FLEX_RULES.weeklyHomeTarget} 次，不含打球；「足痛」是那週記到的最高分。</p>` : `<p class="tr-info-line">開始後才有統計。</p>`;
+}
+
+// ====== 成果測試：跨期 ======
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-go-tests]");
+  if (!b) return;
+  tr.tab = "tests"; history.replaceState(null, "", "#tests"); render();
+  if (b.dataset.goTests === "mains") $t("trMainsCard").scrollIntoView({ block: "start" }); else window.scrollTo(0, 0);
+});
+function renderFlexTests() {
+  const list = trainingTestSeries(tr.tests, tr.programs, tr.program.id), day = dayOn(todayStr());
+  const base = list.flatMap(t => t.series).map(s => s.base).filter(b => b && b.programId !== tr.program.id).map(b => b.date).sort().pop();
+  $t("trTestsTitle").textContent = "成果測試（每 4 週一次）";
+  const next = day && !tr.viewId ? (day.testWeek ? "這週就是測試週。" : `下次測試週：${fmtDay(trDateAdd(String(tr.program.startDate), day.block * TRAINING_FLEX_BLOCK * 7))} 那週。`) : "";
+  $t("trTestsHint").textContent = next + (base ? `以前面計畫最後一次測到的結果（${fmtDay(base)}）當基準${day && day.week === 1 && !tr.viewId ? "，第一週只要補測跨身低接，其他想測再測" : ""}。` : "以第一次測到的結果當基準。") + "跨身低接用踏步版，不跳，數 30 秒內接住幾次。";
+  const cell = p => (p ? `${p.value}<span class="tr-unit">${fmtDayShort(p.date)}</span>` : "—");
+  $t("trTestTable").innerHTML = `<table class="tr-test-table"><thead><tr><th>項目</th><th>基準</th><th>最近</th><th>變化</th></tr></thead><tbody>${list.filter(t => !t.retired).flatMap(t => t.series.map(s =>
+    `<tr><td>${escapeHtml(t.label)}${s.label ? `（${s.label}）` : ""}<span class="tr-unit">${escapeHtml(t.unit)}</span></td><td>${cell(s.base)}</td><td>${s.latest && s.latest !== s.base ? cell(s.latest) : "—"}</td><td>${s.diff === null ? "—" : s.diff > 0 ? `▲ +${s.diff}` : s.diff < 0 ? `▼ ${s.diff}` : "＝ 0"}</td></tr>`)).join("")}</tbody></table>
+    <p class="tr-info-line">「—」＝還沒測。只有基準和之後都測過才算變化。</p>`;
+  const charts = list.map(trainingTestTrendChart).join("");
+  $t("trTestsSub").textContent = charts ? "跨期趨勢（依測試日期）" : "";
+  $t("trTestCharts").innerHTML = charts;
+}
+
+// ====== 換主項：每 4 週檢討一次 ======
+function renderMains() {
+  const card = $t("trMainsCard"), t = todayStr();
+  if (tr.viewId) { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  const day = dayOn(t), block = day ? day.block : 1, start = trDateAdd(String(tr.program.startDate), (block - 1) * TRAINING_FLEX_BLOCK * 7);
+  const rec = flexExerciseRecord(tr.sessions, tr.program.id, trDateAdd(t, -27), t);
+  const line = id => { const r = rec[id]; return `<li>${escapeHtml(EXERCISES[id].nameZh)}<span>${r ? `做 ${r.done} 次・穩 ${r.stable}・普通 ${r.ok}・不穩 ${r.unstable}` : "最近 4 週沒做"}</span></li>`; };
+  card.innerHTML = `<h2>固定主項</h2>
+    <p class="tr-info-line">${fmtDay(start)}～${fmtDay(trDateAdd(start, TRAINING_FLEX_BLOCK * 7 - 1))} 這 4 週，每次抽動作都會先放這 2 個。${day && day.testWeek ? "<b>這週是測試週，可以檢討要不要換。</b>" : ""}沒改就沿用。已經抽好的那天不受影響。</p>
+    ${Object.keys(TRAINING_FLEX_MENU).filter(c => TRAINING_FLEX_MENU[c].mains.length).map(c => {
+      const saved = flexMains(tr.mains, tr.program.id, block, c), now = tr.mainsEdit[c] || saved, same = now[0] === now[1], changed = now.slice().sort().join() !== saved.slice().sort().join();
+      const sel = i => `<select data-main="${c}|${i}" aria-label="${TRAINING_FLEX_LABEL[c]}主項 ${i + 1}">${TRAINING_FLEX_MENU[c].pool.map(id => `<option value="${id}"${id === now[i] ? " selected" : ""}>${escapeHtml(EXERCISES[id].nameZh)}</option>`).join("")}</select>`;
+      return `<div class="tr-mains" data-mains="${c}"><div class="tr-sub">${TRAINING_FLEX_LABEL[c]}</div><div class="tr-mains-sel">${sel(0)}${sel(1)}</div>
+        <ul class="tr-fx-saved">${[...new Set(now)].map(line).join("")}</ul>
+        ${same ? `<p class="import-msg">兩個主項不能一樣</p>` : changed ? `<div class="tr-mains-act"><button type="button" class="ghost-btn" data-mains-undo="${c}">還原</button><button type="button" class="add-primary" data-mains-save="${c}">換成這 2 個</button></div>` : ""}</div>`;
+    }).join("")}`;
+}
+$t("trMainsCard").addEventListener("change", e => {
+  if (!e.target.dataset.main) return;
+  const [c, i] = e.target.dataset.main.split("|"), day = dayOn(todayStr());
+  const now = (tr.mainsEdit[c] || flexMains(tr.mains, tr.program.id, day ? day.block : 1, c)).slice();
+  now[Number(i)] = e.target.value; tr.mainsEdit[c] = now;
+  renderMains();
+  $t("trMainsCard").querySelector(`[data-main="${c}|${i}"]`).focus({ preventScroll: true });
+});
+$t("trMainsCard").addEventListener("click", async e => {
+  const undo = e.target.closest("[data-mains-undo]"), save = e.target.closest("[data-mains-save]");
+  if (undo) { delete tr.mainsEdit[undo.dataset.mainsUndo]; renderMains(); return; }
+  if (!save) return;
+  const c = save.dataset.mainsSave, day = dayOn(todayStr()), ids = tr.mainsEdit[c];
+  let ok = false;
+  await withRowLock($t("trMainsCard"), async () => {
+    try {
+      applyTraining(await trWrite("setTrainingMains", { programId: tr.program.id, block: day ? day.block : 1, category: c, exerciseIds: ids.join(",") }));
+      delete tr.mainsEdit[c]; ok = true;
+    } catch (err) { showToast("沒換成：" + err.message, { error: true }); }
+  });
+  if (ok) showToast(`${TRAINING_FLEX_LABEL[c]}的主項換好了，下次抽動作開始用`);
+  if (tr.tab === "tests") renderMains();
 });

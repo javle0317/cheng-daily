@@ -25,7 +25,8 @@ function trProgramSessions(program, sessions) {
 function trainingWeekStats(program, sessions) {
   const weeks = Number(program && program.weeks) || 8;
   // missing＝居家有完成卻沒填分鐘的天數（總分鐘不完整，圖上標「＋?」，不能當成確定的數字）
-  const out = Array.from({ length: weeks }, (_, i) => ({ week: i + 1, home: 0, pickle: 0, recorded: 0, missing: 0 }));
+  const off = Number(program && program.weekOffset) || 0; // 新制只看最近幾週時，標籤仍是第幾週
+  const out = Array.from({ length: weeks }, (_, i) => ({ week: i + 1 + off, home: 0, pickle: 0, recorded: 0, missing: 0 }));
   trProgramSessions(program, sessions).forEach(s => {
     if (s.status === "skipped") return;
     const o = out[trWeekOf(program, s.date)];
@@ -44,13 +45,15 @@ function trainingRpePoints(program, sessions) {
   trProgramSessions(program, sessions).forEach(s => {
     if (s.status === "skipped") return;
     const wi = trWeekOf(program, s.date), idx = trDaysBetween(String(program.startDate), String(s.date));
-    const cap = TRAINING_PHASES[wi] ? TRAINING_PHASES[wi].rpeCap : null;
+    const flex = isFlexProgram(program), menu = flex ? TRAINING_FLEX_MENU[s.templateId] : null;
+    const cap = flex ? (menu ? menu.rpeCap : null) : TRAINING_PHASES[wi] ? TRAINING_PHASES[wi].rpeCap : null; // 新制：每個大項自己的上限
+    const week = wi + 1 + (Number(program.weekOffset) || 0);
     const rpe = trNum(s.rpe);
     if (rpe !== null && rpe >= 0 && rpe <= 10) {
-      pts.push({ date: String(s.date), idx, week: wi + 1, kind: "home", rpe, templateId: s.templateId || "", over: cap !== null && TR_STRENGTH_DAYS.includes(s.templateId) && rpe > cap });
+      pts.push({ date: String(s.date), idx, week, kind: "home", rpe, templateId: s.templateId || "", over: cap !== null && (flex || TR_STRENGTH_DAYS.includes(s.templateId)) && rpe > cap });
     }
     const pk = trParseJson(s.pickleJson), prpe = pk ? trNum(pk.rpe) : null;
-    if (prpe !== null && prpe >= 0 && prpe <= 10) pts.push({ date: String(s.date), idx, week: wi + 1, kind: "pickle", rpe: prpe, templateId: "", over: false });
+    if (prpe !== null && prpe >= 0 && prpe <= 10) pts.push({ date: String(s.date), idx, week, kind: "pickle", rpe: prpe, templateId: "", over: false });
   });
   return pts;
 }
@@ -96,7 +99,7 @@ function trainingCategorySeconds() {
 // ---- 成果測試比較 ----
 // 每個測試項目一個欄位組；單腳站拆左右。conditions 只比對跟該測試有關的欄位。
 const TR_TEST_COND = {
-  chairStand: ["shoes", "chair"], singleLeg: ["shoes", "support"], twoBall: ["ball"], wallCatch: ["ball"], lateralStick: ["shoes"],
+  chairStand: ["shoes", "chair"], singleLeg: ["shoes", "support"], twoBall: ["ball"], wallCatch: ["ball"], lateralStick: ["shoes"], crossCatch: ["shoes", "ball"],
 };
 const TR_COND_LABEL = { shoes: "鞋子", chair: "椅高", ball: "球種", support: "單腳站支撐" };
 const TR_SUPPORT_LABEL = { none: "不扶", finger: "指尖輕扶", hand: "扶椅" };
@@ -132,6 +135,54 @@ function trainingTestComparison(tests, programId, weeks) {
       else if (filled.length && filled.length < vs.length) missing.push(TR_COND_LABEL[f]);
     });
     return { key: t.key, label: t.label, unit: t.unit, max: t.max || null, series, differs, missing, measuredWeeks: measured };
+  });
+}
+
+// ====== 新制：每週統計、跨期測試 ======
+// 一次開 52 週，圖只看到 lastWeek 為止的 8 週：回傳可以直接丟給上面那些圖表函式的「小計畫」
+function flexStatsWindow(program, lastWeek, size = 8) {
+  const total = Number(program.weeks) || 52, first = Math.max(1, Math.min(lastWeek, total) - size + 1);
+  return { ...program, startDate: trDateAdd(String(program.startDate), (first - 1) * 7), weeks: Math.min(size, total - first + 1), weekOffset: first - 1 };
+}
+// 每週：居家次數、各大項次數、打球次數、RPE 超過大項上限幾次、足底疼痛最高（沒記＝null，不是 0）
+function flexStatRows(win, sessions, today) {
+  const out = Array.from({ length: Number(win.weeks) }, (_, i) => ({ week: i + 1 + (win.weekOffset || 0), start: trDateAdd(String(win.startDate), i * 7), home: 0, balls: 0, cats: {}, over: 0, painMax: null }));
+  trProgramSessions(win, sessions).forEach(s => {
+    const o = out[trWeekOf(win, s.date)], menu = TRAINING_FLEX_MENU[s.templateId], pk = trParseJson(s.pickleJson);
+    if (TR_HOME_DONE.includes(s.status) && menu) {
+      o.home++; o.cats[s.templateId] = (o.cats[s.templateId] || 0) + 1;
+      if (trNum(s.rpe) !== null && trNum(s.rpe) > menu.rpeCap) o.over++;
+    }
+    if (s.status !== "skipped" && pk && trNum(pk.minutes) > 0) o.balls++;
+    [s.painMorning, s.painBefore, s.painAfter].map(trNum).filter(v => v !== null).forEach(v => { o.painMax = Math.max(o.painMax === null ? 0 : o.painMax, v); });
+  });
+  return out.filter(o => o.start <= today);
+}
+
+// 跨期測試：這份計畫和更早的計畫，依日期排成一條。
+// 基準＝這份計畫之前最後一次測到的值（第一期 W8），之前沒測過就用第一次。upto（選填）只看到那一天。
+function trainingTestSeries(tests, programs, programId, upto) {
+  const cur = (programs || []).find(p => p.id === programId);
+  if (!cur) return [];
+  const ids = programs.filter(p => String(p.startDate) <= String(cur.startDate)).map(p => p.id);
+  const rows = (tests || []).filter(r => ids.includes(r.programId) && trNum(r.value) !== null && (!upto || String(r.date) <= upto));
+  const retired = PERFORMANCE_TESTS.filter(t => !FLEX_TESTS.some(x => x.key === t.key)).map(t => ({ ...t, retired: true }));
+  return FLEX_TESTS.concat(retired).map(t => {
+    const series = (t.perSide ? ["L", "R"] : [""]).map(side => {
+      const points = rows.filter(r => r.testKey === t.key && String(r.side || "") === side)
+        .map(r => ({ date: String(r.date), value: trNum(r.value), week: Number(r.weekIndex), programId: r.programId, cond: trParseJson(r.conditionsJson) || {} }))
+        .sort((a, b) => a.date.localeCompare(b.date) || a.week - b.week);
+      const before = points.filter(p => p.programId !== programId);
+      const base = before.length ? before[before.length - 1] : points[0] || null, latest = points[points.length - 1] || null;
+      const comparable = base && latest && latest !== base;
+      const fields = comparable ? TR_TEST_COND[t.key] || [] : [];
+      return { side, label: side === "L" ? "左腳" : side === "R" ? "右腳" : "", points, base, latest,
+        prev: points.length > 1 ? points[points.length - 2] : null,
+        diff: comparable ? Math.round((latest.value - base.value) * 10) / 10 : null,
+        differs: fields.filter(f => base.cond[f] && latest.cond[f] && String(base.cond[f]) !== String(latest.cond[f])).map(f => TR_COND_LABEL[f]),
+        missing: fields.filter(f => !base.cond[f] !== !latest.cond[f]).map(f => TR_COND_LABEL[f]) };
+    });
+    return { key: t.key, label: t.label, unit: t.unit, max: t.max || null, note: t.note || "", retired: !!t.retired, series };
   });
 }
 
@@ -176,7 +227,7 @@ function trsLegend(items) {
   return `<div class="tr-chart-legend">${items.map(([icon, text]) => `<span class="tr-lg"><svg ${TRS_NS} viewBox="0 0 20 14" width="20" height="14" aria-hidden="true">${icon}</svg>${escapeHtml(text)}</span>`).join("")}</div>`;
 }
 // 共用：以天為 x 軸（program 全期）、0–10 的 y 軸＋週分隔與標籤
-function trsDayAxes(weeks, W, H, ml, mr, mt, mb, ymax) {
+function trsDayAxes(weeks, W, H, ml, mr, mt, mb, ymax, off = 0) {
   const days = weeks * 7, pw = W - ml - mr, ph = H - mt - mb;
   const x = d => ml + (d + 0.5) / days * pw, xEdge = d => ml + d / days * pw;
   const y = v => mt + ph - v / ymax * ph;
@@ -184,7 +235,7 @@ function trsDayAxes(weeks, W, H, ml, mr, mt, mb, ymax) {
   for (let v = 0; v <= ymax; v += 2) s += `<line x1="${ml}" y1="${y(v)}" x2="${W - mr}" y2="${y(v)}" class="bp-grid"></line><text x="${ml - 6}" y="${y(v)}" class="bp-axis-label" text-anchor="end" dominant-baseline="middle">${v}</text>`;
   for (let w = 0; w < weeks; w++) {
     if (w > 0) s += `<line x1="${xEdge(w * 7)}" y1="${mt}" x2="${xEdge(w * 7)}" y2="${mt + ph}" class="bp-grid" stroke-dasharray="2 3"></line>`;
-    s += `<text x="${xEdge(w * 7 + 3.5)}" y="${H - 10}" class="bp-axis-label" text-anchor="middle">W${w + 1}</text>`;
+    s += `<text x="${xEdge(w * 7 + 3.5)}" y="${H - 10}" class="bp-axis-label" text-anchor="middle">W${w + 1 + off}</text>`;
   }
   return { s, x, y, xEdge, days, pw, ph };
 }
@@ -192,30 +243,30 @@ const TRS_DIAMOND = (cx, cy, r) => `${cx},${cy - r} ${cx + r},${cy} ${cx},${cy +
 
 // 八週 RPE：每週計畫上限（階梯線）＋實際 RPE（居家＝圓點、打球＝菱形）；超過上限的居家點外面多一圈
 function trainingRpeChart(program, points) {
-  const weeks = Number(program.weeks) || 8, W = 400, H = 220;
-  const a = trsDayAxes(weeks, W, H, 30, 10, 12, 28, 10);
+  const weeks = Number(program.weeks) || 8, W = 400, H = 220, flex = isFlexProgram(program);
+  const a = trsDayAxes(weeks, W, H, 30, 10, 12, 28, 10, Number(program.weekOffset) || 0);
   let s = a.s;
-  // 上限階梯
+  // 上限階梯（新制的上限跟著大項走，不畫線，只圈出超過的點）
   let d = "";
-  for (let w = 0; w < weeks; w++) {
+  for (let w = 0; w < (flex ? 0 : weeks); w++) {
     const cap = TRAINING_PHASES[w] ? TRAINING_PHASES[w].rpeCap : null;
     if (cap === null) continue;
     d += `${d ? "L" : "M"}${a.xEdge(w * 7)},${a.y(cap)} L${a.xEdge(w * 7 + 7)},${a.y(cap)} `;
     s += `<text x="${a.xEdge(w * 7 + 3.5)}" y="${a.y(cap) - 5}" class="tr-svg-dim" text-anchor="middle">≤${cap}</text>`;
   }
-  s += `<path d="${d}" fill="none" stroke="var(--text)" stroke-width="2" stroke-linejoin="round"><title>每週計畫 RPE 上限</title></path>`;
+  if (d) s += `<path d="${d}" fill="none" stroke="var(--text)" stroke-width="2" stroke-linejoin="round"><title>每週計畫 RPE 上限</title></path>`;
   points.forEach(p => {
     const cx = a.x(p.idx), cy = a.y(p.rpe), kind = p.kind === "home" ? "居家" : "打球";
-    const tip = `<title>${fmtDayShort(p.date)} ${kind} RPE ${p.rpe}${p.over ? "（超過當週上限）" : ""}</title>`;
+    const tip = `<title>${fmtDayShort(p.date)} ${kind} RPE ${p.rpe}${p.over ? `（超過${flex ? "這個大項的" : "當週"}上限）` : ""}</title>`;
     if (p.kind === "home") {
       s += `<circle cx="${cx}" cy="${cy}" r="4.5" fill="var(--series-systolic)" stroke="var(--card-bg)" stroke-width="1.5">${tip}</circle>`;
       if (p.over) s += `<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="var(--danger)" stroke-width="2"></circle>`;
     } else s += `<polygon points="${TRS_DIAMOND(cx, cy, 6.5)}" fill="var(--brass)" stroke="var(--card-bg)" stroke-width="1.5">${tip}</polygon>`;
   });
   const nHome = points.filter(p => p.kind === "home").length, nPk = points.length - nHome, over = points.filter(p => p.over).length;
-  return { svg: trsSvg(W, H, `八週 RPE：居家 ${nHome} 筆、打球 ${nPk} 筆，每週計畫上限為階梯線`, s), nHome, nPk, over,
+  return { svg: trsSvg(W, H, `${flex ? "最近幾週" : "八週"} RPE：居家 ${nHome} 筆、打球 ${nPk} 筆，${flex ? "超過大項上限的有外圈" : "每週計畫上限為階梯線"}`, s), nHome, nPk, over,
     legend: trsLegend([
-      [`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--text)" stroke-width="2"/>`, "計畫上限（主要肌力日）"],
+      ...(flex ? [] : [[`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--text)" stroke-width="2"/>`, "計畫上限（主要肌力日）"]]),
       [`<circle cx="10" cy="7" r="4.5" fill="var(--series-systolic)"/>`, "居家 RPE"],
       [`<polygon points="${TRS_DIAMOND(10, 7, 6.5)}" fill="var(--brass)"/>`, "打球 RPE"],
       [`<circle cx="10" cy="7" r="4" fill="none" stroke="var(--danger)" stroke-width="2"/>`, "居家超過上限"],
@@ -246,7 +297,7 @@ function trainingMinutesChart(stats) {
 // 足底疼痛：晨起（圓、實線）／練前（方、虛線）／練後（三角、點線）；空白＝斷點；3、5 兩條線對應評估門檻
 function trainingPainChart(program, series) {
   const weeks = Number(program.weeks) || 8, W = 400, H = 220;
-  const a = trsDayAxes(weeks, W, H, 30, 10, 12, 28, 10);
+  const a = trsDayAxes(weeks, W, H, 30, 10, 12, 28, 10, Number(program.weekOffset) || 0);
   let s = a.s;
   [[3, "3 降量"], [5, "5 休息"]].forEach(([v, t]) => {
     s += `<line x1="30" y1="${a.y(v)}" x2="${W - 10}" y2="${a.y(v)}" stroke="var(--status-serious)" stroke-width="1" stroke-dasharray="5 3" opacity="0.8"></line><text x="${W - 12}" y="${a.y(v) - 3}" class="tr-svg-dim" text-anchor="end">${t}</text>`;
@@ -328,6 +379,34 @@ function trainingTestCharts(comparison, weeks) {
     const warn = (c.differs.length ? `⚠ 測量條件不同（${c.differs.join("、")}），變化僅供參考。` : "") + (c.missing.length ? ` 有幾週沒記${c.missing.join("、")}。` : "");
     return `<figure class="tr-test-fig"><figcaption class="tr-fig-title">${escapeHtml(c.label)}<span class="tr-unit">${escapeHtml(c.unit)}</span></figcaption>${trsSvg(W, H, `${c.label}：${c.series.map(sr => `${sr.label}${sr.values.map((v, i) => `W${weeks[i]} ${v === null ? "沒測" : v}`).join("、")}`).join("；")}`, s)}<div class="tr-info-line">${escapeHtml(changes)}</div>${warn ? `<div class="tr-cond-warn">${escapeHtml(warn)}</div>` : ""}</figure>`;
   }).join("");
+}
+
+// 跨期測試趨勢：每項一張小圖，橫軸是測試日期（間距一樣寬，不按天數）；左腳圓點實線、右腳方點虛線；最多畫最近 8 次
+function trainingTestTrendChart(c) {
+  const dates = [...new Set(c.series.flatMap(s => s.points.map(p => p.date)))].sort().slice(-8);
+  if (!dates.length) return "";
+  const W = 300, H = 150, ml = 16, mr = 16, mt = 22, mb = 24, pw = W - ml - mr, ph = H - mt - mb;
+  const vals = c.series.flatMap(s => s.points.filter(p => dates.includes(p.date)).map(p => p.value));
+  const max = c.max || trsNiceMax(Math.max(1, ...vals), [5, 10, 15, 20, 30, 40, 50, 60]);
+  const x = i => ml + (dates.length === 1 ? pw / 2 : i / (dates.length - 1) * pw), y = v => mt + ph - v / max * ph;
+  let s = `<line x1="${ml - 8}" y1="${y(0)}" x2="${W - mr + 8}" y2="${y(0)}" stroke="var(--border)"></line>`;
+  if (c.max) s += `<line x1="${ml - 8}" y1="${y(c.max)}" x2="${W - mr + 8}" y2="${y(c.max)}" class="bp-grid" stroke-dasharray="3 3"></line>`;
+  const every = Math.ceil(dates.length / 5);
+  dates.forEach((d, i) => { if ((dates.length - 1 - i) % every === 0) s += `<text x="${x(i)}" y="${H - 6}" class="bp-axis-label" text-anchor="middle">${fmtDayShort(d)}</text>`; });
+  c.series.forEach((sr, k) => {
+    const color = k ? "var(--brass)" : "var(--series-systolic)";
+    const pts = sr.points.filter(p => dates.includes(p.date)).map(p => ({ ...p, i: dates.indexOf(p.date) }));
+    if (pts.length > 1) s += `<path d="${pts.map((p, i) => `${i ? "L" : "M"}${x(p.i)},${y(p.value)}`).join(" ")}" fill="none" stroke="${color}" stroke-width="1.8" ${k ? `stroke-dasharray="6 3"` : ""}></path>`;
+    pts.forEach((p, i) => {
+      const cx = x(p.i), cy = y(p.value), tip = `<title>${fmtDayShort(p.date)} ${escapeHtml(c.label)}${sr.label ? " " + sr.label : ""}：${p.value} ${escapeHtml(c.unit)}</title>`;
+      s += k ? `<rect x="${cx - 4}" y="${cy - 4}" width="8" height="8" fill="${color}" stroke="var(--card-bg)" stroke-width="1">${tip}</rect>` : `<circle cx="${cx}" cy="${cy}" r="4.4" fill="${color}" stroke="var(--card-bg)" stroke-width="1">${tip}</circle>`;
+      if (pts.length <= 5 || i === 0 || i === pts.length - 1) s += `<text x="${cx}" y="${k ? Math.min(cy + 16, y(0) - 2) : cy - 8}" class="tr-svg-text" text-anchor="middle">${p.value}</text>`;
+    });
+  });
+  const legend = c.series.length > 1 ? trsLegend([[`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--series-systolic)" stroke-width="2"/><circle cx="10" cy="7" r="4.2" fill="var(--series-systolic)"/>`, "左腳"], [`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--brass)" stroke-width="2" stroke-dasharray="6 3"/><rect x="6" y="3" width="8" height="8" fill="var(--brass)"/>`, "右腳"]]) : "";
+  const differs = [...new Set(c.series.flatMap(sr => sr.differs))], missing = [...new Set(c.series.flatMap(sr => sr.missing))];
+  const warn = (differs.length ? `⚠ 測量條件不同（${differs.join("、")}），變化僅供參考。` : "") + (missing.length ? `有一次沒記${missing.join("、")}。` : "");
+  return `<figure class="tr-test-fig"><figcaption class="tr-fig-title">${escapeHtml(c.label)}${c.retired ? "（停測）" : ""}<span class="tr-unit">${escapeHtml(c.unit)}</span></figcaption>${trsSvg(W, H, `${c.label}：${c.series.map(sr => sr.label + sr.points.map(p => `${fmtDayShort(p.date)} ${p.value}`).join("、")).join("；")}`, s)}${legend}${warn ? `<p class="tr-info-line">${escapeHtml(warn)}</p>` : ""}</figure>`;
 }
 
 // ====== 身體（四肢分段）======

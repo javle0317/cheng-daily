@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20270101012305">
+<link rel="stylesheet" href="style.css?v=20270101013324">
 </head>
 <body data-page="training">
 
@@ -250,21 +250,25 @@
 
       <!-- 計畫儀表板（週曆分頁，在週曆下面） -->
       <section id="trDashCard" class="card hidden" data-tab="week">
-        <h2>計畫儀表板</h2>
-        <div class="tr-sub">八週 RPE（自覺強度）</div>
+        <h2 id="trDashTitle">計畫儀表板</h2>
+        <div id="trFlexStats" class="hidden"></div>
+        <div id="trDashRpeSub" class="tr-sub">八週 RPE（自覺強度）</div>
         <div id="trChartRpe" class="tr-chart"></div>
         <div class="tr-sub">每週運動分鐘</div>
         <div id="trChartMinutes" class="tr-chart"></div>
         <div class="tr-sub">足底疼痛趨勢</div>
         <div id="trChartPain" class="tr-chart"></div>
-        <div class="tr-sub">菜單時間分布（依動作類別）</div>
-        <div id="trChartCat" class="tr-chart"></div>
+        <div id="trDashCat">
+          <div class="tr-sub">菜單時間分布（依動作類別）</div>
+          <div id="trChartCat" class="tr-chart"></div>
+        </div>
       </section>
 
       <!-- 進階建議（週曆分頁，在儀表板下面）：只是建議，使用者按「確認」才記 -->
       <section id="trProgCard" class="card hidden" data-tab="week">
         <h2>進階建議</h2>
-        <p class="tr-info-line">每週一個區塊：依當週完成度、RPE、足底疼痛、各動作穩不穩、隔天恢復與 W1／W4 測試產生。<b>只是建議</b>，這一期的菜單內容固定，按「確認」只會記下來當之後的參考，不會自動改劑量。完成率高不會單獨觸發進階；一次只調一個變因。不是醫療建議。</p>
+        <p id="trProgInfoFlex" class="tr-info-line hidden">看最近 4 週每個動作穩不穩，加上 RPE、足底疼痛、隔天恢復與成果測試。<b>只是建議</b>：按「確認」會記下來，之後抽到那個動作時提醒你，不會自動改做法。整週最多一個動作進階，測試週不進階。不是醫療建議。</p>
+        <p id="trProgInfo" class="tr-info-line">每週一個區塊：依當週完成度、RPE、足底疼痛、各動作穩不穩、隔天恢復與 W1／W4 測試產生。<b>只是建議</b>，這一期的菜單內容固定，按「確認」只會記下來當之後的參考，不會自動改劑量。完成率高不會單獨觸發進階；一次只調一個變因。不是醫療建議。</p>
         <div id="trProg"></div>
       </section>
 
@@ -277,6 +281,7 @@
       <!-- 成果測試 -->
       <section id="trTestsCard" class="card hidden" data-tab="tests">
         <h2 id="trTestsTitle">成果測試</h2>
+        <p id="trTestsHint" class="tr-info-line hidden"></p>
         <div id="trTestTable"></div>
         <div id="trTestsSub" class="tr-sub">比較</div>
         <div id="trTestCharts" class="tr-test-figs"></div>
@@ -312,6 +317,9 @@
       </section>
 
       <!-- 身體（InBody 四肢分段） -->
+      <!-- 新制：每 4 週檢討主項 -->
+      <section id="trMainsCard" class="card hidden" data-tab="tests"></section>
+
       <section id="trBodyCard" class="card hidden" data-tab="body">
         <h2>身體：四肢分段</h2>
         <div id="trBodyPick" class="tr-body-pick"></div>
@@ -482,16 +490,16 @@
     </div>
   </div>
 
-  <script src="shared.js?v=20270101012305"></script>
-  <script src="training-library.js?v=20270101012305"></script>
-  <script src="training-logic.js?v=20270101012305"></script>
-  <script src="training-draw.js?v=20270101012305"></script>
-  <script src="training-stats.js?v=20270101012305"></script>
-  <script src="training-svg.js?v=20270101012305"></script>
-  <script src="training-progress.js?v=20270101012305"></script>
-  <script src="training-player.js?v=20270101012305"></script>
-  <script src="training.js?v=20270101012305"></script>
-  <script src="training-flex.js?v=20270101012305"></script>
-  <script src="training-tools.js?v=20270101012305"></script>
+  <script src="shared.js?v=20270101013324"></script>
+  <script src="training-library.js?v=20270101013324"></script>
+  <script src="training-logic.js?v=20270101013324"></script>
+  <script src="training-draw.js?v=20270101013324"></script>
+  <script src="training-stats.js?v=20270101013324"></script>
+  <script src="training-svg.js?v=20270101013324"></script>
+  <script src="training-progress.js?v=20270101013324"></script>
+  <script src="training-player.js?v=20270101013324"></script>
+  <script src="training.js?v=20270101013324"></script>
+  <script src="training-flex.js?v=20270101013324"></script>
+  <script src="training-tools.js?v=20270101013324"></script>
 </body>
 </html>

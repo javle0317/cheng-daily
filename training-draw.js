@@ -52,6 +52,20 @@ function flexWeight(id, history, date) {
   return w;
 }
 
+// 一段期間內每個動作做了幾次、穩不穩各幾次（檢討主項用；沒做的不算，做了沒記的只算次數）
+function flexExerciseRecord(sessions, programId, from, to) {
+  const out = {};
+  (sessions || []).filter(s => s.programId === programId && String(s.date) >= from && String(s.date) <= to && FLEX_HOME_DONE.includes(s.status)).forEach(s => {
+    const plan = flexJson(s.plannedJson), actual = flexJson(s.actualJson), marks = (actual && actual.items) || {};
+    ((plan && plan.items) || []).filter(i => i.part === "main" && !(marks[i.id] && marks[i.id].skipped)).forEach(i => {
+      const r = out[i.id] = out[i.id] || { done: 0, stable: 0, ok: 0, unstable: 0 }, q = marks[i.id] && marks[i.id].quality;
+      r.done++;
+      if (q === "stable" || q === "ok" || q === "unstable") r[q]++;
+    });
+  });
+  return out;
+}
+
 // ---- 足部負荷與側向的上限 ----
 function flexLimits(category, choice) {
   const m = TRAINING_FLEX_MENU[category], n = FLEX_RULES.count[choice];
