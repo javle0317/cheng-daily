@@ -139,10 +139,11 @@ function trainingTestComparison(tests, programId, weeks) {
 }
 
 // ====== 新制：每週統計、跨期測試 ======
-// 一次開 52 週，圖只看到 lastWeek 為止的 8 週：回傳可以直接丟給上面那些圖表函式的「小計畫」
-function flexStatsWindow(program, lastWeek, size = 8) {
+// 一次開 52 週，圖只看到 lastWeek 為止的 8 週：回傳可以直接丟給上面那些圖表函式的「小計畫」。
+// 進行中不滿 8 週時後面留空；ended（已結束的計畫）就停在 lastWeek，不畫沒練的週。
+function flexStatsWindow(program, lastWeek, ended = false, size = 8) {
   const total = Number(program.weeks) || 52, first = Math.max(1, Math.min(lastWeek, total) - size + 1);
-  return { ...program, startDate: trDateAdd(String(program.startDate), (first - 1) * 7), weeks: Math.min(size, total - first + 1), weekOffset: first - 1 };
+  return { ...program, startDate: trDateAdd(String(program.startDate), (first - 1) * 7), weeks: Math.min(size, (ended ? Math.min(lastWeek, total) : total) - first + 1), weekOffset: first - 1 };
 }
 // 每週：居家次數、各大項次數、打球次數、RPE 超過大項上限幾次、足底疼痛最高（沒記＝null，不是 0）
 function flexStatRows(win, sessions, today) {
@@ -164,7 +165,8 @@ function flexStatRows(win, sessions, today) {
 function trainingTestSeries(tests, programs, programId, upto) {
   const cur = (programs || []).find(p => p.id === programId);
   if (!cur) return [];
-  const ids = programs.filter(p => String(p.startDate) <= String(cur.startDate)).map(p => p.id);
+  // 更早的計畫：開始日比較早；同一天開始的看建立順序（Sheet 由上到下）
+  const at = programs.indexOf(cur), ids = programs.filter((p, i) => String(p.startDate) < String(cur.startDate) || (String(p.startDate) === String(cur.startDate) && i <= at)).map(p => p.id);
   const rows = (tests || []).filter(r => ids.includes(r.programId) && trNum(r.value) !== null && (!upto || String(r.date) <= upto));
   const retired = PERFORMANCE_TESTS.filter(t => !FLEX_TESTS.some(x => x.key === t.key)).map(t => ({ ...t, retired: true }));
   return FLEX_TESTS.concat(retired).map(t => {
@@ -175,12 +177,14 @@ function trainingTestSeries(tests, programs, programId, upto) {
       const before = points.filter(p => p.programId !== programId);
       const base = before.length ? before[before.length - 1] : points[0] || null, latest = points[points.length - 1] || null;
       const comparable = base && latest && latest !== base;
-      const fields = comparable ? TR_TEST_COND[t.key] || [] : [];
+      const conds = TR_TEST_COND[t.key] || [], fields = comparable ? conds : [], filled = f => points.slice(-8).map(p => String(p.cond[f] || "")).filter(Boolean);
       return { side, label: side === "L" ? "左腳" : side === "R" ? "右腳" : "", points, base, latest,
         prev: points.length > 1 ? points[points.length - 2] : null,
         diff: comparable ? Math.round((latest.value - base.value) * 10) / 10 : null,
         differs: fields.filter(f => base.cond[f] && latest.cond[f] && String(base.cond[f]) !== String(latest.cond[f])).map(f => TR_COND_LABEL[f]),
-        missing: fields.filter(f => !base.cond[f] !== !latest.cond[f]).map(f => TR_COND_LABEL[f]) };
+        // 圖上那幾次（最近 8 次）之間的條件：有不同、有的沒記
+        mixed: conds.filter(f => new Set(filled(f)).size > 1).map(f => TR_COND_LABEL[f]),
+        missing: conds.filter(f => filled(f).length && filled(f).length < points.slice(-8).length).map(f => TR_COND_LABEL[f]) };
     });
     return { key: t.key, label: t.label, unit: t.unit, max: t.max || null, note: t.note || "", retired: !!t.retired, series };
   });
@@ -404,8 +408,8 @@ function trainingTestTrendChart(c) {
     });
   });
   const legend = c.series.length > 1 ? trsLegend([[`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--series-systolic)" stroke-width="2"/><circle cx="10" cy="7" r="4.2" fill="var(--series-systolic)"/>`, "左腳"], [`<line x1="0" y1="7" x2="20" y2="7" stroke="var(--brass)" stroke-width="2" stroke-dasharray="6 3"/><rect x="6" y="3" width="8" height="8" fill="var(--brass)"/>`, "右腳"]]) : "";
-  const differs = [...new Set(c.series.flatMap(sr => sr.differs))], missing = [...new Set(c.series.flatMap(sr => sr.missing))];
-  const warn = (differs.length ? `⚠ 測量條件不同（${differs.join("、")}），變化僅供參考。` : "") + (missing.length ? `有一次沒記${missing.join("、")}。` : "");
+  const differs = [...new Set(c.series.flatMap(sr => sr.differs))], mixed = [...new Set(c.series.flatMap(sr => sr.mixed))].filter(x => !differs.includes(x)), missing = [...new Set(c.series.flatMap(sr => sr.missing))];
+  const warn = (differs.length ? `⚠ 測量條件不同（${differs.join("、")}），變化僅供參考。` : "") + (mixed.length ? `⚠ 中間有幾次條件不同（${mixed.join("、")}），趨勢僅供參考。` : "") + (missing.length ? `有幾次沒記${missing.join("、")}。` : "");
   return `<figure class="tr-test-fig"><figcaption class="tr-fig-title">${escapeHtml(c.label)}${c.retired ? "（停測）" : ""}<span class="tr-unit">${escapeHtml(c.unit)}</span></figcaption>${trsSvg(W, H, `${c.label}：${c.series.map(sr => sr.label + sr.points.map(p => `${fmtDayShort(p.date)} ${p.value}`).join("、")).join("；")}`, s)}${legend}${warn ? `<p class="tr-info-line">${escapeHtml(warn)}</p>` : ""}</figure>`;
 }
 

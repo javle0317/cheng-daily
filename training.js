@@ -23,8 +23,7 @@ tr.pw = { offset: null, sel: null, open: null }; // 安排打球日：0 這週�
 function applyTraining(data) {
   ["programs", "overrides", "sessions", "tests", "reactions", "progressions", "picks", "mains", "sleep", "exercise", "bp"].forEach(k => { if (data && data[k]) tr[k] = data[k]; });
   tr.program = (tr.viewId && tr.programs.find(p => p.id === tr.viewId)) || activeTrainingProgram(tr.programs);
-  if (!data) return; // 只是切去看以前的紀錄再回來：還沒存的排週留著
-  if (typeof resetFlexWeek === "function") resetFlexWeek();
+  if (!data) return; // 只是切去看以前的紀錄再回來
   tr.pw.sel = null; // 資料變了：安排打球日的勾選重新從資料帶
 }
 // 這天逐步模式的結果作廢：連帶回表單的分鐘一起清掉，不然會留在新菜單上
@@ -35,7 +34,7 @@ function dropActual(ds) {
 }
 // 結束或開始一份計畫：還沒存的評估、逐步結果、表單都不帶到另一份計畫
 function clearDayInputs() {
-  tr.ready = {}; tr.actual = {}; tr.marks = {}; tr.localDraw = {}; tr.mainsEdit = {}; tr.editing = false;
+  tr.ready = {}; tr.actual = {}; tr.marks = {}; tr.localDraw = {}; tr.mainsEdit = {}; resetFlexWeek(); tr.editing = false;
   $t("trRecordForm").dataset.date = "";
 }
 
@@ -980,7 +979,7 @@ function renderDashboard() {
   $t("trDashRpeSub").textContent = flex ? "RPE（自覺強度）" : "八週 RPE（自覺強度）";
   $t("trDashCat").classList.toggle("hidden", flex);
   $t("trFlexStats").classList.toggle("hidden", !flex);
-  const p = flex ? flexStatsWindow(tr.program, flexLastWeek()) : tr.program; // 新制只畫到這週為止的 8 週
+  const p = flex ? flexStatsWindow(tr.program, flexLastWeek(), !!tr.viewId) : tr.program; // 新制只畫到這週為止的 8 週
   if (flex) renderFlexStats(p);
   const rpe = trainingRpeChart(p, trainingRpePoints(p, tr.sessions));
   $t("trChartRpe").innerHTML = rpe.svg + rpe.legend

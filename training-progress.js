@@ -218,7 +218,8 @@ function progressionHintText(row, currentWeek) {
 // ====== 新制（自選大項）的進階建議 ======
 // 不看完成率（沒排不算缺課）。動作要 Progress，下面全部成立：
 // - 最近 28 天內、上次確認進階之後，最近 2 次都「穩」；減量或做簡單版的那次不算，因為那不是原本的做法。
-// - 那 2 次都有記 RPE 且沒超過大項上限、有記足底疼痛且 < 3、隔天沒有恢復不好；剛做完的今天先不判斷。
+// - 那 2 次都有記 RPE 且沒超過大項上限、有記足底疼痛且 < 3、隔天沒有恢復不好的紀錄（隔天沒記不擋，但會提醒自己確認）；剛做完的今天先不判斷。
+// - 做了沒勾穩不穩也算一次，不能跳過去用更早的「穩」。
 // - 這週不是測試週、居家至少做 2 次、RPE 沒超過上限、足底有記且 < 3、起床沒有比平常痛、隔天恢復正常、最近一次測試沒有 2 項以上退步。
 // - 這週沒有動作要先降階；整週最多一個動作進階，主項優先。
 const PG_FLEX_DAYS = 28;
@@ -229,10 +230,10 @@ function suggestFlexProgression({ program, programs, sessions, tests, progressio
   const capOf = s => (TRAINING_FLEX_MENU[s.templateId] ? TRAINING_FLEX_MENU[s.templateId].rpeCap : null);
   const isOver = s => capOf(s) !== null && trNum(s.rpe) !== null && trNum(s.rpe) > capOf(s);
   const home = wk.filter(s => PG_HOME_DONE.includes(s.status) && TRAINING_FLEX_MENU[s.templateId]);
-  const rpeOver = home.filter(isOver).length, testWeek = (week - 1) % TRAINING_FLEX_BLOCK === 0, blockStart = week - (week - 1) % TRAINING_FLEX_BLOCK;
-  // 這 4 週的測試跟前一次比
+  const rpeOver = home.filter(isOver).length, testWeek = (week - 1) % TRAINING_FLEX_BLOCK === 0;
+  // 每項最近一次測試跟前一次比；漏測一次不會讓已知的退步消失
   const testDrops = trainingTestSeries(tests, programs || [program], program.id, end).filter(t => !t.retired).flatMap(t => t.series)
-    .filter(s => s.prev && s.latest.programId === program.id && s.latest.week >= blockStart && s.latest.value < s.prev.value).length;
+    .filter(s => s.prev && s.latest.programId === program.id && s.latest.value < s.prev.value).length;
   const { state: weekState, reasons: weekReasons } = pgWeekState(sig);
 
   const blockers = [];
@@ -251,11 +252,14 @@ function suggestFlexProgression({ program, programs, sessions, tests, progressio
   all.filter(s => PG_HOME_DONE.includes(s.status) && String(s.date) >= from && String(s.date) <= end).sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(s => {
     const a = trParseJson(s.actualJson), plan = trParseJson(s.plannedJson), planned = Object.fromEntries(((plan && plan.items) || []).map(i => [i.id, i]));
     const pains = [trNum(s.painMorning), trNum(s.painBefore), trNum(s.painAfter)].filter(v => v !== null);
-    Object.entries((a && a.items) || {}).forEach(([id, v]) => {
-      if (!EXERCISES[id] || (!v.skipped && !v.quality)) return; // 做了沒勾穩不穩，不算一次
+    const marks = (a && a.items) || {}, ids = new Set(((plan && plan.items) || []).filter(i => i.part === "main").map(i => i.id).concat(Object.keys(marks)));
+    const nextKnown = all.some(n => String(n.date) === trDateAdd(String(s.date), 1));
+    ids.forEach(id => {
+      if (!EXERCISES[id]) return;
+      const v = marks[id] || {}; // 做了沒勾穩不穩：q 是空的，照樣佔一次，不能跳過去用更早的「穩」
       const why = s.choice === "reduced" || s.status !== "completed" ? "減量" : planned[id] && planned[id].easy ? "簡單版" : trNum(s.rpe) === null ? "沒記 RPE" : isOver(s) ? "RPE 超過上限"
         : !pains.length ? "沒記足底疼痛" : Math.max(...pains) >= 3 ? "足底疼痛 3 以上" : sig.poorNext(s) ? "隔天恢復不好" : String(s.date) >= today ? "今天剛做完，明天再看" : "";
-      (samples[id] = samples[id] || []).push({ week: weekOf(String(s.date)), q: v.skipped ? "skipped" : v.quality, why });
+      (samples[id] = samples[id] || []).push({ week: weekOf(String(s.date)), q: v.skipped ? "skipped" : v.quality || "", why, nextKnown });
     });
   });
   const confirmedP = (progressions || []).filter(r => r.programId === program.id && r.scope === "exercise" && r.state === "Progress");
@@ -263,15 +267,17 @@ function suggestFlexProgression({ program, programs, sessions, tests, progressio
   const already = confirmedP.filter(r => Number(r.weekIndex) === week).map(r => r.targetId); // 這週已經確認過進階的，不再建議第二個
   const block = Math.floor((week - 1) / TRAINING_FLEX_BLOCK) + 1;
   const mainIds = new Set(Object.keys(TRAINING_FLEX_MENU).flatMap(c => flexMains(mains, program.id, block, c)));
-  const order = Object.keys(EXERCISES).filter(id => (samples[id] || []).some(x => x.week === week && x.q !== "skipped") && (EXERCISES[id].progression || EXERCISES[id].regression))
+  const order = Object.keys(EXERCISES).filter(id => (samples[id] || []).some(x => x.week === week && x.q && x.q !== "skipped") && (EXERCISES[id].progression || EXERCISES[id].regression))
     .sort((a, b) => (mainIds.has(b) ? 1 : 0) - (mainIds.has(a) ? 1 : 0));
   const name = id => EXERCISES[id].nameZh, exItems = {}, cand = [], regress = [];
   order.forEach(id => {
     const e = EXERCISES[id], arr = samples[id].filter(x => x.week > lastProg(id)), did = arr.filter(x => x.q !== "skipped"), last2 = did.slice(-2);
+    const rated = did.filter(x => x.q), bad2 = rated.slice(-2); // 降階只看有勾的，沒勾不會讓「不穩」消失
     const it = exItems[id] = { scope: "exercise", targetId: id, state: "Maintain", reasons: [], change: "" };
-    if (last2.length === 2 && last2.every(x => x.q === "unstable")) { it.state = "Regress"; it.reasons.push("最近 2 次都「不穩」"); it.change = e.regression || "降低難度（減少次數、阻力或幅度）"; regress.push(id); }
-    else if (did.length && did[did.length - 1].q === "unstable") it.reasons.push("最近一次不穩，先維持");
+    if (bad2.length === 2 && bad2.every(x => x.q === "unstable")) { it.state = "Regress"; it.reasons.push("最近 2 次都「不穩」"); it.change = e.regression || "降低難度（減少次數、阻力或幅度）"; regress.push(id); }
+    else if (rated.length && rated[rated.length - 1].q === "unstable") it.reasons.push("最近一次不穩，先維持");
     else if (did.length < PG_MIN_SAMPLES) it.reasons.push(`最近 ${PG_FLEX_DAYS} 天記到 ${did.length} 次（至少 ${PG_MIN_SAMPLES} 次）`);
+    else if (last2.some(x => !x.q)) it.reasons.push("最近 2 次裡有一次沒勾穩不穩，還不能判斷");
     else if (!last2.every(x => x.q === "stable")) it.reasons.push("最近 2 次要都「穩」才進階");
     else if (last2.some(x => x.why)) it.reasons.push(`最近 2 次都「穩」，但有一次不能算：${[...new Set(last2.map(x => x.why).filter(Boolean))].join("、")}`);
     else if (!e.progression) it.reasons.push("最近 2 次都「穩」，但這個動作沒有進階步驟");
@@ -283,7 +289,8 @@ function suggestFlexProgression({ program, programs, sessions, tests, progressio
     const it = exItems[id];
     if (id === chosen) {
       it.state = "Progress"; it.change = pgFirstStep(EXERCISES[id].progression);
-      it.reasons.push("最近 2 次都「穩」，RPE 沒超過上限、足底疼痛 < 3、隔天恢復正常", "一次只調一個變因：這週只進階這一項");
+      it.reasons.push("最近 2 次都「穩」，RPE 沒超過上限、足底疼痛 < 3、隔天沒有恢復不好的紀錄", "一次只調一個變因：這週只進階這一項");
+      if (samples[id].filter(x => x.q !== "skipped").slice(-2).some(x => !x.nextKnown)) it.reasons.push("有一次隔天沒記錄：確認那天沒有比較痛再進階");
     } else it.reasons.push(`最近 2 次都「穩」，但${blockers.length || weekState ? "整週不進階（原因見上方）" : regress.length ? `${regress.map(name).join("、")}要先降階，這週不進階` : `一次只調一個，這週先進階${chosen ? name(chosen) : already.map(id2 => (EXERCISES[id2] ? name(id2) : id2)).join("、")}`}`);
   });
 

@@ -1658,7 +1658,9 @@ console.log("訓練新制：統計、跨期測試、進階建議、主項");
   // 每週統計與圖的範圍
   const win = F.flexStatsWindow(P, 10), rows = F.flexStatRows(win, [S(at(10, 0), "LEG", {}, { rpe: 7 }), S(at(10, 1), "LEG", {}, { painBefore: "" }), S(at(10, 2), "CARDIO", {}, { rpe: 4, painAfter: 2, pickleJson: '{"minutes":60}' }), S(at(10, 3), "CORE", {}, { status: "skipped", painBefore: 4 }), S(at(1, 0), "LEG", {})], at(10, 6));
   const last = rows[rows.length - 1];
-  check("新制統計：只看最近 8 週（W3–W10），標籤仍是第幾週；開始不滿 8 週從 W1 起", win.startDate === at(3, 0) && win.weeks === 8 && rows[0].week === 3 && last.week === 10 && F.flexStatsWindow(P, 2).weekOffset === 0);
+  check("新制統計：只看最近 8 週（W3–W10），標籤仍是第幾週；開始不滿 8 週從 W1 起", win.startDate === at(3, 0) && win.weeks === 8 && rows[0].week === 3 && last.week === 10 && F.flexStatsWindow(P, 2).weekOffset === 0 && F.flexStatsWindow(P, 2).weeks === 8);
+  const endWin = F.flexStatsWindow(P, 2, true);
+  check("新制統計：已結束的計畫停在最後一週，不列後面沒練的週", endWin.weeks === 2 && F.flexStatRows(endWin, [], at(20, 0)).map(r => r.week).join() === "1,2" && F.flexStatsWindow(P, 10, true).weeks === 8);
   check("新制統計：居家次數、各大項、打球、超過上限；略過不算次數但疼痛要算；沒記疼痛是空不是 0", last.home === 3 && last.cats.LEG === 2 && last.cats.CARDIO === 1 && !last.cats.CORE && last.balls === 1 && last.over === 1 && last.painMax === 4 && rows[0].painMax === null && rows[0].home === 0, last);
   check("新制統計：還沒到的週不列", F.flexStatRows(F.flexStatsWindow(P, 2), [], at(2, 3)).length === 2);
   const pts = F.trainingRpePoints(win, [S(at(10, 0), "CARDIO", {}, { rpe: 5 }), S(at(10, 1), "LEG", {}, { rpe: 6 })]);
@@ -1671,6 +1673,10 @@ console.log("訓練新制：統計、跨期測試、進階建議、主項");
   const cs = one(ser(), "chairStand"), cc = one(ser(), "crossCatch"), wc = one(ser(), "wallCatch");
   check("跨期測試：基準是第一期最後一次（W8），依日期接到新制；條件不同會標", cs.points.map(p => p.value).join() === "10,14,16" && cs.base.value === 14 && cs.diff === 2 && cs.differs.join() === "鞋子", cs);
   check("跨期測試：W8 沒測就用更早那次；只有基準時不算變化；新項目拿第一次當基準", wc.base.value === 9 && wc.diff === null && cc.base.value === 8 && cc.diff === -1 && one(ser(), "singleLeg", "L").base === null);
+  const twin = { ...P, id: "f2" }, same = [T("f1", 1, at(1, 1), "chairStand", 10), T("f2", 1, at(1, 2), "chairStand", 20)], tw = id => F.trainingTestSeries(same, [P, twin], id).find(t => t.key === "chairStand").series[0];
+  check("跨期測試：同一天開始的兩份計畫看建立順序，前一份看不到後一份的測試", tw("f1").points.length === 1 && tw("f1").base.value === 10 && tw("f2").base.value === 10 && tw("f2").diff === 10);
+  const aba = ser({ tests: ["A", "B", "A"].map((shoes, i) => T("f1", 1 + i * 4, at(1 + i * 4, 1), "chairStand", 10 + i, "", { shoes })) }).find(t => t.key === "chairStand");
+  check("跨期測試：頭尾條件一樣、中間不同也要在圖上標", aba.series[0].differs.length === 0 && aba.series[0].mixed.join() === "鞋子" && F.trainingTestTrendChart(aba).includes("中間有幾次條件不同"));
   check("跨期測試：雙球換手停測但舊數字還在；看第一期時不會混進後來的資料", ser().find(t => t.key === "twoBall").retired && one(ser(), "twoBall").points.length === 1 && one(ser({ id: "p1" }), "chairStand").points.length === 2 && one(ser({ upto: "2027-02-10" }), "chairStand").latest.value === 14);
   check("跨期測試：前端項目後端都收、單位一致；第一期的測試項目不變", g("FLEX_TESTS").every(t => be.TRAINING_TEST_KEYS[t.key] === t.unit) && g("PERFORMANCE_TESTS").length === 5 && !g("FLEX_TESTS").some(t => t.key === "twoBall"));
   check("跨期測試：圖畫得出來、沒測過的項目不畫", F.trainingTestTrendChart(ser().find(t => t.key === "chairStand")).includes("<svg") && F.trainingTestTrendChart(ser().find(t => t.key === "singleLeg")) === "");
@@ -1682,7 +1688,15 @@ console.log("訓練新制：統計、跨期測試、進階建議、主項");
   const mod = (i, o) => { const a = good(); a[i] = { ...a[i], ...o }; return a; };
   const base = run(good());
   check("新制進階：條件都符合才建議，只給第一步", prog(base) === "A1" && base.state === "Progress" && base.items.find(i => i.targetId === "A1").change === F.pgFirstStep(EX.A1.progression) && base.items.find(i => i.targetId === "LEG").state === "Progress", base);
+  const later = o => run([...good(), S(at(3, 4), "LEG", { A1: "stable" }, { actualJson: "", ...o })]);
+  const drop2 = [T("p1", 8, "2027-01-28", "chairStand", 14), T("p1", 8, "2027-01-28", "wallCatch", 14), T("f1", 1, at(1, 1), "chairStand", 12), T("f1", 1, at(1, 1), "wallCatch", 12)];
+  const why = (r, id) => r.items.find(i => i.targetId === id).reasons.join();
+  check("新制進階：隔天沒記錄不說恢復正常，並提醒自己確認；隔天有記錄就不提醒", !why(base, "A1").includes("恢復正常") && why(base, "A1").includes("隔天沒記錄")
+    && (() => { const r = run([...good(), S(at(2, 2), "CORE", {}), S(at(3, 2), "CORE", {})]); return prog(r) === "A1" && !why(r, "A1").includes("隔天沒記錄"); })());
+  check("新制進階：不穩之後沒勾，不會讓降階消失", run([S(at(2, 1), "LEG", { A1: "unstable" }), S(at(3, 1), "LEG", { A1: "unstable" }), good()[2], S(at(3, 4), "LEG", { A1: "stable" }, { actualJson: "" })]).items.find(i => i.targetId === "A1").state === "Regress");
   const bad = {
+    "最近一次沒勾": later({}), "最近一次減量又沒勾": later({ choice: "reduced", status: "reduced" }), "最近一次沒勾也沒記 RPE": later({ rpe: "" }),
+    "上一段測試退步、這段漏測": run([S(at(5, 1), "LEG", { A1: "stable" }), S(at(6, 1), "LEG", { A1: "stable" }), S(at(6, 3), "CORE", { K1: "ok" })], { week: 6, today: at(6, 6), tests: drop2 }),
     "只有一次穩": run(good().slice(1)), "其中一次普通": run([S(at(2, 1), "LEG", { A1: "ok" }), ...good().slice(1)]), "最近一次不穩": run([good()[0], S(at(3, 1), "LEG", { A1: "unstable" }), good()[2]]),
     "超過 28 天": run([S(at(2, 1), "LEG", { A1: "stable" }), S(at(7, 1), "LEG", { A1: "stable" }), S(at(7, 3), "CORE", { K1: "ok" })], { week: 7, today: at(7, 6) }),
     "其中一次減量": run(mod(0, { choice: "reduced", status: "reduced" })), "其中一次簡單版": run([S(at(2, 1), "LEG", { A1: "stable" }, { easy: true }), ...good().slice(1)]),
@@ -1693,17 +1707,17 @@ console.log("訓練新制：統計、跨期測試、進階建議、主項");
     "這週有動作要降階": run([...good(), S(at(2, 4), "POWER", { B1: "unstable" }), S(at(3, 5), "POWER", { B1: "unstable" })]),
     "這週跳過": run([...good().slice(0, 1), S(at(2, 4), "LEG", { A1: "stable" }), S(at(3, 1), "LEG", { A1: "skip" }), good()[2]]),
     "測試週": run([S(at(4, 1), "LEG", { A1: "stable" }), S(at(5, 1), "LEG", { A1: "stable" }), S(at(5, 3), "CORE", { K1: "ok" })], { week: 5, today: at(5, 6) }),
-    "測試兩項退步": run(good(), { tests: [T("p1", 8, "2027-01-28", "chairStand", 14), T("p1", 8, "2027-01-28", "wallCatch", 14), T("f1", 1, at(1, 1), "chairStand", 12), T("f1", 1, at(1, 1), "wallCatch", 12)] }),
+    "測試兩項退步": run(good(), { tests: drop2 }),
     "別的計畫的紀錄": run(good().map((s, i) => (i ? s : { ...s, programId: "p1" }))),
   };
-  const leak = Object.keys(bad).filter(k => prog(bad[k]) !== "");
+  const leak = Object.keys(bad).filter(k => bad[k].state === "Progress" || bad[k].items.some(i => i.state === "Progress")); // 整週、大項、動作都不能是進階
   check(`新制進階：${Object.keys(bad).length} 種情況各自都不會建議進階`, leak.length === 0, leak);
   check("新制進階：警訊→先休息、兩次不穩→降階並擋下整週", bad["有警訊"].state === "Rest" && bad["這週有動作要降階"].items.find(i => i.targetId === "B1").state === "Regress" && run(mod(2, { painBefore: 5 })).state === "Rest");
   const many = [S(at(2, 1), "LEG", { D2: "stable", A3: "stable", D3: "stable" }), S(at(3, 1), "LEG", { D2: "stable", A3: "stable", D3: "stable" }), good()[2]];
   const conf = (id, w) => ({ programId: "f1", weekIndex: w, scope: "exercise", targetId: id, state: "Progress" });
   check("新制進階：多個符合時只選一個、主項優先（換了主項跟著換）", prog(run(many)) === "D3" && prog(run(many, { mains: [{ programId: "f1", block: 1, category: "LEG", exerciseIds: "A3,A1" }] })) === "A3");
   check("新制進階：這週已確認過就不再選別的；確認後要重新累積 2 次", prog(run(many, { progressions: [conf("A3", 3)] })) === "A3" && prog(run(many, { progressions: [conf("B1", 3)] })) === "" && prog(run(good(), { progressions: [conf("A1", 2)] })) === "");
-  check("新制進階：建議的格式後端都收（大項代號、動作代號、狀態）", base.items.every(i => ["template", "exercise"].includes(i.scope) && (i.scope === "exercise" || be.TRAINING_FLEX_CATEGORIES_[i.targetId]) && be.PROGRESSION_STATES.includes(i.state)));
+  check("新制進階：建議的格式後端都收（大項代號、動作代號、狀態）", base.items.every(i => ["template", "exercise"].includes(i.scope) && (i.scope === "exercise" ? /^[A-Za-z0-9_]{1,20}$/.test(i.targetId) : be.TRAINING_FLEX_CATEGORIES_[i.targetId]) && be.PROGRESSION_STATES.includes(i.state)));
 
   // 主項：任兩個都抽得滿
   const short = [];

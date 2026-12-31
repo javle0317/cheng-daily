@@ -4,8 +4,9 @@ tr.marks = {};      // 沒用逐步模式時逐項勾的「穩不穩」，還沒
 tr.localDraw = {};  // 這天已有「休息／停止」紀錄後又改成要練：抽到的動作先留在這台，存紀錄時一起存
 tr.fw = { offset: null, edits: {} }; // 排一週：0 這週／1 下週；edits＝還沒存的 { [date]: { category, pickle } }
 
-tr.mainsEdit = {};  // 換主項還沒存的選擇：{ 大項: [id, id] }
+tr.mainsEdit = {};  // 換主項還沒存的選擇：{ 大項: { block, ids: [id, id] } }
 
+// 還沒存的排週：只在存好那週、換週、換計畫時清；存別的東西（紀錄、主項…）不能動到它
 function resetFlexWeek() { tr.fw.edits = {}; }
 function clearFlexDay(ds) { delete tr.marks[ds]; delete tr.localDraw[ds]; }
 function pickOn(ds) { return tr.picks.find(p => p.programId === tr.program.id && String(p.date) === ds) || null; }
@@ -56,6 +57,7 @@ $t("trFlexPickCard").addEventListener("click", async e => {
   await withRowLock($t("trFlexPickCard"), async () => {
     try {
       const data = await trWrite("setTrainingPicks", { programId: tr.program.id, items: JSON.stringify([{ date: ds, category, pickle }]) });
+      delete tr.fw.edits[ds]; // 這天剛在這裡改過，以這次為準
       if (category !== day.templateId) { dropActual(ds); clearFlexDay(ds); }
       applyTraining(data);
     } catch (err) { showToast("沒改成：" + err.message, { error: true }); }
@@ -210,7 +212,10 @@ function flexWeekDates(offset) {
   return pickleWeekDates(tr.program, trDateAdd(base, offset * 7));
 }
 function flexWeekRows(dates) {
-  return dates.map(d => { const day = dayOn(d), e = tr.fw.edits[d]; return { date: d, day, category: e ? e.category : day.templateId, pickle: e ? e.pickle : day.pickle }; });
+  return dates.map(d => {
+    const day = dayOn(d), e = tr.fw.edits[d], lock = flexDayLock({ date: d, day, session: sessionOn(d), today: todayStr() }); // 編輯後才鎖住的日子（例如剛記錄）以存好的為準
+    return { date: d, day, category: e && !lock.cat ? e.category : day.templateId, pickle: e && !lock.ball ? e.pickle : day.pickle };
+  });
 }
 function flexWeekChanges(rows) { return rows.filter(r => r.category !== r.day.templateId || r.pickle !== r.day.pickle); }
 function renderFlexWeek() {
@@ -271,6 +276,7 @@ $t("trFlexWeekCard").addEventListener("submit", async e => {
     const data = await trWrite("setTrainingPicks", { programId: tr.program.id, items: JSON.stringify(changes.map(c => ({ date: c.date, category: c.category, pickle: c.pickle }))) });
     changes.filter(c => c.category !== c.day.templateId).forEach(c => { dropActual(c.date); clearFlexDay(c.date); });
     applyTraining(data);
+    resetFlexWeek();
     render();
     showToast("這週排好了");
   } catch (err) {
@@ -342,17 +348,21 @@ function renderFlexTests() {
 }
 
 // ====== 換主項：每 4 週檢討一次 ======
+// 現在是第幾段；還沒開始＝第 1 段；52 週都過了＝0（不能換）
+function mainsBlock() { const day = dayOn(todayStr()); return day ? day.block : todayStr() < String(tr.program.startDate) ? 1 : 0; }
 function renderMains() {
   const card = $t("trMainsCard"), t = todayStr();
-  if (tr.viewId) { card.classList.add("hidden"); return; }
-  card.classList.remove("hidden");
-  const day = dayOn(t), block = day ? day.block : 1, start = trDateAdd(String(tr.program.startDate), (block - 1) * TRAINING_FLEX_BLOCK * 7);
+  const day = dayOn(t), block = mainsBlock();
+  card.classList.toggle("hidden", !!tr.viewId || !block);
+  if (tr.viewId || !block) return;
+  Object.keys(tr.mainsEdit).forEach(c => { if (tr.mainsEdit[c].block !== block) delete tr.mainsEdit[c]; }); // 換到新的 4 週，上一段沒存的選擇作廢
+  const start = trDateAdd(String(tr.program.startDate), (block - 1) * TRAINING_FLEX_BLOCK * 7);
   const rec = flexExerciseRecord(tr.sessions, tr.program.id, trDateAdd(t, -27), t);
   const line = id => { const r = rec[id]; return `<li>${escapeHtml(EXERCISES[id].nameZh)}<span>${r ? `做 ${r.done} 次・穩 ${r.stable}・普通 ${r.ok}・不穩 ${r.unstable}` : "最近 4 週沒做"}</span></li>`; };
   card.innerHTML = `<h2>固定主項</h2>
     <p class="tr-info-line">${fmtDay(start)}～${fmtDay(trDateAdd(start, TRAINING_FLEX_BLOCK * 7 - 1))} 這 4 週，每次抽動作都會先放這 2 個。${day && day.testWeek ? "<b>這週是測試週，可以檢討要不要換。</b>" : ""}沒改就沿用。已經抽好的那天不受影響。</p>
     ${Object.keys(TRAINING_FLEX_MENU).filter(c => TRAINING_FLEX_MENU[c].mains.length).map(c => {
-      const saved = flexMains(tr.mains, tr.program.id, block, c), now = tr.mainsEdit[c] || saved, same = now[0] === now[1], changed = now.slice().sort().join() !== saved.slice().sort().join();
+      const saved = flexMains(tr.mains, tr.program.id, block, c), now = tr.mainsEdit[c] ? tr.mainsEdit[c].ids : saved, same = now[0] === now[1], changed = now.slice().sort().join() !== saved.slice().sort().join();
       const sel = i => `<select data-main="${c}|${i}" aria-label="${TRAINING_FLEX_LABEL[c]}主項 ${i + 1}">${TRAINING_FLEX_MENU[c].pool.map(id => `<option value="${id}"${id === now[i] ? " selected" : ""}>${escapeHtml(EXERCISES[id].nameZh)}</option>`).join("")}</select>`;
       return `<div class="tr-mains" data-mains="${c}"><div class="tr-sub">${TRAINING_FLEX_LABEL[c]}</div><div class="tr-mains-sel">${sel(0)}${sel(1)}</div>
         <ul class="tr-fx-saved">${[...new Set(now)].map(line).join("")}</ul>
@@ -361,21 +371,22 @@ function renderMains() {
 }
 $t("trMainsCard").addEventListener("change", e => {
   if (!e.target.dataset.main) return;
-  const [c, i] = e.target.dataset.main.split("|"), day = dayOn(todayStr());
-  const now = (tr.mainsEdit[c] || flexMains(tr.mains, tr.program.id, day ? day.block : 1, c)).slice();
-  now[Number(i)] = e.target.value; tr.mainsEdit[c] = now;
+  const [c, i] = e.target.dataset.main.split("|"), block = mainsBlock(), old = tr.mainsEdit[c];
+  const ids = (old && old.block === block ? old.ids : flexMains(tr.mains, tr.program.id, block, c)).slice();
+  ids[Number(i)] = e.target.value; tr.mainsEdit[c] = { block, ids };
   renderMains();
-  $t("trMainsCard").querySelector(`[data-main="${c}|${i}"]`).focus({ preventScroll: true });
+  $t("trMainsCard").querySelector(`[data-main="${c}|${i}"]`)?.focus({ preventScroll: true });
 });
 $t("trMainsCard").addEventListener("click", async e => {
   const undo = e.target.closest("[data-mains-undo]"), save = e.target.closest("[data-mains-save]");
   if (undo) { delete tr.mainsEdit[undo.dataset.mainsUndo]; renderMains(); return; }
   if (!save) return;
-  const c = save.dataset.mainsSave, day = dayOn(todayStr()), ids = tr.mainsEdit[c];
+  const c = save.dataset.mainsSave, edit = tr.mainsEdit[c];
+  if (!edit || edit.block !== mainsBlock()) { renderMains(); showToast("已經換到新的 4 週，請重新選主項", { error: true }); return; }
   let ok = false;
   await withRowLock($t("trMainsCard"), async () => {
     try {
-      applyTraining(await trWrite("setTrainingMains", { programId: tr.program.id, block: day ? day.block : 1, category: c, exerciseIds: ids.join(",") }));
+      applyTraining(await trWrite("setTrainingMains", { programId: tr.program.id, block: edit.block, category: c, exerciseIds: edit.ids.join(",") }));
       delete tr.mainsEdit[c]; ok = true;
     } catch (err) { showToast("沒換成：" + err.message, { error: true }); }
   });
