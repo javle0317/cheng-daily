@@ -33,6 +33,7 @@ repo 是公開的。真實的健康、訓練紀錄、裝潢報價（商家、金
   - 前後端都有：`CHALLENGE_HABIT_ID`、`HEALTH_HABIT_ID`（`app.js`）、`TRAINING_HABIT_ID`（`training-logic.js`）
   - 只在 `app.js`：`PRACTICE_HABIT_ID`、`LANG_HABIT_ID`；只在 `Code.gs`：`BODY_HABIT_ID`
 - **Discord Bot**：`discord-worker/worker.mjs` ↔ `Code.gs` 的 `dispatchBot_`；只認 `BOT_KEY`（不是 `PASSWORD`）。指令定義在 `scripts/register-discord-commands.mjs`。改了 Worker 要提醒 Dean 重新貼到 Cloudflare。使用者 ID、公開金鑰、Token 不進 repo。
+- **體組成欄位**：`Code.gs` 的 `INBODY_FIELDS`／`INBODY_SEGMENT_FIELDS` ↔ Worker 的 `BODY_GROUPS`（`/體組成` 截圖判讀）。沒把握就列為未讀到、一定要本人確認才寫入，不要改成自動寫入。
 - **旅遊同步 Google 行事曆**：Google 全天事件的結束日「不含」當天，要 +1／-1 換算。
 
 ## 健康

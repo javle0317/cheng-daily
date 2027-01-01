@@ -1159,7 +1159,7 @@ console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）
 }
 
 console.log("後端：Discord /行程（getBotSchedule）");
-check("Bot 新增也只認 BOT_KEY，密碼錯不取鎖", (() => { calls.locks = 0; return ["addBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep"].every(action => wpPost({ action, password: "secret", botKey: "bad" }).error === "unauthorized") && calls.locks === 0; })());
+check("Bot 新增也只認 BOT_KEY，密碼錯不取鎖", (() => { calls.locks = 0; return ["addBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep", "addBotBody", "getBotImageText"].every(action => wpPost({ action, password: "secret", botKey: "bad" }).error === "unauthorized") && calls.locks === 0; })());
 check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wpPost({ action: "getBotSchedule", password: "secret", date: "2026-12-28" }).error === "unauthorized" && wpPost({ action: "getBotSchedule", botKey: "bad" }).error === "unauthorized" && wpPost({ action: "getData", botKey: "secret" }).error === "unauthorized");
 {
   const sheets = {
@@ -1211,6 +1211,30 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
   sl({ bedtime: "23:00" });
   check("/睡眠：同一天再送只更新表單有的，精神／備註／沒打瞌睡保留；上床時間改了才清掉入睡時間", slept[1].quality === 4 && slept[1].cpap === "yes" && slept[1].energy === 6 && slept[1].note === "備註" && slept[1].nap === false && slept[1].sleepTime === "23:50" && slept[2].sleepTime === "" && slept[2].hours === 8, slept.slice(1));
   check("/睡眠：後端擋超過 16 小時與亂填的 CPAP、品質", [{ bedtime: "01:00", wakeTime: "18:00" }, { cpap: "maybe" }, { quality: "6" }].every(o => sl(o).ok === false) && slept.length === 3);
+  const body = [];
+  let past = [{ date: "2026-12-01", height: 160 }, { date: "2026-12-20", height: 170 }, { date: "2026-12-25", height: "" }];
+  ctx.getInBodyData = () => past;
+  ctx.addInBodyReading = o => body.push(o);
+  const bd = (values, date = "2027-01-05") => add({ action: "addBotBody", date, values });
+  const bdNew = bd({ weight: 72.3, fatTrunk: 8.1 });
+  check("/體組成：沿用最近一次的身高並算 BMI、沒給的欄位不帶、回覆不含數值", JSON.stringify(body[0]) === JSON.stringify({ date: "2027-01-05", weight: 72.3, fatTrunk: 8.1, height: 170, bmi: 25 }) && bdNew.data.messages.join() === "✅ 已登記 2027-01-05（二）體組成" && calls.locks === 1, body[0]);
+  check("/體組成：同一天已有紀錄 → 用那天的身高，回覆「已更新」", bd({ weight: 72.3 }, "2026-12-01").data.messages.join().includes("已更新") && body[1].height === 160);
+  past = [];
+  check("/體組成：從沒記過身高就不填身高與 BMI", bd({ weight: 72.3 }).ok && !("height" in body[2]) && !("bmi" in body[2]));
+  check("/體組成：後端擋沒有體重、負數、亂字與錯的日期", [[{ bodyFat: 20 }], [{ weight: -1 }], [{ weight: "abc" }], [{ weight: 70 }, "2027-02-30"]].every(a => bd(...a).ok === false) && body.length === 3);
+  const asked = [];
+  const annotation = { pages: [{ width: 900, blocks: [{ paragraphs: [{ words: [{ symbols: [{ text: "體" }, { text: "重" }], boundingBox: { vertices: [{ y: 10 }, { x: 60, y: 10 }, { x: 60, y: 40 }, { y: 40 }] } }] }] }] }] };
+  let code = 200;
+  ctx.Utilities = { ...gs.Utilities, base64Encode: () => "b64" };
+  ctx.UrlFetchApp = { fetchAll: reqs => { asked.push(reqs); return reqs.map(q => ({ getResponseCode: () => (q.url.includes("googleapis") ? code : 200), getContent: () => [1], getContentText: () => JSON.stringify({ responses: [{ fullTextAnnotation: annotation }] }) })); } };
+  const ocr = urls => add({ action: "getBotImageText", urls });
+  const cdn = "https://cdn.discordapp.com/ephemeral-attachments/1/2/a.png?ex=1";
+  const seen = ocr([cdn, cdn]);
+  check("圖片認字：一張一個請求、金鑰放標頭不放網址、省略的座標當 0、不取寫入鎖", JSON.stringify(seen.data.images) === JSON.stringify(Array(2).fill({ width: 900, words: [["體重", 0, 10, 60, 40]] })) && asked[1].length === 2 && asked[1][0].headers["X-Goog-Api-Key"] === "secret" && !asked[1][0].url.includes("secret") && calls.locks === 0, seen);
+  const before = asked.length;
+  check("圖片認字：只抓 Discord 的網址、張數 1～10", [["https://evil.test/a.png"], ["https://cdn.discordapp.com.evil.test/a.png"], [cdn, "http://localhost/"], [], Array(11).fill(cdn)].every(u => ocr(u).ok === false) && asked.length === before);
+  code = 403;
+  check("圖片認字：Google 拒絕 → 說明要檢查什麼，不含金鑰", ocr([cdn]).error.includes("VISION_KEY") && !ocr([cdn]).error.includes("secret"));
   const n = rows.length;
   check("Bot 新增：後端仍會擋錯誤的日期、時間、對象、空標題、結束早於開始", [
     { action: "addBotEvent", title: "x", date: "2027-02-30", owner: "me" }, { action: "addBotEvent", title: "x", date: "2027-01-05", time: "25:00", owner: "me" },
@@ -2458,6 +2482,48 @@ async function checkDiscordWorker() {
   const lateAgain = await send(dm("1", { type: 3, data: { custom_id: lateRetry.components[0].components[0].custom_id }, message: { embeds: lateRetry.embeds } }));
   check("後端擋下 → 說明原因，另附只有本人看得到的重送按鈕，內容全部帶回", late.sent.length === 3 && late.sent[1].body.content === "⚠️ 睡眠時數不合理" && !late.sent[1].body.embeds && late.sent[2].method === "POST" && lateRetry.flags === 64 && JSON.stringify(fieldsOf(lateAgain)) === JSON.stringify({ ...slValues }), late.sent);
   check("沒收到回應或密鑰不符時不附重送按鈕（可能已寫入，或重送也沒用）", (await send(dm("1", slSubmit(slValues)), { backend: "down" })).sent.length === 2 && (await send(dm("1", slSubmit(slValues)), { backend: { ok: false, error: "unauthorized" } })).sent.length === 2);
+  // 體組成截圖（數字都是假的）
+  const card = (col, row, name, value) => { const x = col ? 520 : 75, y = 300 + row * 300; return [[name, x + 65, y, x + 200, y + 32], ...(value === undefined ? [] : [[value, x, y + 65, x + 120, y + 110]])]; };
+  const shot = (...cards) => ({ width: 920, words: [["15:58", 90, 60, 200, 90], ...cards.flat()] });
+  const one = (...c) => w.parseBodyImages([shot(card(...c))]).values;
+  const shots = [
+    shot(card(0, 0, "體重", "70.5kg"), card(1, 0, "ご體脂率", "22.0%"), card(0, 1, "骨骼肌重", "30.1kg"), card(1, 1, "骨骼肌率", "42.7%"), card(0, 2, "標準體重", "65.0kg"), card(1, 2, "內臟脂肪", "8"), card(0, 3, "體脂肪量")),
+    shot(card(0, 0, "體脂肪量", "15.5kg"), card(1, 0, "去脂體重", "55.0kg"), card(0, 1, "扁軀幹肌肉量", "23.1kg"), card(1, 1, "%7右腿肌肉比率", "98.0%"), card(0, 2, "基礎代謝率", "1550kcal"), card(1, 2, "身體年齡", "40歲"), card(0, 3, "推測腰臀比", "0.9")),
+  ];
+  const wantBody = { weight: 70.5, bodyFat: 22, skeletalMuscle: 30.1, visceralFat: 8, fatMass: 15.5, muscleTrunk: 23.1, refLegR: 98, bmr: 1550, bodyAge: 40, whr: 0.9 };
+  const sorted = o => JSON.stringify(Object.entries(o).sort());
+  check("體組成判讀：圖示雜字黏在名稱前仍認得、相似名稱不混淆、被切掉的卡片略過、圖片順序不影響", [shots, [...shots].reverse()].every(x => sorted(w.parseBodyImages(x).values) === sorted(wantBody)), w.parseBodyImages(shots));
+  check("體組成判讀：沒把握就不採用（標準體重認錯字、左手肌肉量認錯字、漏小數點、單位不符、逗號）", [[0, 0, "標淮體重", "65.0kg"], [0, 0, "左于肌肉量", "3.3kg"], [0, 0, "體重", "705kg"], [0, 0, "推測腰臀比", "09"], [0, 0, "體脂肪量", "22.0%"], [0, 0, "體重", "70,5kg"]].every(c => Object.keys(one(...c)).length === 0));
+  const clash = w.parseBodyImages([shot(card(0, 0, "體重", "70.5kg")), shot(card(0, 0, "體重", "76.5kg"))]);
+  check("體組成判讀：兩張截圖數字不同 → 不採用並點名；字詞拆開也接得回來", clash.values.weight === undefined && clash.conflicts.join() === "體重" && w.parseBodyImages([{ width: 920, words: [["體", 140, 300, 170, 332], ["重", 172, 300, 200, 332], ["kg", 180, 378, 210, 408], ["70", 75, 365, 120, 410], [".5", 122, 365, 160, 410]] }]).values.weight === 70.5);
+  check("體組成核對：正常數值不提醒，對不起來才提醒", w.bodyWarnings({ weight: 70.5, bodyFat: 22, fatMass: 15.5, muscleMass: 52, muscleTrunk: 23 }).length === 0 && w.bodyWarnings({ weight: 70.5, bodyFat: 22, fatMass: 25.5, muscleMass: 82, fatTrunk: 30 }).length === 3);
+  const codeFields = [...be.INBODY_FIELDS, ...be.INBODY_SEGMENT_FIELDS].filter(f => !["height", "bmi"].includes(f));
+  const bodyCmd = { type: 2, data: { name: "體組成" } };
+  const bodyForm = await send(dm("1", bodyCmd));
+  check("/體組成：開表單，日期不預填、可一次選 10 張圖", bodyForm.json.type === 9 && bodyForm.json.data.components[0].component.value === undefined && bodyForm.json.data.components[1].component.type === 19 && bodyForm.json.data.components[1].component.max_values === 10);
+  const url = "https://cdn.discordapp.com/ephemeral-attachments/1/2/a.png";
+  const scanSubmit = date => ({ type: 5, data: { custom_id: "body|scan", resolved: { attachments: { 11: { url: url + "?1" }, 12: { url: url + "?2" } } }, components: [{ type: 18, component: { type: 4, custom_id: "date", value: date } }, { type: 18, component: { type: 19, custom_id: "images", values: ["11", "12"] } }] } });
+  const scan = (date, images = shots) => send(dm("1", scanSubmit(date)), { backend: { ok: true, data: { images } } });
+  const scanned = await scan("2026-12-30"), preview = scanned.sent[1].body;
+  const labels = p => p.components[0].components.map(b => b.label).join();
+  check("/體組成：送出 → 只給本人看，後端收到圖片網址；先列數值不寫入，未讀到的列出來", scanned.json.type === 5 && scanned.json.data.flags === 64 && scanned.sent.length === 2 && JSON.stringify(scanned.sent[0].body) === JSON.stringify({ action: "getBotImageText", urls: [url + "?1", url + "?2"], botKey: "k" }) && preview.embeds[0].title === "體組成 2026-12-30" && preview.embeds[0].fields[0].value.includes("體重：70.5") && preview.content.includes("未讀到") && preview.content.includes("蛋白質量") && labels(preview) === "確認登記,修改,取消", scanned.sent);
+  const bodyPress = (step, p = preview, opts) => send(dm("1", { type: 3, data: { custom_id: "body|" + step }, message: { embeds: p.embeds } }), opts);
+  const saved = await bodyPress("save");
+  check("/體組成：按確認 → 送出的就是畫面上的數值，完成後數值從訊息消失", saved.json.type === 6 && saved.sent[0].body.action === "addBotBody" && saved.sent[0].body.date === "2026-12-30" && sorted(saved.sent[0].body.values) === sorted(wantBody) && saved.sent[1].body.embeds.length === 0 && saved.sent[1].body.components.length === 0, saved.sent);
+  const editor = await bodyPress("edit"), editText = editor.json.data.components[1].component.value;
+  check("/體組成：修改表單列出全部 26 項，名稱與 Code.gs 的欄位一一對應", editText.split("\n").length === 26 && sorted(w.parseBodyLines(editText).values) === sorted(wantBody) && sorted(Object.keys(w.parseBodyLines(editText.replace(/^(\S+).*$/gm, "$1 1")).values)) === sorted(codeFields));
+  const edit = (date, values) => send(dm("1", { type: 5, data: { custom_id: "body|edited", components: [["date", date], ["values", values]].map(([k, value]) => ({ type: 18, component: { type: 4, custom_id: k, value } })) }, message: { embeds: preview.embeds } }));
+  const fixed = (await edit("2026-12-29", editText.replace("體重 70.5", "體重：71.2").replace("身體年齡 40", "身體年齡 四十") + "\n備註 1")).json;
+  check("/體組成：修改後重新核對，看不懂的那行不採用並點名，仍未寫入", fixed.type === 7 && fixed.data.embeds[0].title.endsWith("2026-12-29") && fixed.data.embeds[0].fields[0].value.includes("體重：71.2") && fixed.data.embeds[0].fields[0].value.includes("身體年齡：—") && fixed.data.content.includes("身體年齡 四十") && fixed.data.content.includes("備註 1"), fixed);
+  const noDate = (await scan("12/30")).sent[1].body, noWeight = (await edit("2026-12-30", "體脂率 22")).json.data;
+  check("/體組成：日期格式錯或沒有體重 → 沒有確認鈕，數值保留可修改", labels(noDate) === "修改,取消" && noDate.embeds[0].fields[0].value.includes("70.5") && labels(noWeight) === "修改,取消" && (await bodyPress("save", noDate)).sent.length === 0);
+  const empty = await scan("2026-12-30", [shot()]), noVision = await send(dm("1", scanSubmit("2026-12-30")), { backend: { ok: false, error: "Error: 還沒設定 VISION_KEY" } });
+  check("/體組成：不是體組成截圖、後端不能辨識 → 說明原因、沒有按鈕", empty.sent[1].body.content.includes("找不到體組成") && noVision.sent[1].body.content.includes("VISION_KEY") && !empty.sent[1].body.components && !noVision.sent[1].body.components);
+  check("/體組成：確認時沒收到回應 → 請人到健康頁看", (await bodyPress("save", preview, { backend: "down" })).sent[1].body.content.includes("健康頁"));
+  check("/體組成：取消 → 不碰後端，數值消失", (await bodyPress("cancel")).sent.length === 0 && (await bodyPress("cancel")).json.data.embeds.length === 0);
+  const bodyRefused = [];
+  for (const p of [bodyCmd, scanSubmit("2026-12-30"), ...["save", "edit"].map(x => ({ type: 3, data: { custom_id: "body|" + x }, message: { embeds: preview.embeds } }))]) { bodyRefused.push(await send(dm("2", p))); bodyRefused.push(await send(dm("1", { ...p, guild_id: "g" }))); }
+  check("/體組成：太太、或在伺服器裡 → 全部拒絕且不碰後端", bodyRefused.length === 8 && bodyRefused.every(x => x.json.type === 4 && x.json.data.flags === 64 && x.sent.length === 0));
   // 行程衝突：提示 → 按鈕 → 表單
   const cf = { id: "11111111-2222-3333-4444-555555555555", title: "看牙醫", date: "2027-01-05", time: "19:00", endTime: "20:00", recurring: false };
   const ask = async (conflicts, v = evForm) => (await submit("1", "event", v, { backend: { ok: true, data: { messages: ["⚠️ 衝突"], conflicts } } })).sent[1];

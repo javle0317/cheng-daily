@@ -75,6 +75,7 @@ export default {
           return Response.json({ type: 5 });
         }
         case "血壓": return blocked(FORMS.bp) || openForm("bp", bloodPressureDefaults());
+        case "體組成": return blocked(BODY) || openBodyUpload();
         case "睡眠": return blocked(FORMS.sleep) || openForm("sleep", { date: today });
       }
       return reply("還不支援這個指令");
@@ -95,6 +96,25 @@ export default {
       if (conflict.choice === "keep") return laterInPlace({ ...added, force: true });
       if (conflict.choice === "move") return openMoveForm(interaction.data.custom_id, conflict);
       return Response.json({ type: 7, data: { content: "已取消，沒有新增", embeds: [], components: [] } });
+    }
+
+    if ([3, 5].includes(interaction.type) && interaction.data.custom_id.startsWith("body|")) {
+      const refusal = blocked(BODY);
+      if (refusal) return refusal;
+      const step = interaction.data.custom_id.split("|")[1];
+      if (step === "scan") {
+        ctx.waitUntil(runBodyScan(interaction, env));
+        return Response.json({ type: 5, data: { flags: EPHEMERAL } });
+      }
+      const shown = bodyFromMessage(interaction.message);
+      if (step === "edit") return openBodyEdit(shown);
+      if (step === "edited") {
+        const { date, values } = formValues(interaction);
+        const edited = parseBodyLines(values);
+        return Response.json({ type: 7, data: bodyPreview({ date: parseDay(date), ...edited }) });
+      }
+      if (step === "save" && shown.date && shown.values.weight) return laterInPlace({ action: "addBotBody", date: shown.date, values: shown.values });
+      return Response.json({ type: 7, data: { content: "已取消，沒有登記", embeds: [], components: [] } });
     }
 
     if (interaction.type === 5) {
@@ -293,6 +313,181 @@ function valuesFromMessage(formId, message) {
     if (field) values[field.id] = field.options ? field.options.find(o => o[0] === value)?.[1] : value;
   }
   return values;
+}
+
+// ====== 體組成截圖 ======
+// 上傳截圖 → 後端認字 → 這裡用名稱找數值 → 本人核對後才寫入。
+// 原則：沒把握就當「未讀到」，不猜。數值只放在本人看得到的訊息裡，不另外存。
+
+const BODY = { privateToMe: true };
+
+const BODY_PARTS = [["左手", "ArmL"], ["右手", "ArmR"], ["軀幹", "Trunk"], ["左腿", "LegL"], ["右腿", "LegR"]];
+const partFields = (suffix, prefix, unit) => BODY_PARTS.map(([zh, part]) => [zh + suffix, prefix + part, unit]);
+
+// 核對訊息的三欄：[截圖上的名稱, Code.gs 的欄位, 單位]。單位是 kg、% 與「小數」的項目，截圖上一定有小數點
+const BODY_GROUPS = [
+  ["全身", [
+    ["體重", "weight", "kg"], ["體脂率", "bodyFat", "%"], ["體脂肪量", "fatMass", "kg"], ["骨骼肌重", "skeletalMuscle", "kg"],
+    ["肌肉量", "muscleMass", "kg"], ["身體水分量", "bodyWater", "kg"], ["蛋白質量", "protein", "kg"], ["基礎代謝率", "bmr", "kcal"],
+    ["內臟脂肪", "visceralFat", ""], ["身體年齡", "bodyAge", "歲"], ["推測腰臀比", "whr", "小數"],
+  ]],
+  ["四肢肌肉", [...partFields("肌肉量", "muscle", "kg"), ...partFields("肌肉比率", "ref", "%")]],
+  ["四肢脂肪", partFields("脂肪量", "fat", "kg")],
+];
+const BODY_FIELDS = BODY_GROUPS.flatMap(([, fields]) => fields);
+
+// 不登記但要認得的名稱，不然「標準體重」會被當成「體重」
+const BODY_IGNORED = ["標準體重", "去脂體重", "體重控制", "肌肉控制", "脂肪控制", "肌肉率", "骨骼肌率", "身體水分率", "蛋白質率", "皮下脂肪量", "皮下脂肪率"];
+const BODY_NAMES = [...BODY_FIELDS.map(f => f[0]), ...BODY_IGNORED].sort((a, b) => b.length - a.length);
+
+// 卡片圖示常被認成雜字黏在名稱前面，所以只比對結尾。
+// 「體重」「肌肉量」本身是別的名稱的結尾：前面還有中文字就可能是別項認錯字，不採用。
+function bodyField(text) {
+  const clean = toHalfWidth(text).replace(/内/g, "內");
+  const name = BODY_NAMES.find(n => clean.endsWith(n));
+  if (!name) return null;
+  if (["體重", "肌肉量"].includes(name) && /\p{Script=Han}$/u.test(clean.slice(0, -name.length))) return null;
+  return BODY_FIELDS.find(f => f[0] === name) || null;
+}
+
+// 數字與單位要整段符合，少了小數點（22.5 讀成 225）也不採用
+function bodyNumber(text, unit) {
+  const m = /^(\d+(?:\.\d+)?)(kg|kcal|%|歲)?$/i.exec(toHalfWidth(text));
+  if (!m || (m[2] && m[2].toLowerCase() !== unit)) return null;
+  if (["kg", "%", "小數"].includes(unit) && !m[1].includes(".")) return null;
+  return Number(m[1]);
+}
+
+// 同一半邊（畫面是左右兩欄卡片）、高度重疊的字詞接成一行
+function bodyLines({ width, words }) {
+  const lines = [];
+  const items = words.map(([text, x0, y0, x1, y1]) => ({ text, x0, y: (y0 + y1) / 2, h: y1 - y0, right: (x0 + x1) / 2 > width / 2 }));
+  for (const w of items.sort((a, b) => a.y - b.y)) {
+    const line = lines.find(l => l.right === w.right && Math.abs(l.y - w.y) < 0.5 * Math.max(l.h, w.h));
+    if (line) line.words.push(w);
+    else lines.push({ right: w.right, y: w.y, h: w.h, words: [w] });
+  }
+  return lines.map(l => ({ right: l.right, y: l.y, text: l.words.sort((a, b) => a.x0 - b.x0).map(w => w.text).join("") }));
+}
+
+// 多張截圖合併；同一項在兩張讀到不同數字就不採用 → { values, conflicts }
+export function parseBodyImages(images) {
+  const values = {}, conflicts = new Set();
+  for (const image of images) {
+    const lines = bodyLines(image);
+    for (const label of lines) {
+      const field = bodyField(label.text);
+      if (!field) continue;
+      const [name, key, unit] = field;
+      // 數值在名稱正下方，距離約畫面寬度的 9%；下一張卡片在 33%
+      const below = lines.filter(l => l.right === label.right && l.y > label.y && l.y - label.y < image.width * 0.16 && /^\d/.test(toHalfWidth(l.text)))
+        .sort((a, b) => a.y - b.y)[0];
+      const value = below ? bodyNumber(below.text, unit) : null;
+      if (value === null) continue;
+      if (key in values && values[key] !== value) conflicts.add(name);
+      values[key] = value;
+    }
+  }
+  for (const [name, key] of BODY_FIELDS) if (conflicts.has(name)) delete values[key];
+  return { values, conflicts: [...conflicts] };
+}
+
+// 數字之間對不起來時提醒核對，不擋
+export function bodyWarnings(v) {
+  const warnings = [];
+  const sum = prefix => BODY_PARTS.reduce((t, [, part]) => t + (v[prefix + part] || 0), 0);
+  if (v.weight && (v.weight < 30 || v.weight > 250)) warnings.push("體重不在 30～250");
+  if (v.bodyFat > 75) warnings.push("體脂率超過 75");
+  if (v.weight && v.bodyFat && v.fatMass && Math.abs(v.weight * v.bodyFat / 100 - v.fatMass) > 0.5) warnings.push("體重 × 體脂率跟體脂肪量對不起來");
+  const heavy = v.weight ? BODY_FIELDS.filter(([, key, unit]) => unit === "kg" && key !== "weight" && v[key] >= v.weight).map(f => f[0]) : [];
+  if (heavy.length) warnings.push(heavy.join("、") + "比體重還重");
+  if (v.muscleMass && sum("muscle") > v.muscleMass + 0.5) warnings.push("四肢與軀幹肌肉量加起來超過全身");
+  if (v.fatMass && sum("fat") > v.fatMass + 0.5) warnings.push("四肢與軀幹脂肪量加起來超過全身");
+  return warnings;
+}
+
+// 修改表單的內容，一行一項「體重 70.5」；刪掉或留空＝不登記那項
+export function parseBodyLines(text) {
+  const values = {}, badLines = [], seen = new Set();
+  for (const line of String(text || "").split("\n")) {
+    if (!line.trim()) continue;
+    const m = /^(\S+?)(?:\s*[:：]\s*|\s+|$)(.*)$/.exec(line.normalize("NFKC").trim());
+    const field = BODY_FIELDS.find(f => f[0] === m?.[1]);
+    const value = (m?.[2] || "").trim();
+    if (field && !seen.has(field[1]) && (!value || /^\d+(\.\d+)?$/.test(value))) {
+      seen.add(field[1]);
+      if (value) values[field[1]] = Number(value);
+    } else {
+      if (field) delete values[field[1]];
+      badLines.push(line.trim().slice(0, 30));
+    }
+  }
+  return { values, badLines };
+}
+
+function openBodyUpload() {
+  return Response.json({ type: 9, data: { custom_id: "body|scan", title: "登記體組成", components: [
+    // 不預填今天：截圖常是之後才傳的，記錯日期很難發現
+    { type: 18, label: "哪一天量的", description: DATE_HINT, component: { type: 4, custom_id: "date", style: 1, required: true, max_length: 10 } },
+    { type: 18, label: "測量結果截圖", description: "同一次測量的截圖一起選，順序不限，最多 10 張", component: {
+      type: 19, custom_id: "images", min_values: 1, max_values: 10, required: true, file_types: ["image"] } },
+  ] } });
+}
+
+function openBodyEdit({ date, values }) {
+  return Response.json({ type: 9, data: { custom_id: "body|edited", title: "修改體組成", components: [
+    { type: 18, label: "哪一天量的", description: DATE_HINT, component: { type: 4, custom_id: "date", style: 1, required: true, max_length: 10, value: date || undefined } },
+    { type: 18, label: "數值", description: "一行一項，名稱和數字中間空一格；沒有的留空", component: {
+      type: 4, custom_id: "values", style: 2, required: true, max_length: 2000, value: BODY_FIELDS.map(([name, key]) => `${name} ${values[key] ?? ""}`).join("\n") } },
+  ] } });
+}
+
+// 核對訊息。日期放在 embed 標題、數值放在欄位，按按鈕時 Discord 會整則送回來
+function bodyPreview({ date, values, conflicts = [], badLines = [] }) {
+  const missing = BODY_FIELDS.filter(f => !(f[1] in values)).map(f => f[0]);
+  const notes = [
+    !date && "日期要用 2027-01-05 這種格式，請按「修改」補上",
+    !values.weight && "沒有體重，不能登記，請按「修改」補上",
+    conflicts.length && `不同截圖讀到的數字不一樣：${conflicts.join("、")}`,
+    badLines.length && `這幾行看不懂，沒有採用：${badLines.map(plain).join("、")}`.slice(0, 600),
+    missing.length && `未讀到：${missing.join("、")}`,
+    ...bodyWarnings(values).map(w => w + "，請核對"),
+  ].filter(Boolean);
+  const button = (label, step, style) => ({ type: 2, style, label, custom_id: "body|" + step });
+  return {
+    flags: EPHEMERAL,
+    content: ["**還沒登記，請跟截圖核對**", ...notes.map(n => "⚠️ " + n), "-# 同一天已有紀錄時會更新那一筆，未讀到的項目不動"].join("\n"),
+    embeds: [{
+      title: `體組成 ${date || "（未填日期）"}`,
+      fields: BODY_GROUPS.map(([name, fields]) => ({ name, inline: true, value: fields.map(([zh, key]) => `${zh}：${values[key] ?? "—"}`).join("\n") })),
+    }],
+    components: [{ type: 1, components: [
+      ...(date && values.weight ? [button("確認登記", "save", 1)] : []), button("修改", "edit", 2), button("取消", "cancel", 2),
+    ] }],
+  };
+}
+
+function bodyFromMessage(message) {
+  const embed = message?.embeds?.[0];
+  const lines = (embed?.fields || []).map(f => f.value).join("\n").replace(/—/g, "");
+  return { date: parseDay(String(embed?.title || "").replace("體組成 ", "")), values: parseBodyLines(lines).values };
+}
+
+async function runBodyScan(interaction, env) {
+  const original = `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`;
+  const { attachments = {} } = interaction.data.resolved || {};
+  const ids = interaction.data.components.map(c => c.component).find(c => c.custom_id === "images")?.values || [];
+  let data;
+  try {
+    const { images } = await callBackend(env, { action: "getBotImageText", urls: ids.map(id => attachments[id]?.url).filter(Boolean) });
+    const found = parseBodyImages(images);
+    if (!Object.keys(found.values).length) throw new Error("找不到體組成的數值，請確認是 Tokuyo App 的「測量結果」截圖");
+    data = bodyPreview({ date: parseDay(formValues(interaction).date), ...found });
+  } catch (err) {
+    console.error(err.message);
+    data = { content: `⚠️ ${err.message}` };
+  }
+  await sendDiscord("PATCH", original, data);
 }
 
 // ====== 找店 ======
@@ -496,7 +691,7 @@ async function callBackend(env, params) {
   } catch (err) {
     // 新增時沒收到回應，資料可能已經寫進去了，不能直接叫人重試
     if (!params.action.startsWith("get")) {
-      const where = ["addBotBloodPressure", "addBotSleep"].includes(params.action) ? "到網頁的健康頁看"
+      const where = ["addBotBloodPressure", "addBotSleep", "addBotBody"].includes(params.action) ? "到網頁的健康頁看"
         : params.action === "addBotPlace" ? "用 /想吃的店 查" : "用 /行程 查那天";
       throw new Error(`沒收到後端回應，不確定有沒有新增成功。請先${where}，沒有再重新新增`);
     }

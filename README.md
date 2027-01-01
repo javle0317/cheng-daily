@@ -299,6 +299,7 @@ icon、顏色可以跟這些內部值不一樣（例如 `me` 顯示成「承承�
    - `PASSWORD` — 網頁前端的密碼
    - `DISCORD_WEBHOOK_URL` — 每日通知要發到的 Discord 頻道 Webhook 網址（頻道設定 → 整合 → Webhook）。拿到的人都能發訊息到頻道，當密碼保管
    - `BOT_KEY` — Discord Bot 用的密鑰（見下方「Discord Bot」），不是 Discord 的 Bot Token
+   - `VISION_KEY` — 選填，Google Cloud Vision 的 API 金鑰，給 Discord 的 `/體組成` 辨識截圖用
    - `LINE_TOKEN` — LINE Messaging API 的 channel access token
    - `LINE_MY_ID` — 你的 LINE 使用者 ID
    - `LINE_WIFE_ID` — 太太的 LINE 使用者 ID
@@ -352,7 +353,7 @@ Repo 的 Settings → Pages → Source 選 `main` 分支 `/ (root)`，存檔後�
 | 項目 | 在哪裡 | 要做什麼 |
 |---|---|---|
 | 後端網址 | [shared.js](shared.js) 最上面的 `WEBAPP_URL` | 換成你自己部署出來的 `.../exec`（步驟 4）。不換就會連到別人的後端 |
-| Script Properties | Apps Script「指令碼屬性」 | 至少設 `PASSWORD`；要桌布頁再設 `WALLPAPER_TOKEN`；要每日通知再設 `DISCORD_WEBHOOK_URL`，或 `LINE_TOKEN`／`LINE_MY_ID`／`LINE_WIFE_ID`（都沒設就不會發通知）；要 Discord Bot 再設 `BOT_KEY`；不需要的功能（`CHALLENGE_*`、`CALENDAR_ID`）不設 = 功能關閉 |
+| Script Properties | Apps Script「指令碼屬性」 | 至少設 `PASSWORD`；要桌布頁再設 `WALLPAPER_TOKEN`；要每日通知再設 `DISCORD_WEBHOOK_URL`，或 `LINE_TOKEN`／`LINE_MY_ID`／`LINE_WIFE_ID`（都沒設就不會發通知）；要 Discord Bot 再設 `BOT_KEY`；要用 `/體組成` 辨識截圖再設 `VISION_KEY`；不需要的功能（`CHALLENGE_*`、`CALENDAR_ID`）不設 = 功能關閉 |
 | 練字／語言的連結 | [app.js](app.js) 的 `LINGO_URL` | 指向原作者的英日語練習站。沒有自己的就把它指到你想連的網址，或到 `app.js` 用到 `LINGO_URL` 的地方（習慣列的「字」「語」連結）拿掉 |
 
 ### 家人與寵物名字
@@ -439,7 +440,7 @@ Repo 目前是公開的（免費方案的 Pages 需要），所以**原始碼與
 （健康數值、帳單、密碼、網址以外的金鑰）：資料只存在 Google Sheet，程式碼只放邏輯。
 一次性搬移／匯入資料的函式跑完就整段刪掉，不要留在 `Code.gs` 裡 commit。
 另有唯讀的 `WALLPAPER_TOKEN`（只給鎖定畫面桌布頁，見下方「鎖定畫面桌布」），外洩也只能讀到當月行程與今日未完成習慣。
-Discord Bot 用的 `BOT_KEY` 同樣是獨立密鑰，只能呼叫 `BOT_ACTIONS` 列的動作（查行程、新增行程與旅遊、登記血壓與睡眠、查與新增想吃的店）。其中睡眠會更新同一天既有的那一列，行程可以改既有那筆的日期與時間，其他都只新增；不能刪除，也不能讀行程、旅遊與想吃的店以外的資料。
+Discord Bot 用的 `BOT_KEY` 同樣是獨立密鑰，只能呼叫 `BOT_ACTIONS` 列的動作（查行程、新增行程與旅遊、登記血壓、睡眠與體組成、辨識 Discord 上傳的圖片、查與新增想吃的店）。其中睡眠與體組成會更新同一天既有的那一列，行程可以改既有那筆的日期與時間，其他都只新增；不能刪除，也不能讀行程、旅遊與想吃的店以外的資料。
 
 ## 鎖定畫面桌布（wallpaper.html）
 
@@ -501,6 +502,15 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 
 `/睡眠`：同樣只在私訊、只認本人。填起床那天的日期、上床、起床（`2330`，冒號可省略）、CPAP、睡眠品質（後兩個不預選，避免沒看就送出）。同一天再送會更新這幾項，網頁填過的精神、備註、打瞌睡會保留；上床時間改了才清掉舊的入睡時間。跟網頁一樣會幫「今日健康」習慣打卡。
 
+`/體組成`：同樣只在私訊、只認本人。上傳 Tokuyo App 的「測量結果」截圖（一次最多 10 張，順序不限），Bot 列出讀到的數值，**按「確認登記」才寫入**。不用 AI 模型：Google Cloud Vision 認字（`getBotImageText_`），再用固定規則配對（Worker 的 `parseBodyImages`）。
+
+- 日期不預填：截圖上沒有測量日期，而且常是之後才傳。
+- 配對規則：名稱正下方、同一半邊的數字。卡片圖示常被認成雜字黏在名稱前面，所以只比對名稱結尾；要避開的相似名稱列在 `BODY_IGNORED`。Tokuyo 改版時改這裡。
+- **沒把握就列為「未讀到」，不猜**：單位不符、該有小數點卻沒有、兩張截圖讀到不同數字都不採用。數字彼此對不起來（例如體重 × 體脂率跟體脂肪量）只提醒、不擋。
+- 「修改」開表單，一行一項（`體重 70.5`），留空＝不登記那項；改完會再列一次。沒有體重或日期不對就沒有確認鈕。
+- 身高沿用最近一次的並算 BMI；同一天已有紀錄時更新那一筆，未讀到的項目保留原值；新的一天會幫「週活動」打卡（跟網頁一樣）。
+- 圖片經過 Discord 與 Google，我們這邊不存檔；核對訊息只有本人看得到，登記或取消後數值就從訊息移除。
+
 找店（兩人都能用，回覆在頻道裡）：
 
 - `/想吃的店`：列出 Places 裡還沒去過的，可填地點、想找什麼（比對店名、標籤、餐點、備註）縮小範圍，最多 10 間、新加的在前（`getBotPlaces_`）。
@@ -522,6 +532,10 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 4. Discord Developer Portal → General Information → Interactions Endpoint URL 填 Worker 網址並儲存；Discord 會當場驗證，前三步沒做好會存不了。
 5. `node scripts/register-discord-commands.mjs`，照提示貼 Bot Token。指令的名稱、說明或參數改了才要重跑。
 6. 頭像（選填）：把 [icons/discord-bot.png](icons/discord-bot.png)（布偶貓趴在柴犬頭上，1024×1024，Discord 會裁成圓形）上傳到 Developer Portal → General Information 的 App Icon；Bot 頁的 Icon 沒跟著換就在那裡再傳一次。每日通知走 Webhook，頭像要另外在頻道設定 → 整合 → Webhook 換。改圖：改 `icons/discord-bot.svg` 後跑 `sh scripts/make-icons.sh`，再重新上傳。
+
+體組成截圖（選填，加在 Apps Script 的指令碼屬性）：
+
+- `VISION_KEY`：在 Google Cloud 專案綁定帳單、啟用 Cloud Vision API，建立 API 金鑰並限制只能用 Cloud Vision API。一張圖算一次，[每月前 1,000 次免費](https://cloud.google.com/vision/pricing)。沒設時 `/體組成` 會說明還沒設定，其他功能不受影響。
 
 找店與分頻道（選填，都加在 Worker 的 Variables and Secrets）：
 
