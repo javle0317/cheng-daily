@@ -113,7 +113,12 @@ export default {
         const edited = parseBodyLines(values);
         return Response.json({ type: 7, data: bodyPreview({ date: parseDay(date), ...edited }) });
       }
-      if (step === "save" && shown.date && shown.values.weight) return laterInPlace({ action: "addBotBody", date: shown.date, values: shown.values });
+      if (step === "save" && shown.date && shown.values.weight) {
+        // 寫入要幾秒：先收起按鈕並顯示登記中，不然看起來像沒反應、會想連點
+        const restore = { ...bodyPreview(shown), content: interaction.message.content };
+        ctx.waitUntil(runBackend(interaction, { action: "addBotBody", date: shown.date, values: shown.values }, env, { inPlace: true, restore }));
+        return Response.json({ type: 7, data: { content: "⏳ 登記中，請稍等…", components: [] } });
+      }
       return Response.json({ type: 7, data: { content: "已取消，沒有登記", embeds: [], components: [] } });
     }
 
@@ -659,7 +664,8 @@ function hexToBytes(hex) {
 
 // retry(說明) 產生「修正後重送」訊息，只有後端明確擋下（沒寫入）時才附。
 // inPlace：結果改寫按鈕所在的訊息；後端明確擋下時保留按鈕，原因只給按的人看。
-async function runBackend(interaction, params, env, { retry, inPlace = false } = {}) {
+// restore：按下時已經先收起按鈕的訊息，被擋下時用它改回原樣。
+async function runBackend(interaction, params, env, { retry, inPlace = false, restore } = {}) {
   const webhook = `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}`;
   const original = `${webhook}/messages/@original`;
   const clear = inPlace ? { embeds: [], components: [] } : {};
@@ -669,7 +675,10 @@ async function runBackend(interaction, params, env, { retry, inPlace = false } =
   } catch (err) {
     console.error(err.message);
     const content = `⚠️ ${err.message}`;
-    if (inPlace && err.rejected) return sendDiscord("POST", webhook, { content, flags: EPHEMERAL });
+    if (inPlace && err.rejected) {
+      if (restore) await sendDiscord("PATCH", original, restore);
+      return sendDiscord("POST", webhook, { content, flags: EPHEMERAL });
+    }
     await sendDiscord("PATCH", original, { content, ...clear });
     if (err.rejected && retry) await sendDiscord("POST", webhook, retry(err.message));
     return;
