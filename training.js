@@ -6,7 +6,7 @@ const tr = {
   programs: [], overrides: [], sessions: [], tests: [], reactions: [], progressions: [], picks: [], mains: [], sleep: [], exercise: [], bp: [],
   program: null, date: toDateStr(new Date()), tab: "day",
   actual: {}, // 逐步模式做完、還沒存的結果：{ [date]: actual }
-  ready: {}, // 還沒存的評估輸入：{ [date]: { fatigue, pain, morningChange, painMorning, poorSleep, warnings:Set, choice } }
+  ready: {}, // 還沒存的評估輸入：{ [date]: { fatigue, pain, morningChange, painMorning, poorSleep, neck, warnings:Set, choice } }
   editing: false, // 已有紀錄的那天按了「修改紀錄」
   viewId: "", // 正在唯讀檢視的舊計畫 id；空白＝看進行中的計畫
 };
@@ -408,14 +408,16 @@ function choiceLabel(c, day) { if (day && day.flex && FLEX_CHOICE_LABEL[c]) retu
 
 // ---- 每日評估 ----
 function readyState(ds) {
-  if (!tr.ready[ds]) tr.ready[ds] = { fatigue: "", pain: "", morningChange: "", painMorning: "", poorSleep: null, warnings: new Set(), choice: "" };
+  if (!tr.ready[ds]) tr.ready[ds] = { fatigue: "", pain: "", morningChange: "", painMorning: "", poorSleep: null, neck: !!(parseJson(pickOn(ds)?.planJson) || {}).neck, warnings: new Set(), choice: "" };
   return tr.ready[ds];
 }
+const NECK_REASON = "肩頸不舒服";
 function readyFromSession(s) {
   return {
     fatigue: s.fatigue || "", pain: s.painBefore === "" ? "" : String(s.painBefore), morningChange: s.morningChange || "",
     painMorning: s.painMorning === "" ? "" : String(s.painMorning), poorSleep: s.poorSleep === true || s.poorSleep === "TRUE" || s.poorSleep === "true",
     warnings: new Set(String(s.warnings || "").split(",").filter(Boolean)), choice: s.choice || "",
+    neck: String(s.reasons || "").includes(NECK_REASON), // 沒有自己的欄位，跟著原因一起存
   };
 }
 function sleepFor(ds) { return tr.sleep.find(r => String(r.date) === ds) || null; }
@@ -426,7 +428,7 @@ function readinessInput(ds) {
   const sleepQuality = sl && sl.quality !== "" ? Number(sl.quality) : null;
   return {
     warnings: [...r.warnings], pain: r.pain === "" ? null : Number(r.pain), fatigue: r.fatigue,
-    poorSleep: r.poorSleep === null ? false : r.poorSleep, sleepQuality: r.poorSleep === null ? sleepQuality : null, morningChange: r.morningChange,
+    poorSleep: r.poorSleep === null ? false : r.poorSleep, sleepQuality: r.poorSleep === null ? sleepQuality : null, morningChange: r.morningChange, neck: !!r.neck,
   };
 }
 
@@ -445,6 +447,8 @@ function renderReadiness(day, saved) {
   $t("trPainMorning").value = r.painMorning;
   const poor = r.poorSleep === null ? !!(sl && sl.quality !== "" && Number(sl.quality) <= 2) : r.poorSleep;
   $t("trPoorSleep").checked = poor;
+  $t("trNeckRow").classList.toggle("hidden", !(day.flex && day.templateId)); // 新制抽動作才用得到
+  $t("trNeck").checked = !!r.neck;
   document.querySelectorAll("#trReadyForm [data-warn]").forEach(c => { c.checked = r.warnings.has(c.dataset.warn); });
 
   // 昨天的負荷、最近血壓（只顯示，不觸發）
@@ -467,6 +471,7 @@ function renderSuggestion(day) {
   html += res.reasons.length ? `<div>原因：${res.reasons.map(escapeHtml).join("；")}</div>` : `<div>沒有需要降量的狀況，照原計畫。</div>`;
   if (res.decision === "STOP") html += `<div class="tr-s-warn">停止今天的訓練，並尋求醫療評估。持續胸痛、嚴重呼吸困難或昏厥請立即就醫。</div>`;
   if (streak >= 3) html += `<div class="tr-s-warn">起床第一步已經連續 ${streak} 天比平常痛：降低之後的負荷，持續惡化請就醫。</div>`;
+  if (day.flex && day.templateId && r.neck && res.decision !== "STOP") html += `<div>肩頸不舒服：今天不抽撐地、推拉、抱頭和舉手的動作。會痛就停，手麻或無力要就醫。</div>`;
   box.innerHTML = html;
 
   // 選擇：預設跟著建議，使用者可改
@@ -491,6 +496,7 @@ $t("trMorning").addEventListener("click", e => { const b = e.target.closest(".se
 $t("trPain").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const r = readyState(tr.date); r.pain = r.pain === b.dataset.v ? "" : b.dataset.v; $t("trPain").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.v === r.pain)); onReadyChange(); });
 $t("trPainMorning").addEventListener("change", e => { readyState(tr.date).painMorning = e.target.value; });
 $t("trPoorSleep").addEventListener("change", e => { readyState(tr.date).poorSleep = e.target.checked; onReadyChange(); });
+$t("trNeck").addEventListener("change", e => { readyState(tr.date).neck = e.target.checked; onReadyChange(); });
 document.querySelectorAll("#trReadyForm [data-warn]").forEach(c => c.addEventListener("change", () => {
   const w = readyState(tr.date).warnings;
   if (c.checked) w.add(c.dataset.warn); else w.delete(c.dataset.warn);
@@ -806,7 +812,7 @@ $t("trRecordForm").addEventListener("submit", async (e) => {
     libraryVersion: day.flex ? TRAINING_FLEX_LIBRARY : TRAINING_LIBRARY_VERSION,
     painMorning: r.painMorning, morningChange: r.morningChange, painBefore: r.pain, painAfter: $t("trPainAfter").value,
     fatigue: r.fatigue, poorSleep: $t("trPoorSleep").checked, warnings: [...r.warnings].join(","),
-    suggestion: res.decision, reasons: res.reasons.join("；"), choice,
+    suggestion: res.decision, reasons: res.reasons.concat(day.flex && day.templateId && r.neck ? [NECK_REASON] : []).join("；"), choice,
     plannedJson: planned ? JSON.stringify(planned) : "", adjustedJson: adjusted ? JSON.stringify(adjusted) : "",
     actualJson: day.flex ? flexActualJson(ds, status) : tr.actual[tr.date] ? JSON.stringify(tr.actual[tr.date]) : (tr.editing && sessionOn(tr.date)?.actualJson) || "",
     status, minutes: homeOn ? $t("trMinutes").value : "", rpe: homeOn ? $t("trRpe").value : "",

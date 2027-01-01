@@ -80,7 +80,7 @@ function flexPlanState(day, choice) {
   if (flexDone(s)) { const p = parseJson(s.plannedJson); return { plan: p && Array.isArray(p.items) ? { ...p, items: p.items.filter(i => EXERCISES[i.id]) } : null, draw: null, stale: false }; }
   const pick = pickOn(ds), draw = tr.localDraw[ds] || parseJson(pick && pick.planJson);
   if (!draw) return { plan: null, draw: null, stale: false };
-  if (!flexDrawFits(draw, { category: day.templateId, choice, pain: readyState(ds).pain })) return { plan: null, draw, stale: true };
+  if (!flexDrawFits(draw, { category: day.templateId, choice, pain: readyState(ds).pain, neck: readyState(ds).neck })) return { plan: null, draw, stale: true };
   return { plan: buildFlexPlan(draw, flexHistory(tr.sessions, ds, day.templateId)), draw, stale: false };
 }
 function renderFlexPlan(day, isFuture, saved) {
@@ -136,7 +136,7 @@ $t("trPlanCard").addEventListener("click", async e => {
   const ds = tr.date, day = dayOn(ds), r = readyState(ds);
   if (drawBtn) {
     if (tr.actual[ds] && !(await showConfirm("逐步模式做的結果還沒存，重新抽會清掉。確定嗎？"))) return;
-    const draw = drawFlex({ category: day.templateId, choice: r.choice || "normal", date: ds, pain: r.pain, sessions: tr.sessions, mains: flexMains(tr.mains, tr.program.id, day.block, day.templateId) });
+    const draw = drawFlex({ category: day.templateId, choice: r.choice || "normal", date: ds, pain: r.pain, neck: r.neck, sessions: tr.sessions, mains: flexMains(tr.mains, tr.program.id, day.block, day.templateId) });
     if (draw) await saveFlexDraw(ds, draw, drawBtn, () => { dropActual(ds); delete tr.marks[ds]; });
     return;
   }

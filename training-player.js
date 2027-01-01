@@ -68,7 +68,7 @@ function cueTick(left) {
 // plan：buildDayPlan 的結果；prev：之前存過的 actual（重做時帶入穩不穩）；onFinish(actual)
 function openPlayer(plan, prev, onFinish) {
   // 每一步保留原本的階段：「做完了」只改這一次播放的階段，回上一個重做時用原本的
-  trPlayer.steps = buildPlayerSteps(plan).map(s => ({ ...s, origPhases: s.phases.map(p => ({ ...p })) }));
+  trPlayer.steps = buildPlayerSteps(plan).map((s, i, all) => ({ ...s, origPhases: s.phases.map(p => ({ ...p })), getUp: !!TRAINING_FLEX_LABEL[plan.templateId] && i > 0 && flexGetUp(all[i - 1].id, s.id) }));
   if (!trPlayer.steps.length) return;
   trPlayer.si = 0; trPlayer.pi = 0; trPlayer.paused = false; trPlayer.activeMs = 0; trPlayer.beeped = {};
   trPlayer.startedAt = new Date().toISOString();
@@ -219,6 +219,7 @@ function renderPlayer() {
     <div class="tp-name">${escapeHtml(e.nameZh)} <span class="tr-ex-en">${escapeHtml(e.nameEn)}</span></div>
     <div class="tp-dose">${escapeHtml(doseText(s.dose))}${s.part === "main" && s.round ? "／輪" : ""}${e.tempo ? `・${escapeHtml(e.tempo)}` : ""}</div>
     ${s.easy ? `<div class="tp-easy">${escapeHtml(s.easy)}</div>` : ""}
+    ${s.getUp && trPlayer.pi === 0 ? `<div class="tp-easy">先側身坐起來，再慢慢站起來；頭暈就先坐著，按暫停。</div>` : ""}
     <div class="tp-phase tp-ph-${ph.kind}">
       <div class="tp-ph-label">${PHASE_LABEL[ph.kind]}${ph.side ? `・${escapeHtml(ph.side)}` : ""}${trPlayer.paused ? "（暫停）" : ""}</div>
       <div id="tpClock" class="tp-clock">${fmtClock(phaseLeftMs())}</div>

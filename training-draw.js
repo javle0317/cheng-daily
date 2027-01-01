@@ -6,6 +6,7 @@ const FLEX_RULES = {
   unstableWeight: 3, staleWeight: 2, recentWeight: 0.5, staleDays: 14, // 抽選倍數
   heavyBallMinutes: 90, heavyBallRpe: 7, // 打球到這個程度，隔天不建議下肢與追球，也不能增量
   increaseGapDays: 7, // 幾天內最多增量一次
+  increaseOn: false, // 增量總開關：確認可以負荷的強度後才改成 true
   weeklyHomeTarget: 4, weeklyBallMax: 2,
 };
 const FLEX_LEG_HEAVY = ["LEG", "CHASE"]; // 高足部負荷的大項
@@ -67,15 +68,15 @@ function flexExerciseRecord(sessions, programId, from, to) {
 }
 
 // ---- 足部負荷與側向的上限 ----
-function flexLimits(category, choice) {
-  const m = TRAINING_FLEX_MENU[category], n = FLEX_RULES.count[choice];
-  if (choice === "reduced") return { count: n, maxHigh: 1, maxLateral: 0 };
-  return { count: n, maxHigh: Math.min(n - (m.minNonHigh || 0), m.maxHigh === undefined ? n : m.maxHigh), maxLateral: m.maxLateral === undefined ? n : m.maxLateral };
+function flexLimits(category, choice, neck = false) {
+  const m = TRAINING_FLEX_MENU[category], n = (neck && m.neckCount && m.neckCount[choice]) || FLEX_RULES.count[choice], maxSupport = m.maxSupport === undefined ? n : m.maxSupport;
+  if (choice === "reduced") return { count: n, maxHigh: 1, maxLateral: 0, maxSupport };
+  return { count: n, maxHigh: Math.min(n - (m.minNonHigh || 0), m.maxHigh === undefined ? n : m.maxHigh), maxLateral: m.maxLateral === undefined ? n : m.maxLateral, maxSupport };
 }
 function flexFits(ids, id, limits) {
   if (ids.includes(id)) return false;
   const all = ids.concat(id).map(x => EXERCISES[x]);
-  return all.length <= limits.count && all.filter(e => e.footLoad === "high").length <= limits.maxHigh && all.filter(e => e.lateral).length <= limits.maxLateral;
+  return all.length <= limits.count && all.filter(e => e.footLoad === "high").length <= limits.maxHigh && all.filter(e => e.lateral).length <= limits.maxLateral && all.filter(e => e.support).length <= limits.maxSupport;
 }
 // 這 2 個主項能不能一起用；可以回傳空字串，不行回傳原因（不擋的話，抽動作時第 2 個會默默被拿掉）
 function flexMainsProblem(category, ids) {
@@ -83,10 +84,23 @@ function flexMainsProblem(category, ids) {
   const max = flexLimits(category, "normal").maxHigh;
   return ids.filter(id => EXERCISES[id].footLoad === "high").length > max ? `${TRAINING_FLEX_LABEL[category]}一次最多 ${max} 個高足部負荷的動作，請換掉其中一個` : "";
 }
-function flexPool(category, choice, pain) {
+// 可以抽的動作，含替補（fillers 只在本來的不夠時才用，見 flexCandidates）
+function flexPool(category, pain, neck) {
   const m = TRAINING_FLEX_MENU[category];
-  const pool = m.pool.concat(choice === "reduced" ? m.fillers || [] : []);
-  return pool.filter(id => !(pain !== null && pain >= 3 && (m.skipWhenPain || []).includes(id)));
+  return m.pool.concat(m.fillers || []).filter(id => !(pain !== null && pain >= 3 && (m.skipWhenPain || []).includes(id)) && !(neck && EXERCISES[id].neck));
+}
+function flexCandidates(category, pool, ids, limits) {
+  const can = pool.filter(id => flexFits(ids, id, limits)), base = can.filter(id => TRAINING_FLEX_MENU[category].pool.includes(id));
+  return base.length ? base : can;
+}
+// 高足部負荷跟其他動作穿插，腳不會連著累；各自的先後不變
+function flexOrder(items) {
+  const high = items.filter(i => EXERCISES[i.id].footLoad === "high"), low = items.filter(i => EXERCISES[i.id].footLoad !== "high"), out = [];
+  const highFirst = high.length > low.length || (high.length === low.length && high[0] === items[0]);
+  const [a, b] = highFirst ? [high, low] : [low, high];
+  // 多的那種排前面；少的平均插進去
+  a.forEach((x, i) => { out.push(x); const want = Math.floor((i + 1) * b.length / Math.max(1, a.length - (a.length > b.length ? 1 : 0))); while (out.filter(y => b.includes(y)).length < Math.min(want, b.length)) out.push(b[out.filter(y => b.includes(y)).length]); });
+  return out;
 }
 function flexPick(ids, weightOf, rng) { // 依權重抽一個
   const ws = ids.map(weightOf), total = ws.reduce((a, b) => a + b, 0);
@@ -95,23 +109,23 @@ function flexPick(ids, weightOf, rng) { // 依權重抽一個
   return ids[ids.length - 1];
 }
 
-// 抽動作。ctx = { category, choice, date, pain, mains:[id,id], sessions, rng }
-// 回傳 { v, category, choice, items:[{ id, main }], swapped:[] }（存進 TrainingPicks.planJson）；大項或選項不對回傳 null
+// 抽動作。ctx = { category, choice, date, pain, neck（肩頸不舒服）, mains:[id,id], sessions, rng }
+// 回傳 { v, category, choice, neck?, items:[{ id, main }], swapped:[] }（存進 TrainingPicks.planJson）；大項或選項不對回傳 null
 function drawFlex(ctx) {
   const m = TRAINING_FLEX_MENU[ctx.category], choice = ctx.choice;
   if (!m || !FLEX_RULES.count[choice]) return null;
-  const pain = flexNum(ctx.pain), out = { v: 1, category: ctx.category, choice, items: [], swapped: [] };
-  if (m.painOnly && pain !== null && pain >= 3) { out.items.push({ id: m.painOnly, main: false }); return out; } // 有氧遇到足底不適：整段坐著做
-  const limits = flexLimits(ctx.category, choice), pool = flexPool(ctx.category, choice, pain), history = flexHistory(ctx.sessions, ctx.date, ctx.category);
+  const pain = flexNum(ctx.pain), neck = !!ctx.neck, out = { v: 1, category: ctx.category, choice, ...(neck ? { neck } : {}), items: [], swapped: [] };
+  if (m.painOnly && pain !== null && pain >= 3) { out.items.push({ id: neck ? m.painOnlyNeck : m.painOnly, main: false }); return out; } // 有氧遇到足底不適：整段坐著做
+  const limits = flexLimits(ctx.category, choice, neck), pool = flexPool(ctx.category, pain, neck), history = flexHistory(ctx.sessions, ctx.date, ctx.category);
   const ids = [];
   (ctx.mains || m.mains).forEach(id => { if (pool.includes(id) && flexFits(ids, id, limits)) { ids.push(id); out.items.push({ id, main: true }); } });
   while (ids.length < limits.count) {
-    const base = pool.filter(id => m.pool.includes(id) && flexFits(ids, id, limits));
-    const can = base.length ? base : pool.filter(id => flexFits(ids, id, limits)); // 本來的動作不夠才用替補
+    const can = flexCandidates(ctx.category, pool, ids, limits);
     if (!can.length) break;
     const id = flexPick(can, x => flexWeight(x, history, ctx.date), ctx.rng);
     ids.push(id); out.items.push({ id, main: false });
   }
+  out.items = flexOrder(out.items);
   return out;
 }
 
@@ -120,9 +134,9 @@ function swapFlex(draw, id, ctx) {
   const at = draw.items.findIndex(i => i.id === id);
   if (at < 0) return null;
   const swapped = (draw.swapped || []).concat(id), rest = draw.items.filter(i => i.id !== id && EXERCISES[i.id]).map(i => i.id);
-  const limits = flexLimits(draw.category, draw.choice), history = flexHistory(ctx.sessions, ctx.date, draw.category);
+  const limits = flexLimits(draw.category, draw.choice, draw.neck), history = flexHistory(ctx.sessions, ctx.date, draw.category);
   if (draw.items.length === 1) return null; // 只剩坐姿有氧那種情況
-  const can = flexPool(draw.category, draw.choice, flexNum(ctx.pain)).filter(x => !swapped.includes(x) && flexFits(rest, x, limits));
+  const can = flexCandidates(draw.category, flexPool(draw.category, flexNum(ctx.pain), draw.neck).filter(x => !swapped.includes(x)), rest, limits);
   if (!can.length) return null;
   const pick = flexPick(can, x => flexWeight(x, history, ctx.date), ctx.rng);
   return { ...draw, items: draw.items.map((i, k) => (k === at ? { id: pick, main: false } : i)), swapped };
@@ -137,7 +151,9 @@ function buildFlexPlan(draw, history) {
   if (!drawn.length) return null;
   const reduced = draw.choice === "reduced", items = [];
   const copy = d => JSON.parse(JSON.stringify(d));
-  m.warmup.forEach(id => items.push({ id, part: "warmup", seconds: 60, dose: { seconds: 60 } }));
+  const seated = !!m.painOnly && drawn.length === 1; // 足底不適的有氧：暖身、緩和也坐著
+  const noNeck = id => (draw.neck && id === "W_SHOULDER" ? (seated ? "S2" : ["W_ANKLE", "W_HINGE"].find(x => !m.warmup.includes(x))) : id); // 肩頸不舒服就不繞肩
+  (seated ? m.seatedWarmup : m.warmup).map(noNeck).forEach(id => items.push({ id, part: "warmup", seconds: 60, dose: { seconds: 60 }, ...(seated ? { note: "坐著做" } : {}) }));
   drawn.forEach(({ id, main }) => {
     const e = EXERCISES[id], it = { id, part: "main", main: !!main, note: "" };
     const easy = history && history.last[id] && history.last[id].quality === "unstable" && e.regression;
@@ -152,14 +168,20 @@ function buildFlexPlan(draw, history) {
       if (m.format === "interval") Object.assign(it, reduced ? { workSec: 15, restSec: 45 } : { workSec: 30, restSec: 30 });
       if (m.format === "interval" && reduced) it.note = "減量：做 15 秒、休 45 秒";
     }
+    if (draw.neck && id === "E4") it.note = [it.note, "肩頸不舒服：手放身旁，只動腳"].filter(Boolean).join("；");
     if (easy) { it.easy = true; it.note = [it.note, `上次不穩，先做簡單版：${e.regression}`].filter(Boolean).join("；"); }
     items.push(it);
   });
-  items.push({ id: "CD_EASY", part: "cooldown", seconds: 120, dose: { seconds: 120 } });
+  items.push({ id: "CD_EASY", part: "cooldown", seconds: 120, dose: { seconds: 120 }, ...(seated ? { note: "坐著慢慢呼吸，不用走" } : {}) });
   let rounds = 1, stationSec = 0;
   if (m.format === "station") { rounds = 2; stationSec = 90; }
   if (m.format === "circuit") { stationSec = 60; rounds = drawn.length === 1 ? 8 : reduced ? 2 : 3; } // 只剩坐姿有氧：8 輪＝8 分鐘
-  return { templateId: draw.category, choice: draw.choice, rounds, stationSec, items, note: "" };
+  return { templateId: draw.category, choice: draw.choice, rounds, stationSec, items, note: "", ...(draw.neck ? { neck: true } : {}) };
+}
+// 從地墊動作換到站著或坐著的動作：提醒慢慢起身
+function flexGetUp(prevId, id) {
+  const mat = x => !!EXERCISES[x] && (EXERCISES[x].equipment || []).includes("mat");
+  return !!prevId && mat(prevId) && !mat(id);
 }
 
 // ---- 高負荷與增量 ----
@@ -170,11 +192,13 @@ function flexHeavyBall(session) {
 }
 // 能不能增量：全部符合才行。input 同 decideReadiness；day 是當天的 trainingDay，yesterday 是前一天的 trainingDay（沒有就 null）
 // 回傳 { ok, reasons }，reasons 是不能增量的原因（全部列出）
-function canIncrease({ input, date, day, yesterday, sessions }) {
+function canIncrease({ input, date, day, yesterday, sessions, on = FLEX_RULES.increaseOn }) {
+  if (!on) return { ok: false, reasons: ["增量先關閉，確認可以負荷的強度後再開"] };
   const why = [], pain = flexNum(input.pain);
   if (decideReadiness(input).decision !== "NORMAL") why.push("今天的身體狀況不是正常");
   if (pain === null) why.push("足底疼痛還沒填");
   else if (pain >= 3) why.push(`足底疼痛 ${pain}／10`);
+  if (input.neck) why.push("肩頸不舒服");
   if (day && day.testWeek) why.push("這週是測試週");
   const y = trDateAdd(date, -1), ys = (sessions || []).filter(s => String(s.date) === y);
   if (ys.some(s => FLEX_HOME_DONE.includes(s.status) && (FLEX_LEG_HEAVY.includes(s.templateId) || ["A", "D"].includes(s.templateId)))) why.push("昨天練過下肢或追球");
@@ -220,16 +244,18 @@ function flexChoiceOptions(decision, canInc, locked) {
   const n = FLEX_RULES.count, all = { normal: `正常（${n.normal} 個動作）`, reduced: `減量（${n.reduced} 個動作）`, increased: `增量（${n.increased} 個動作）`, rest: "今天休息" };
   if (locked) return [[locked, all[locked] || FLEX_CHOICE_LABEL[locked] || locked]];
   if (decision === "STOP") return [["stop", "停止，今天不練"]];
+  if (decision === "REST") return ["reduced", "rest"].map(k => [k, all[k]]); // 建議休息時不給正常版
   return ["normal", "reduced", ...(canInc ? ["increased"] : []), "rest"].map(k => [k, all[k]]);
 }
-// 之前抽的動作還能不能用：大項、方案、疼痛變了就要重抽
-function flexDrawFits(draw, { category, choice, pain }) {
+// 之前抽的動作還能不能用：大項、方案、疼痛、肩頸變了就要重抽
+function flexDrawFits(draw, { category, choice, pain, neck = false }) {
   const m = TRAINING_FLEX_MENU[category];
   if (!draw || !m || draw.category !== category || draw.choice !== choice || !Array.isArray(draw.items)) return false;
   const ids = draw.items.map(i => i.id), p = flexNum(pain);
-  if (m.painOnly && p !== null && p >= 3) return ids.length === 1 && ids[0] === m.painOnly;
-  const pool = flexPool(category, choice, p);
-  return ids.length === FLEX_RULES.count[choice] && ids.every(id => pool.includes(id));
+  if (m.painOnly && p !== null && p >= 3) return ids.length === 1 && ids[0] === (neck ? m.painOnlyNeck : m.painOnly);
+  if (neck && !draw.neck) return false;
+  const pool = flexPool(category, p, neck);
+  return ids.length === flexLimits(category, choice, neck).count && ids.every(id => pool.includes(id));
 }
 // 這天的大項、打球能不能改（跟後端 setTrainingPicks 同一套規則）；空字串＝可以改，否則是原因
 function flexDayLock({ date, day, session, today }) {

@@ -1507,7 +1507,7 @@ console.log("訓練：動作庫與菜單");
   check("訓練：除了 C4、C5、D3、CD_EASY、R2、R6、T1～T6，每個動作都有示範影片（刻意不放的也不能誤放）", noVideo.join() === "C4,C5,CD_EASY,D3,R2,R6,T1,T2,T3,T4,T5,T6", noVideo);
   // 新制（自選大項）的動作：編號開頭 L／P／T／K／R／S
   const flex = Object.values(EX).filter(e => /^[LPTKRS]\d$/.test(e.id));
-  check("訓練：新制動作 30 個（L3、P3、T7、K6、R6、S5）", ["L3", "P3", "T7", "K6", "R6", "S5"].every(x => flex.filter(e => e.id[0] === x[0]).length === Number(x[1])) && flex.length === 30, flex.map(e => e.id));
+  check("訓練：新制動作 32 個（L3、P3、T7、K7、R7、S5）", ["L3", "P3", "T7", "K7", "R7", "S5"].every(x => flex.filter(e => e.id[0] === x[0]).length === Number(x[1])) && flex.length === 32, flex.map(e => e.id));
   check("訓練：新制動作的進階步驟不叫人跳（App 會把它當建議顯示）", flex.every(e => !/跳/.test(e.progression || "")), flex.filter(e => /跳/.test(e.progression || "")).map(e => e.id));
   check("訓練：新制動作除了伸展都有降階與進階；追球動作與有氧踏步是高足部負荷", flex.every(e => e.id[0] === "S" || (e.regression && e.progression))
     && ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "R1", "R2", "R3", "R6", "K4", "K5"].every(id => EX[id].footLoad === "high"));
@@ -1547,9 +1547,9 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
   const cats = Object.keys(MENU);
   check("新制：6 個大項的代號與名稱前後端一致、版本字串以 flex- 開頭", JSON.stringify(LABEL) === JSON.stringify(be.TRAINING_FLEX_CATEGORIES_) && cats.join() === Object.keys(LABEL).join()
     && g("TRAINING_FLEX_LIBRARY").startsWith(be.TRAINING_FLEX_PREFIX) && g("TRAINING_FLEX_PREFIX") === be.TRAINING_FLEX_PREFIX && g("TRAINING_FLEX_WEEKS") === be.TRAINING_FLEX_WEEKS && g("TRAINING_FLEX_BLOCK") === be.TRAINING_FLEX_BLOCK);
-  check("新制：抽選池 54 個不重複、動作與暖身都存在、每項至少 6 個、主項在池裡", (() => {
+  check("新制：抽選池 56 個不重複、動作與暖身都存在、每項至少 6 個、主項在池裡", (() => {
     const all = cats.flatMap(c => MENU[c].pool);
-    return all.length === 54 && new Set(all).size === 54 && cats.every(c => { const m = MENU[c]; return m.pool.length >= 6 && [...m.pool, ...m.warmup, ...(m.fillers || []), ...(m.skipWhenPain || [])].every(id => EX[id]) && m.mains.every(id => m.pool.includes(id)) && [0, 2].includes(m.mains.length); });
+    return all.length === 56 && new Set(all).size === 56 && cats.every(c => { const m = MENU[c]; return m.pool.length >= 6 && [...m.pool, ...m.warmup, ...(m.fillers || []), ...(m.skipWhenPain || []), ...(m.seatedWarmup || []), ...(m.painOnly ? [m.painOnly, m.painOnlyNeck] : [])].every(id => EX[id]) && m.mains.every(id => m.pool.includes(id)) && [0, 2].includes(m.mains.length); });
   })());
   check("新制：核心最多 1 個高足部負荷，換主項也擋；預設主項都沒問題", F.flexMainsProblem("CORE", ["K4", "K5"]).includes("最多 1 個") && F.flexMainsProblem("CORE", ["E4", "K5"]) === "" && F.flexMainsProblem("LEG", ["D1", "A3"]) === "" && F.flexMainsProblem("LEG", ["A1", "A1"]).includes("不能一樣") && cats.every(c => !MENU[c].mains.length || F.flexMainsProblem(c, MENU[c].mains) === "") && read("training-flex.js").includes("flexMainsProblem(c, now)"));
   check("新制：抽選池沒有已退出的 C4、C5、E5", !cats.some(c => MENU[c].pool.some(id => ["C4", "C5", "E5"].includes(id))));
@@ -1573,14 +1573,14 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
       const rng = rngOf(n * 97 + 5), d = F.drawFlex({ category: c, choice, date: "2027-02-10", pain, sessions: [], rng });
       const ids = d.items.map(i => i.id), es = ids.map(id => EX[id]), high = es.filter(e => e.footLoad === "high").length, lat = es.filter(e => e.lateral).length;
       const seated = c === "CARDIO" && pain >= 3, m = MENU[c];
-      const okIds = new Set(m.pool.concat(choice === "reduced" ? m.fillers || [] : []));
+      const okIds = new Set(m.pool.concat(m.fillers || []));
       let ok = new Set(ids).size === ids.length && ids.every(id => okIds.has(id));
       if (seated) ok = ok && ids.join() === "R5";
       else {
         ok = ok && ids.length === RULES.count[choice];
         if (choice === "reduced") ok = ok && high <= 1 && lat === 0;
-        else ok = ok && (c !== "LEG" || (ids.length - high >= 1 && lat <= 2)) && (c !== "CORE" || high <= 1) && (c !== "CHASE" || (ids.length - high >= 2 && lat <= 3)) && m.mains.every(id => d.items.some(i => i.id === id && i.main));
-        if (pain >= 3) ok = ok && !ids.some(id => ["L1", "K4", "K5"].includes(id));
+        else ok = ok && (c !== "LEG" || (high <= 3 && lat <= 2)) && (c !== "CARDIO" || high <= 2) && (c !== "CORE" || (high <= 1 && es.filter(e => e.support).length <= 2)) && (c !== "CHASE" || (ids.length - high >= 2 && lat <= 3)) && m.mains.every(id => d.items.some(i => i.id === id && i.main));
+        if (pain >= 3) ok = ok && !ids.some(id => ["L1", "D5", "K4", "K5"].includes(id));
       }
       const plan = F.buildFlexPlan(d), sec = F.planSeconds(plan), steps = F.buildPlayerSteps(plan);
       const want = seated ? 780 : c === "CARDIO" ? { normal: 1200, reduced: 780, increased: 1380 }[choice] : { normal: 1200, reduced: 1020, increased: 1380 }[choice];
@@ -1614,7 +1614,7 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
 
   // 增量條件：基準全部符合，逐條弄壞一項
   const okIn = { warnings: [], pain: 1, fatigue: "normal", poorSleep: false, sleepQuality: 4, morningChange: "same" };
-  const inc = o => F.canIncrease(Object.assign({ input: okIn, date: "2027-02-10", day: { testWeek: false }, yesterday: null, sessions: [] }, o));
+  const inc = o => F.canIncrease(Object.assign({ input: okIn, date: "2027-02-10", day: { testWeek: false }, yesterday: null, sessions: [], on: true }, o)); // 開關關著時的行為另外檢查
   const ball = (m, r) => ({ date: "2027-02-09", status: "pickleball", templateId: "", pickleJson: JSON.stringify({ minutes: m, rpe: r }) });
   check("新制：條件都符合才能增量", inc({}).ok && inc({ sessions: [ses("2027-02-09", "CORE", { K1: "stable" }), ses("2027-02-03", "LEG", { A1: "stable" }, { choice: "increased" })] }).ok && inc({ sessions: [ball(60, 5)] }).ok);
   const no = { 疼痛沒填: { input: { ...okIn, pain: "" } }, "疼痛 3": { input: { ...okIn, pain: 3 } }, 有點累: { input: { ...okIn, fatigue: "tired" } }, 睡不好: { input: { ...okIn, poorSleep: true } }, 晨起較痛: { input: { ...okIn, morningChange: "worse" } }, 警訊: { input: { ...okIn, warnings: ["chest"] } },
@@ -1623,6 +1623,29 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
   const leak = Object.keys(no).filter(k => { const r = inc(no[k]); return r.ok || !r.reasons.length; });
   check("新制：13 種情況各自都會擋下增量", leak.length === 0, leak);
 
+  check("新制：增量總開關關著時，條件都符合也不能增量，並說明原因", RULES.increaseOn === false && !inc({ on: undefined }).ok && inc({ on: undefined }).reasons.join().includes("先關閉") && !inc({ input: { ...okIn, neck: true } }).ok);
+
+  // 肩頸不舒服、足底負荷的排法：所有大項 × 方案 × 疼痛
+  const fitBad = [];
+  cats.forEach(c => ["normal", "reduced"].forEach(choice => [1, 4].forEach(pain => [false, true].forEach(neck => {
+    for (let n = 0; n < 60; n++) {
+      const d = F.drawFlex({ category: c, choice, date: "2027-02-10", pain, neck, sessions: [], rng: rngOf(n * 89 + 3) }), ids = d.items.map(i => i.id), es = ids.map(id => EX[id]);
+      const want = c === "CARDIO" && pain >= 3 ? 1 : neck && c === "CARDIO" ? { normal: 4, reduced: 3 }[choice] : RULES.count[choice];
+      const plan = F.buildFlexPlan(d), sw = F.swapFlex(d, ids[0], { date: "2027-02-10", pain, sessions: [], rng: rngOf(n + 1) });
+      const ok = ids.length === want && !es.some((e, i) => e.footLoad === "high" && es[i + 1] && es[i + 1].footLoad === "high")
+        && (!neck || (!es.some(e => e.neck) && !plan.items.some(i => i.id === "W_SHOULDER") && !(sw && sw.items.some(i => EX[i.id].neck))))
+        && F.flexDrawFits(d, { category: c, choice, pain, neck }) && plan.items.filter(i => i.part === "warmup").length === 3;
+      if (!ok) fitBad.push([c, choice, pain, neck, ids]);
+    }
+  }))));
+  check("新制：肩頸不舒服時不抽要撐地、推拉、抱頭、舉手的動作（換一個也不會），暖身不繞肩，數量仍足夠；高足部負荷不會連著做", fitBad.length === 0, fitBad.slice(0, 3));
+  check("新制：撐地、推拉、抱頭的動作都有標 neck；撐地的另外標 support", ["L3", "B2", "B3", "B4", "B5", "P1", "P2", "P3", "K1", "K2", "K3", "K4", "K5", "K6", "R3", "R4", "R5", "E1", "S4", "S5"].every(id => EX[id].neck) && ["K1", "K2", "K3", "K5"].every(id => EX[id].support));
+  check("新制：沒勾肩頸時抽的，勾了之後要重抽（就算剛好沒抽到肩頸動作，暖身也要換）", (() => { const d = { category: "LEG", choice: "normal", items: ["A1", "D3", "A3", "D5", "A2"].map(id => ({ id })) }, o = { category: "LEG", choice: "normal", pain: 1 }; return F.flexDrawFits(d, o) && !F.flexDrawFits(d, { ...o, neck: true }) && F.flexDrawFits({ ...d, neck: true }, { ...o, neck: true }); })());
+  check("新制：肩頸不舒服時死蟲式註明只動腳", F.buildFlexPlan({ category: "CORE", choice: "normal", neck: true, items: [{ id: "E4" }] }).items.find(i => i.id === "E4").note.includes("只動腳"));
+  check("新制：足底不適的有氧，暖身與緩和都坐著；暖身都不是高足部負荷", (() => { const it = F.buildFlexPlan(F.drawFlex({ category: "CARDIO", choice: "normal", date: "2027-02-10", pain: 4, sessions: [] })).items; return it.filter(i => i.part === "warmup").every(i => i.note === "坐著做" && EX[i.id].footLoad === "none") && it.find(i => i.part === "cooldown").note.includes("坐著"); })());
+  check("新制：每站 90 秒做得完（次數取上限 × 節奏秒數，留換邊時間）", ["LEG", "POWER", "CORE"].every(c => MENU[c].pool.concat(MENU[c].fillers || []).every(id => { const d = (MENU[c].doses && MENU[c].doses[id]) || EX[id].dose; if (!d.reps) return true; const t = (EX[id].tempo.match(/\d+(?=\s*秒)/g) || []).reduce((a, b) => a + Number(b), 0); return [].concat(d.reps).slice(-1)[0] * t * (d.perSide ? 2 : 1) <= 80; })));
+  check("新制：要出力憋得住氣的動作都提醒呼吸", ["LEG", "POWER", "CORE"].every(c => MENU[c].pool.every(id => !["A1", "D1", "D4", "A2", "B1", "B2", "B3", "B4", "B5", "P1", "P2", "P3", "L3", "E4", "K1", "K2", "K3", "K4", "K5", "K6", "K7"].includes(id) || /呼吸|吐氣|憋氣/.test([EX[id].tempo, ...EX[id].cues, ...EX[id].safety].join()))));
+  check("新制：從地墊換到站或坐才提醒慢慢起身", F.flexGetUp("E4", "B3") && F.flexGetUp("K7", "A5") && !F.flexGetUp("E4", "K1") && !F.flexGetUp("A1", "D3") && !F.flexGetUp("", "A1"));
   check("新制：當天提醒——打球久隔天、連兩天練腿；其他大項不提醒", F.flexDayHints("LEG", null, ball(120, 5)).length === 1 && F.flexDayHints("CHASE", { templateId: "LEG" }, null).length === 1 && F.flexDayHints("CORE", { templateId: "LEG" }, ball(120, 8)).length === 0);
   const wk = (...a) => a.map(([category, pickle], i) => ({ date: F.trDateAdd("2027-02-08", i), category: category || "", pickle: !!pickle }));
   check("新制：排一週的提醒——照建議排沒有提醒；連練腿、沒有氧、太多天會提醒；空的一週不吵", F.flexWeekHints(wk(["LEG"], [], ["POWER"], ["CARDIO"], ["CHASE"], ["", 1], []), null).length === 0
@@ -1636,12 +1659,13 @@ console.log("訓練新制：畫面用的判斷、首頁、唯讀");
   const g = k => vm.runInContext(k, F);
   const ids = (...a) => a.map(id => ({ id }));
   const fits = (draw, o) => F.flexDrawFits(draw, { category: "LEG", choice: "normal", pain: 1, ...o });
-  const leg = { category: "LEG", choice: "normal", items: ids("A1", "D3", "A3", "L1", "D5") };
+  const leg = { category: "LEG", choice: "normal", items: ids("A1", "D3", "A3", "L1", "D5") }; // 只看還在不在池裡、數量對不對
   check("新制：抽過的動作還能用嗎——方案、大項變了、疼痛 3 以上含站姿提踵、數量不對都要重抽", fits(leg) && !fits(leg, { choice: "reduced" }) && !fits(leg, { category: "CORE" }) && !fits(leg, { pain: 3 }) && !fits({ ...leg, items: ids("A1") }) && !fits(null));
   const card = { category: "CARDIO", choice: "reduced", items: ids("R1", "R2", "R3", "R4") }, seat = { category: "CARDIO", choice: "reduced", items: ids("R5") };
   check("新制：有氧在疼痛 3 以上只認坐姿那一套，疼痛降下來要重抽", !fits(card, { category: "CARDIO", choice: "reduced", pain: 3 }) && fits(seat, { category: "CARDIO", choice: "reduced", pain: "4" }) && !fits(seat, { category: "CARDIO", choice: "reduced", pain: 1 }));
   const opt = (...a) => F.flexChoiceOptions(...a).map(o => o[0]).join();
   check("新制：方案——符合條件才有增量、警訊只能停止、做完的紀錄固定原本方案", opt("NORMAL", true, "") === "normal,reduced,increased,rest" && opt("NORMAL", false, "") === "normal,reduced,rest" && opt("STOP", true, "") === "stop" && opt("REST", false, "increased") === "increased");
+  check("新制：建議休息時只能減量或休息，不給正常版", opt("REST", false, "") === "reduced,rest" && opt("REDUCED", false, "") === "normal,reduced,rest");
   check("新制：能補登的天數前後端一致；週曆短名稱六項都有", g("FLEX_BACKFILL_DAYS") === be.TRAINING_PICK_BACKFILL_DAYS && Object.keys(g("FLEX_SHORT")).join() === Object.keys(g("TRAINING_FLEX_LABEL")).join());
   const lock = (date, templateId, pickle, session) => { const l = F.flexDayLock({ date, day: { templateId, pickle }, session, today: "2027-02-10" }); return [!!l.cat, !!l.ball].join(); };
   check("新制：哪些日子能改（跟後端同一套）——未來都可改；過去排過的不行、沒排的 7 天內可補；有紀錄的不行、略過可以", lock("2027-02-11", "LEG", true) === "false,false" && lock("2027-02-09", "LEG", false) === "true,false" && lock("2027-02-09", "", true) === "false,true" && lock("2027-02-03", "", false) === "false,false" && lock("2027-02-02", "", false) === "true,true"

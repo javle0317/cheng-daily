@@ -2,7 +2,7 @@
 // 個人資料一律只放 Sheet，不寫進這裡（repo 是公開的）。
 // 改了動作或菜單 → 更新 TRAINING_LIBRARY_VERSION；紀錄存的是當時的菜單快照。一期 8 週內容固定。
 
-const TRAINING_LIBRARY_VERSION = "2026-12.7";
+const TRAINING_LIBRARY_VERSION = "2026-12.8";
 
 // 動作類別（菜單時間分布用；不是生理測量）
 const TRAINING_CATEGORIES = {
@@ -22,6 +22,7 @@ const TRAINING_EQUIPMENT = {
 
 // footLoad：足部負荷。none＝坐／躺；low＝雙腳站立、靜態；high＝單腳承重、移動或跨步。
 // lateral：側向移動／跨步（評估降量時先拿掉）。
+// neck：要撐地、推拉、抱頭或舉手，勾「肩頸不舒服」時不抽；support：用手或前臂撐住身體（核心日限量）。
 // dose：{ reps } 或 { reps: [下限, 上限] }、{ seconds }、{ steps }；perSide＝左右各做。
 const EXERCISES = {
   // ---- 暖身／緩和 ----
@@ -49,7 +50,7 @@ const EXERCISES = {
   W_SHOULDER: {
     id: "W_SHOULDER", nameZh: "肩繞圈", nameEn: "Shoulder Circles", category: "warmup",
     muscles: ["肩部", "上背"], equipment: [], mode: "time", dose: { seconds: 60 }, tempo: "大而慢的圈",
-    cues: ["前後各繞幾圈", "肩胛跟著動", "脖子放鬆"], mistakes: ["聳肩繞小圈"], safety: [],
+    cues: ["前後各繞幾圈", "肩胛跟著動", "脖子放鬆"], mistakes: ["聳肩繞小圈"], safety: ["肩頸會痛就縮小圈，或先不做"],
     pickleball: "揮拍前讓肩關節活動開。", footLoad: "none",
   },
   W_HIPTURN: {
@@ -85,7 +86,7 @@ const EXERCISES = {
     tempo: "上 1 秒・頂端停 1 秒・下 2 秒", resistance: "短帶置膝上",
     cues: ["仰躺屈膝，腳掌踩地與髖同寬", "短帶套在膝蓋上方，膝蓋微微往外撐", "臀部夾緊把骨盆抬起，頂端停 1 秒"],
     mistakes: ["抬太高變成拱腰", "膝蓋被帶子拉往內", "用腳尖推"],
-    safety: ["腰部不舒服就降低高度"],
+    safety: ["出力時吐氣，不憋氣", "腰部不舒服就降低高度"],
     pickleball: "臀肌是下肢發力與煞車的主力，也幫膝蓋穩定。",
     regression: "不套帶子。", progression: "頂端停 3 秒，或換較緊的帶子。",
     footLoad: "none",
@@ -143,10 +144,10 @@ const EXERCISES = {
     tempo: "轉出 1 秒・回程 2 秒", resistance: "長帶綁在胸口高度的固定點",
     cues: ["側身對固定點，雙手在胸前握帶", "髖先轉，軀幹跟著，手臂最後", "後腳跟自然轉起", "回程放慢，不讓帶子把你拉回去"],
     mistakes: ["腳釘死硬扭膝蓋", "只用手臂拉", "回程放掉"],
-    safety: ["固定點必須牢靠", "膝蓋有扭的感覺就縮小幅度"],
+    safety: ["出力時吐氣，不憋氣", "固定點必須牢靠", "膝蓋有扭的感覺就縮小幅度"],
     pickleball: "直接對應 Drive 與正手的轉體：髖帶動，力量傳到拍子。",
     regression: "改徒手轉髖（B2_ALT）。", progression: "回程控制穩了再換較緊的帶子。",
-    alternatives: ["B2_ALT"], needsAnchor: true, footLoad: "low",
+    alternatives: ["B2_ALT"], needsAnchor: true, neck: true, footLoad: "low",
   },
   B2_ALT: {
     id: "B2_ALT", nameZh: "徒手轉髖", nameEn: "Bodyweight Hip Rotation", category: "hipCore",
@@ -166,7 +167,7 @@ const EXERCISES = {
     safety: ["固定點必須牢靠", "不憋氣"],
     pickleball: "抗旋轉讓你在快速對打（Hands Battle）時上身穩、拍面穩。",
     regression: "站近固定點（拉力小一點）。", progression: "站遠一點或換較緊的帶子。",
-    alternatives: ["E4"], needsAnchor: true, footLoad: "low",
+    alternatives: ["E4"], needsAnchor: true, neck: true, footLoad: "low",
   },
   B4: {
     id: "B4", nameZh: "彈力帶划船", nameEn: "Band Row", category: "upper",
@@ -174,10 +175,10 @@ const EXERCISES = {
     tempo: "拉 1 秒・停 1 秒・回 2 秒", resistance: "長帶綁在胸口高度的固定點",
     cues: ["面向固定點，膝微彎站穩", "手肘往後拉到身體兩側", "肩膀往下沉，肩胛往中間夾", "回程放慢"],
     mistakes: ["聳肩", "身體往後仰借力", "回程讓帶子彈回去"],
-    safety: ["固定點必須牢靠"],
+    safety: ["出力時吐氣，不憋氣", "固定點必須牢靠"],
     pickleball: "背肌與肩胛穩定，幫揮拍後的減速、保護肩膀。",
     regression: "改坐姿彈力帶划船（B4_ALT）。", progression: "換較緊的帶子，或停 2 秒。",
-    alternatives: ["B4_ALT", "B4_ALT2"], needsAnchor: true, footLoad: "low", illustration: "B4",
+    alternatives: ["B4_ALT", "B4_ALT2"], needsAnchor: true, neck: true, footLoad: "low", illustration: "B4",
   },
   B4_ALT: {
     id: "B4_ALT", nameZh: "坐姿彈力帶划船", nameEn: "Seated Band Row", category: "upper",
@@ -204,7 +205,7 @@ const EXERCISES = {
     safety: ["桌子要穩，不能滑", "不憋氣"],
     pickleball: "推的力量，對應截擊、推擋與起身。",
     regression: "改撐牆（角度更直立）。", progression: "撐較低的平面（桌 → 椅）。",
-    footLoad: "low",
+    neck: true, footLoad: "low",
   },
 
   // ---- C 反應與協調 ----
@@ -256,7 +257,7 @@ const EXERCISES = {
     tempo: "下 2 秒・上 1 秒", resistance: "徒手",
     cues: ["一手扶椅，前後腳站開", "身體垂直往下，淺蹲就好", "前膝對準腳尖", "前腳整個腳掌踩穩"],
     mistakes: ["前膝往內倒", "身體前傾", "蹲太深"],
-    safety: ["只做可控的深度", "支撐物一定在手邊"],
+    safety: ["出力時吐氣，不憋氣", "只做可控的深度", "支撐物一定在手邊"],
     pickleball: "單側腿力量，對應跨步截擊與低球。",
     regression: "縮小深度。", progression: "先加深度（可控範圍內），再減少扶椅。",
     footLoad: "high",
@@ -287,7 +288,7 @@ const EXERCISES = {
     muscles: ["臀大肌", "核心"], equipment: ["mat"], mode: "reps", dose: { reps: [5, 6], perSide: true },
     tempo: "抬腳 1 秒・停 1 秒・放 1 秒",
     cues: ["先做臀橋撐起", "骨盆保持水平，輪流抬一腳", "臀部不往下掉"],
-    mistakes: ["骨盆往抬腳那側掉", "拱腰"], safety: [],
+    mistakes: ["骨盆往抬腳那側掉", "拱腰"], safety: ["出力時吐氣，不憋氣"],
     pickleball: "單側髖穩定。", regression: "不穩時改一般臀橋（A2 不套帶）。",
     footLoad: "none",
   },
@@ -298,7 +299,7 @@ const EXERCISES = {
     cues: ["坐椅子，腳掌平放", "腳跟慢慢抬起", "慢慢放下"], mistakes: ["彈上彈下"],
     safety: ["足底疼痛時暫停這個動作"],
     pickleball: "小腿與足踝耐力，支撐長時間站位與移動。",
-    progression: "大腿上放重物。", footLoad: "none",
+    progression: "大腿上放重物。", regression: "只抬一半高，次數減半。", footLoad: "low",
   },
 
   // ---- E 恢復與活動度 ----
@@ -308,13 +309,13 @@ const EXERCISES = {
     tempo: "慢，每次打開停 2–3 秒",
     cues: ["側躺屈膝，雙手在胸前併攏", "上側手臂慢慢往後打開，眼睛跟著手", "骨盆和膝蓋不動"],
     mistakes: ["膝蓋跟著翻過去"], safety: ["在舒服範圍內"],
-    pickleball: "胸椎轉得動，揮拍不用硬扭腰。", footLoad: "none",
+    pickleball: "胸椎轉得動，揮拍不用硬扭腰。", neck: true, footLoad: "none",
   },
   E2: {
     id: "E2", nameZh: "扶椅髖關節活動", nameEn: "Supported Hip Mobility", category: "mobility",
     muscles: ["髖部"], equipment: ["chair"], mode: "time", dose: { seconds: 180 },
     tempo: "小幅、慢",
-    cues: ["扶椅站穩", "一腳小幅前後擺、再小幅畫圈", "身體不晃"], mistakes: ["甩腿"],
+    cues: ["扶椅站穩", "一腳小幅前後擺、再小幅畫圈", "身體不晃", "做到一半換另一腳"], mistakes: ["甩腿"],
     safety: ["足底疼痛時改坐姿抬膝"], pickleball: "髖關節活動度。", footLoad: "high",
   },
   E3: {
@@ -329,8 +330,8 @@ const EXERCISES = {
     muscles: ["腹橫肌", "核心"], equipment: ["mat"], mode: "time", dose: { seconds: 180 },
     tempo: "伸 2 秒・收 2 秒",
     cues: ["仰躺，手朝天花板、髖膝各彎 90 度", "對側手腳慢慢伸出去", "下背貼地不拱腰", "自然呼吸"],
-    mistakes: ["腰離地拱起", "伸太快"], safety: ["腰不舒服就縮小伸出幅度"],
-    pickleball: "核心穩定（也是 B3 Pallof 的替代）。", footLoad: "none",
+    mistakes: ["腰離地拱起", "伸太快"], safety: ["腰不舒服就縮小伸出幅度", "肩膀不舒服就手放身旁，只動腳"],
+    pickleball: "核心穩定（也是 B3 Pallof 的替代）。", regression: "手放身旁，只動腳。", footLoad: "none",
   },
   E5: {
     id: "E5", nameZh: "自選拋接球", nameEn: "Ball Skill Choice", category: "reaction",
@@ -356,10 +357,10 @@ const EXERCISES = {
     tempo: "抬 2 秒・停 1 秒・降 3 秒", resistance: "徒手",
     cues: ["手扶穩固椅背，雙腳與髖同寬", "腳跟慢慢抬起，重量放在大拇趾那側", "頂端停 1 秒，再慢慢放下", "身體往正上方，不往前倒"],
     mistakes: ["快速彈上彈下", "腳踝往外翻", "整個人靠在椅子上"],
-    safety: ["足底疼痛或晨起較痛時改坐姿提踵（D5）", "椅子要穩，不能滑"],
+    safety: ["足底疼痛或晨起較痛時先不做，改跪姿後抬腿（L3）", "椅子要穩，不能滑"],
     pickleball: "小腿耐力，支撐長時間站位與小碎步。",
     regression: "改坐姿提踵（D5），或只抬一半高。", progression: "下降拉長到 4 秒。",
-    alternatives: ["D5"], footLoad: "high",
+    alternatives: ["L3"], footLoad: "high",
   },
   L2: {
     id: "L2", nameZh: "站姿髖外展", nameEn: "Standing Hip Abduction", category: "lower",
@@ -378,10 +379,10 @@ const EXERCISES = {
     tempo: "抬 2 秒・停 1 秒・放 2 秒", resistance: "徒手",
     cues: ["四足跪姿，手在肩下、膝在髖下", "一腳膝蓋保持彎曲，腳底往天花板推", "大腿抬到跟身體差不多平就停", "肚子收緊，慢慢放回來"],
     mistakes: ["腰往下塌來換高度", "骨盆往旁邊翻", "用甩的"],
-    safety: ["膝蓋下墊軟墊", "手腕不舒服改用前臂撐；肩膀或肩胛會痛就先不做", "腰痠就抬低一點"],
+    safety: ["出力時吐氣，不憋氣", "膝蓋下墊軟墊", "手腕不舒服改用前臂撐；肩膀或肩胛會痛就先不做", "腰痠就抬低一點"],
     pickleball: "臀部推得動，起步和側跨比較有力。",
-    regression: "抬低一點，或改彈力帶臀橋（A2）。", progression: "停留拉長到 3 秒。",
-    alternatives: ["A2"], footLoad: "none",
+    regression: "抬低一點，或改彈力帶臀橋（A2）。", progression: "停留拉長到 3 秒，每側改 5 下。",
+    alternatives: ["A2"], neck: true, footLoad: "none",
   },
 
   // ---- P 動力與上肢 ----
@@ -394,7 +395,7 @@ const EXERCISES = {
     safety: ["地面不能滑，穿防滑鞋", "不憋氣"],
     pickleball: "推的力量與肩膀控制，對應截擊與推擋。",
     regression: "站近一點。", progression: "腳往後站遠一點；穩了再換上斜伏地挺身（B5）。",
-    footLoad: "low",
+    neck: true, footLoad: "low",
   },
   P2: {
     id: "P2", nameZh: "彈力帶肩外旋", nameEn: "Band External Rotation", category: "upper",
@@ -402,10 +403,10 @@ const EXERCISES = {
     tempo: "打開 1 秒・停 1 秒・回 2 秒", resistance: "雙手握短一點的長帶",
     cues: ["手肘夾在身體兩側，彎 90 度", "雙手握住帶子，前臂往外打開", "肩胛往後往下，胸口打開", "慢慢回來，不被帶子彈回"],
     mistakes: ["手肘離開身體", "聳肩", "手腕往外折"],
-    safety: ["用輕的帶子", "肩膀前側有刺痛就停"],
+    safety: ["出力時吐氣，不憋氣", "用輕的帶子", "肩膀前側有刺痛就停"],
     pickleball: "肩膀後側幫手臂減速，減少反覆揮拍的負擔。",
     regression: "徒手做，或帶子握長一點。", progression: "停留拉長到 2 秒；穩了再把帶子握短一點。",
-    footLoad: "low",
+    neck: true, footLoad: "low",
   },
   P3: {
     id: "P3", nameZh: "低到高斜拉", nameEn: "Low-to-High Band Chop", category: "hipCore",
@@ -413,10 +414,10 @@ const EXERCISES = {
     tempo: "拉上 1 秒・回程 2 秒", resistance: "一腳踩住長帶",
     cues: ["一腳踩穩帶子，雙手在那側的膝蓋旁握住", "髖先轉，帶著雙手斜向上拉到對側肩膀上方", "後腳跟可以自然轉起", "回程放慢"],
     mistakes: ["只用手臂拉", "腰往後仰", "帶子沒踩牢"],
-    safety: ["每次開始前確認帶子踩穩，不會彈到臉", "腰或肩不舒服就縮小幅度"],
+    safety: ["出力時吐氣，不憋氣", "每次開始前確認帶子踩穩，不會彈到臉", "腰或肩不舒服就縮小幅度"],
     pickleball: "由下往上的轉體發力，對應低球往上帶的揮拍。",
     regression: "徒手做，或只拉到胸口高度。", progression: "回程拉長到 3 秒；穩了再換較緊的帶子。",
-    footLoad: "low",
+    neck: true, footLoad: "low",
   },
 
   // ---- T 追球與腳步 ----（自己放球，知道方向，所以練的是腳步、預判與低接；不宣稱練到比賽反應）
@@ -479,7 +480,7 @@ const EXERCISES = {
     id: "T6", nameZh: "單腳擺腿拋接", nameEn: "Leg-swing Toss", category: "reaction",
     muscles: ["足踝穩定肌群", "臀中肌", "手眼協調"], equipment: ["balls"], mode: "time", dose: { seconds: 30 },
     tempo: "擺腿與拋接同一個節奏",
-    cues: ["單腳站，支撐腳膝蓋微彎", "另一腳前後放鬆小幅擺動", "雙手在胸前小幅左右拋接", "每一輪換支撐腳"],
+    cues: ["單腳站，支撐腳膝蓋微彎", "另一腳前後放鬆小幅擺動", "雙手在胸前小幅左右拋接", "每一輪做到一半換支撐腳"],
     mistakes: ["甩腿太大把身體帶歪", "支撐膝鎖死", "球拋太高"],
     safety: ["站在牆或穩固椅子旁邊", "站不穩先扶著、只練擺腿"],
     pickleball: "身體晃動時，眼睛還能盯住球。",
@@ -505,10 +506,10 @@ const EXERCISES = {
     tempo: "伸出 2 秒・停 2 秒・收回 2 秒", resistance: "徒手",
     cues: ["四足跪姿，手在肩下、膝在髖下", "對側的手和腳慢慢伸直", "骨盆保持水平，不往旁邊歪", "慢慢收回再換邊"],
     mistakes: ["腿抬太高、腰往下塌", "骨盆翻轉", "抬頭看前面"],
-    safety: ["膝蓋下墊軟墊", "手腕不舒服改用前臂撐"],
+    safety: ["出力時吐氣，不憋氣", "膝蓋下墊軟墊", "手腕不舒服改用前臂撐"],
     pickleball: "手腳在動、軀幹不晃，揮拍時身體比較穩。",
-    regression: "只伸腳，或只伸手。", progression: "停留拉長到 4 秒。",
-    footLoad: "none",
+    regression: "只伸腳，或只伸手。", progression: "停留拉長到 3 秒，每側改 5 下。",
+    neck: true, support: true, footLoad: "none",
   },
   K2: {
     id: "K2", nameZh: "膝撐側棒式", nameEn: "Knee Side Plank", category: "hipCore",
@@ -519,7 +520,7 @@ const EXERCISES = {
     safety: ["不憋氣，撐不住就放下來", "肩膀痛就停"],
     pickleball: "側邊核心撐住身體，側向伸展接球不會垮。",
     regression: "縮短到 10 秒，分兩次做。", progression: "每側加到 25 秒。",
-    footLoad: "none",
+    neck: true, support: true, footLoad: "none",
   },
   K3: {
     id: "K3", nameZh: "膝撐棒式", nameEn: "Knee Plank", category: "hipCore",
@@ -527,10 +528,10 @@ const EXERCISES = {
     tempo: "停住，正常呼吸", resistance: "徒手",
     cues: ["前臂撐地，手肘在肩膀正下方", "膝蓋著地，肩、髖、膝一直線", "肚子收緊，腰不往下塌", "全程正常呼吸"],
     mistakes: ["腰往下塌", "屁股翹太高", "憋氣"],
-    safety: ["不憋氣，腰痠就先停", "膝蓋下墊軟墊"],
+    safety: ["不憋氣，腰痠就先停", "肩膀或肩胛會痛就停，改仰躺交替滑腳（K7）", "膝蓋下墊軟墊"],
     pickleball: "軀幹撐得住，長時間低姿勢比較不累。",
     regression: "縮短到 10 秒，分兩次做。", progression: "加到 30 秒。",
-    footLoad: "none",
+    neck: true, support: true, footLoad: "none",
   },
   K4: {
     id: "K4", nameZh: "側腹提膝", nameEn: "Standing Side Crunch", category: "hipCore",
@@ -538,10 +539,10 @@ const EXERCISES = {
     tempo: "抬 2 秒・放 2 秒", resistance: "徒手",
     cues: ["站穩，雙手輕放耳後，手肘打開", "一邊膝蓋往側邊抬，同側手肘往下靠近", "感覺側腹縮短，碰不到沒關係", "腳放下踩穩，再做下一次"],
     mistakes: ["用手拉脖子", "上身往前趴", "腳用力跺地"],
-    safety: ["旁邊有牆或椅子可以扶", "足底或支撐腳不舒服就改膝撐側棒式（K2）", "脖子或肩胛會痛就把手放在腰上"],
+    safety: ["出力時吐氣，不憋氣", "旁邊有牆或椅子可以扶", "足底或支撐腳不舒服就改仰躺交替滑腳（K7）", "脖子或肩胛會痛就把手放在腰上"],
     pickleball: "單腳站著時，側邊身體還能出力、不晃。",
     regression: "一手扶椅背，膝蓋抬低一點。", progression: "靠近時停 2 秒再放。",
-    alternatives: ["K2"], footLoad: "high",
+    alternatives: ["K7"], neck: true, footLoad: "high",
   },
   K5: {
     id: "K5", nameZh: "慢速登山跑", nameEn: "Slow Incline Mountain Climber", category: "hipCore",
@@ -549,10 +550,10 @@ const EXERCISES = {
     tempo: "收 2 秒・放 2 秒", resistance: "徒手",
     cues: ["雙手撐穩固桌面，頭到腳跟一直線", "一邊膝蓋慢慢往胸口收", "腳放回原位踩穩，再換另一腳", "肚子收緊，全程正常呼吸"],
     mistakes: ["快速換腳、變成用跳的", "屁股翹高或腰往下塌", "聳肩、憋氣"],
-    safety: ["桌子要穩、不能滑，可以靠牆放", "前腳掌或足底不舒服就改膝撐棒式（K3）", "手腕、肩膀或肩胛會痛就停"],
+    safety: ["桌子要穩、不能滑，可以靠牆放", "前腳掌或足底不舒服就改仰躺交替滑腳（K7）", "手腕、肩膀或肩胛會痛就停"],
     pickleball: "腿在動、軀幹撐得住，低姿勢移動比較不散。",
     regression: "改撐牆，腳尖往前點地再收回。", progression: "收到胸口時停 2 秒，速度不加快。",
-    alternatives: ["K3"], footLoad: "high",
+    alternatives: ["K7"], neck: true, support: true, footLoad: "high",
   },
   K6: {
     id: "K6", nameZh: "小幅卷腹", nameEn: "Partial Curl-up", category: "hipCore",
@@ -563,7 +564,18 @@ const EXERCISES = {
     safety: ["脖子、肩胛或腰會痛就停，改死蟲式（E4）", "不憋氣，做不動就先休息"],
     pickleball: "腹部有力，軀幹比較穩。",
     regression: "手放大腿上往膝蓋滑，抬低一點。", progression: "停留拉長到 3 秒。",
-    alternatives: ["E4"], footLoad: "none",
+    alternatives: ["E4"], neck: true, footLoad: "none",
+  },
+  K7: {
+    id: "K7", nameZh: "仰躺交替滑腳", nameEn: "Alternating Heel Slide", category: "hipCore",
+    muscles: ["腹橫肌", "核心"], equipment: ["mat"], mode: "reps", dose: { reps: 8, perSide: true },
+    tempo: "滑出 2 秒・收回 2 秒", resistance: "徒手",
+    cues: ["仰躺屈膝，雙手自然放身旁", "肚子輕輕收緊，下背貼近地面", "一腳腳跟貼地慢慢往前滑，再收回來", "換邊，全程正常呼吸"],
+    mistakes: ["腰拱起來", "憋氣", "滑太快"],
+    safety: ["腰不舒服就滑短一點", "穿襪子或腳跟下墊毛巾比較好滑"],
+    pickleball: "腿在動、軀幹穩住的入門版，肩頸和足底都輕鬆。",
+    regression: "只滑一半距離。", progression: "腳跟離地一點點再伸出去。",
+    footLoad: "none",
   },
 
   // ---- R 在家有氧 ----（輪流做；維持能說話的強度）
@@ -580,7 +592,7 @@ const EXERCISES = {
   R2: {
     id: "R2", nameZh: "前後踏步", nameEn: "Front-back Step", category: "cardio",
     muscles: ["全身循環", "下肢"], equipment: [], mode: "time", dose: { seconds: 60 }, tempo: "穩定節奏，能說話",
-    cues: ["一腳往前踏、收回，再往後踏、收回", "每一輪換另一腳帶頭", "整個腳掌踩穩", "手臂自然擺動"],
+    cues: ["一腳往前踏、收回，再往後踏、收回", "每一輪做到一半換腳帶頭", "整個腳掌踩穩", "手臂自然擺動"],
     mistakes: ["只用腳尖點地", "身體前後晃太大", "快到講不出話"],
     safety: ["不跳；喘到不能說話就放慢", "胸痛、暈眩或異常喘立刻停"],
     pickleball: "上前與後退的步伐節奏。",
@@ -595,7 +607,7 @@ const EXERCISES = {
     safety: ["不跳；喘到不能說話就放慢", "胸痛、暈眩或異常喘立刻停"],
     pickleball: "全身動起來，累積打球的底子。",
     regression: "抬低一點，或改原地踏步。", progression: "膝蓋抬到髖的高度，仍要能說話。",
-    footLoad: "high",
+    neck: true, footLoad: "high",
   },
   R4: {
     id: "R4", nameZh: "交替出拳", nameEn: "Alternating Punches", category: "cardio",
@@ -605,7 +617,7 @@ const EXERCISES = {
     safety: ["喘到不能說話就放慢", "胸痛、暈眩或異常喘立刻停"],
     pickleball: "雙腳不動也能提高心跳，順便練手臂回位。",
     regression: "放慢，拳頭高度降低。", progression: "出拳節奏快一點，仍要能說話。",
-    footLoad: "low",
+    neck: true, footLoad: "low",
   },
   R5: {
     id: "R5", nameZh: "坐姿踏步出拳", nameEn: "Seated March and Punch", category: "cardio",
@@ -615,7 +627,7 @@ const EXERCISES = {
     safety: ["椅子要穩，不能滑", "胸痛、暈眩或異常喘立刻停"],
     pickleball: "足底需要休息的日子，也能維持體能。",
     regression: "只踏步，不出拳。", progression: "節奏快一點，仍要能說話。",
-    footLoad: "none",
+    neck: true, footLoad: "none",
   },
   R6: {
     id: "R6", nameZh: "抬膝胯下擊掌", nameEn: "Under-leg Clap March", category: "cardio",
@@ -628,12 +640,22 @@ const EXERCISES = {
     regression: "膝蓋抬低，雙手改拍大腿上面。", progression: "膝蓋抬到髖的高度，仍要能說話。",
     footLoad: "high",
   },
+  R7: {
+    id: "R7", nameZh: "坐姿交替踏步", nameEn: "Seated March", category: "cardio",
+    muscles: ["全身循環", "髖屈肌"], equipment: ["chair"], mode: "time", dose: { seconds: 60 }, tempo: "穩定節奏，能說話",
+    cues: ["坐在椅子前半，背挺直", "雙手放大腿旁或扶椅面", "左右腳輪流抬起、輕輕放下", "呼吸順暢"],
+    mistakes: ["往後倒來抬腿", "駝背", "憋氣"],
+    safety: ["椅子要穩，不能滑", "胸痛、暈眩或異常喘立刻停"],
+    pickleball: "足底和肩頸都要休息的日子，也能動一動。",
+    regression: "抬低一點，放慢。", progression: "抬高一點或快一點，仍要能說話。",
+    footLoad: "none",
+  },
 
   // ---- S 伸展 ----（每側約 30 秒，左右輪流到時間結束）
   S1: {
     id: "S1", nameZh: "小腿伸展", nameEn: "Wall Calf Stretch", category: "mobility",
     muscles: ["小腿"], equipment: ["wall"], mode: "time", dose: { seconds: 180 }, tempo: "每側停 30 秒，左右輪流",
-    cues: ["雙手扶牆，前後腳站開", "後腳伸直、腳跟踩地，腳尖朝前", "身體慢慢往前，小腿有輕輕拉的感覺", "停住呼吸不要憋"],
+    cues: ["雙手扶牆，前後腳站開", "後腳伸直、腳跟踩地，腳尖朝前", "身體慢慢往前，小腿有輕輕拉的感覺", "停在這裡，正常呼吸，不要憋氣"],
     mistakes: ["後腳跟離地", "腳尖往外轉", "用彈的"],
     safety: ["拉到有感覺就好，不拉到痛", "足底或跟腱痛就縮小幅度"],
     pickleball: "打球後放鬆一直在用的小腿。",
@@ -664,7 +686,7 @@ const EXERCISES = {
     mistakes: ["腰往後拱", "頭往前伸", "聳肩"],
     safety: ["肩膀前側刺痛就停", "手握不到就抓一條毛巾"],
     pickleball: "放鬆揮拍一直在用的胸口與肩膀前側。",
-    footLoad: "low",
+    neck: true, footLoad: "low",
   },
   S5: {
     id: "S5", nameZh: "貓牛式", nameEn: "Cat-Cow", category: "mobility",
@@ -673,7 +695,7 @@ const EXERCISES = {
     mistakes: ["用力仰頭", "只動脖子和腰，上背沒動", "速度太快"],
     safety: ["膝蓋下墊軟墊", "手腕不舒服改用前臂撐", "在不痛的範圍內，會痛或手麻就停"],
     pickleball: "上背和腰活動開，轉身揮拍比較順。",
-    footLoad: "none",
+    neck: true, footLoad: "none",
   },
 };
 
@@ -735,21 +757,21 @@ const WORKOUT_TEMPLATES = {
 // ---- 新制（2027-02 起，自選大項＋抽動作）----
 // pool 可以抽的動作；mains 預設的 2 個固定主項；format：station＝90 秒 × 2 輪、interval＝每個動作 3 分鐘做做停停、
 // circuit＝1 分鐘一個動作輪好幾圈、hold＝每個動作連續 3 分鐘。
-// minNonHigh＝至少幾個不是高足部負荷；maxHigh＝高足部負荷最多幾個（核心日常排在下肢、追球或打球隔天，要讓腳休息）；maxLateral＝側向動作上限；fillers＝減量時不夠才用的替補；
-// skipWhenPain＝足底疼痛 3 以上不抽；painOnly＝足底疼痛 3 以上整段只做這個；doses＝跟動作庫不同的劑量。
+// minNonHigh＝至少幾個不是高足部負荷；maxHigh＝高足部負荷最多幾個（核心日常排在下肢、追球或打球隔天，要讓腳休息）；maxLateral＝側向動作上限；fillers＝不夠才用的替補；maxSupport＝用手撐住身體的動作最多幾個；neckCount＝肩頸不舒服時的動作數；
+// skipWhenPain＝足底疼痛 3 以上不抽；painOnly＝足底疼痛 3 以上整段只做這個（painOnlyNeck＝肩頸也不舒服時改做這個，seatedWarmup＝那天的暖身）；doses＝跟動作庫不同的劑量。
 // rpeCap 是自覺強度上限（有氧以「能說話」為準）。大項代號跟 training-logic.js、Code.gs 一致。
-const TRAINING_FLEX_LIBRARY = "flex-2027.3"; // 開新制計畫時存進 libraryVersion；一定要以 flex- 開頭
+const TRAINING_FLEX_LIBRARY = "flex-2027.4"; // 開新制計畫時存進 libraryVersion；一定要以 flex- 開頭
 const TRAINING_FLEX_MENU = {
   LEG: { pool: ["A1", "D3", "A3", "A4", "D1", "D2", "D5", "L1", "L2", "L3"], mains: ["A1", "D3"], format: "station", rpeCap: 6,
-    minNonHigh: 1, maxLateral: 2, fillers: ["A2", "D4"], skipWhenPain: ["L1"], warmup: ["W_MARCH", "W_HINGE", "W_ANKLE"] },
+    maxHigh: 3, maxLateral: 2, fillers: ["A2", "D4"], skipWhenPain: ["L1", "D5"], warmup: ["W_MARCH", "W_HINGE", "W_ANKLE"] },
   POWER: { pool: ["B1", "B4", "A5", "B2", "B5", "P1", "P2", "P3"], mains: ["B1", "B4"], format: "station", rpeCap: 6,
-    warmup: ["W_SHOULDER", "W_HINGE", "W_HIPTURN"] },
+    fillers: ["A2", "D4", "A1"], warmup: ["W_SHOULDER", "W_HINGE", "W_HIPTURN"] },
   CHASE: { pool: ["T1", "T2", "C1", "C2", "C3", "T3", "T4", "T5", "T6", "T7"], mains: ["T1", "T2"], format: "interval", rpeCap: 5,
     minNonHigh: 2, maxLateral: 3, warmup: ["W_MARCH", "W_HINGE", "W_ANKLE"] },
-  CORE: { pool: ["E4", "B3", "A2", "D4", "K1", "K2", "K3", "K4", "K5", "K6"], mains: ["E4", "B3"], format: "station", rpeCap: 5,
-    maxHigh: 1, skipWhenPain: ["K4", "K5"], doses: { E4: { seconds: 40 } }, warmup: ["W_MARCH", "W_HINGE", "W_SHOULDER"] },
-  CARDIO: { pool: ["W_MARCH", "R1", "R2", "R3", "R4", "R5", "R6"], mains: [], format: "circuit", rpeCap: 4,
-    painOnly: "R5", warmup: ["W_ANKLE", "W_SHOULDER", "W_HIPTURN"] },
+  CORE: { pool: ["E4", "B3", "A2", "D4", "K1", "K2", "K3", "K4", "K5", "K6", "K7"], mains: ["E4", "B3"], format: "station", rpeCap: 5,
+    maxHigh: 1, maxSupport: 2, fillers: ["A5"], skipWhenPain: ["K4", "K5"], doses: { E4: { seconds: 40 }, B3: { reps: 6, perSide: true } }, warmup: ["W_MARCH", "W_HINGE", "W_SHOULDER"] },
+  CARDIO: { pool: ["W_MARCH", "R1", "R2", "R3", "R4", "R5", "R6", "R7"], mains: [], format: "circuit", rpeCap: 4,
+    maxHigh: 2, neckCount: { normal: 4, reduced: 3 }, painOnly: "R5", painOnlyNeck: "R7", seatedWarmup: ["W_ANKLE", "R7", "W_SHOULDER"], warmup: ["W_ANKLE", "W_SHOULDER", "W_HIPTURN"] },
   STRETCH: { pool: ["E1", "E2", "E3", "E6", "S1", "S2", "S3", "S4", "S5"], mains: [], format: "hold", rpeCap: 3,
     warmup: ["W_MARCH", "W_SHOULDER", "W_HIPTURN"] },
 };
@@ -852,6 +874,7 @@ const EXERCISE_VIDEOS = {
   R1: { yt: "mSX_hByjKFc", note: "影片手會往下伸，你自然打開就好" },
   R3: { yt: "pGo78U1_9k4", note: "影片扶著椅子、手沒有動；站得穩就加上雙手往下帶" },
   R4: { yt: "TuTw9Ur4O-o", note: "影片是側身拳擊站姿，你雙腳平行站就好" },
+  K7: { yt: "bdUMqI6n7Rc" },
   R5: { yt: "h4BoCMjrj2s" },
   S1: { yt: "fU9QaxB7XBI", start: 7 },
   S2: { yt: "2j07XBjaYiM" },
@@ -859,7 +882,7 @@ const EXERCISE_VIDEOS = {
   S4: { yt: "UdU4XnU855Q" },
   S5: { yt: "LIVJZZyZ2qM" },
 };
-const EXERCISE_VIDEO_SAME = { W_ANKLE: "E3", W_HIPTURN: "B2_ALT" }; // 同一個動作，共用影片
+const EXERCISE_VIDEO_SAME = { R7: "R5", W_ANKLE: "E3", W_HIPTURN: "B2_ALT" }; // 同一個動作，共用影片
 // 回傳 [{ id, url, note }]；自選動作（E5）列出可選的每一個；沒有影片回傳 []
 function exerciseVideos(e) {
   return (e.choiceFrom || [EXERCISE_VIDEO_SAME[e.id] || e.id]).filter(id => EXERCISE_VIDEOS[id]).map(id => {
