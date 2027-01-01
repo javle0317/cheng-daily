@@ -1504,13 +1504,13 @@ console.log("訓練：動作庫與菜單");
     && Object.values(EX).every(e => tr.exerciseVideos(e).every(v => v.url.startsWith("https://www.youtube.com/watch?v="))) && tr.exerciseVideos(EX.E5).length === 3);
   trCtx.escapeHtml = trCtx.escapeHtml || String; // 正式版在 shared.js
   const noVideo = Object.values(EX).filter(e => !tr.exerciseVideos(e).length).map(e => e.id).sort();
-  check("訓練：除了 C4、C5、D3、CD_EASY、R2、T1～T6，每個動作都有示範影片（刻意不放的也不能誤放）", noVideo.join() === "C4,C5,CD_EASY,D3,R2,T1,T2,T3,T4,T5,T6", noVideo);
+  check("訓練：除了 C4、C5、D3、CD_EASY、R2、R6、T1～T6，每個動作都有示範影片（刻意不放的也不能誤放）", noVideo.join() === "C4,C5,CD_EASY,D3,R2,R6,T1,T2,T3,T4,T5,T6", noVideo);
   // 新制（自選大項）的動作：編號開頭 L／P／T／K／R／S
   const flex = Object.values(EX).filter(e => /^[LPTKRS]\d$/.test(e.id));
-  check("訓練：新制動作 24 個（L2、P3、T7、K3、R5、S4）", ["L2", "P3", "T7", "K3", "R5", "S4"].every(x => flex.filter(e => e.id[0] === x[0]).length === Number(x[1])) && flex.length === 24, flex.map(e => e.id));
+  check("訓練：新制動作 30 個（L3、P3、T7、K6、R6、S5）", ["L3", "P3", "T7", "K6", "R6", "S5"].every(x => flex.filter(e => e.id[0] === x[0]).length === Number(x[1])) && flex.length === 30, flex.map(e => e.id));
   check("訓練：新制動作的進階步驟不叫人跳（App 會把它當建議顯示）", flex.every(e => !/跳/.test(e.progression || "")), flex.filter(e => /跳/.test(e.progression || "")).map(e => e.id));
   check("訓練：新制動作除了伸展都有降階與進階；追球動作與有氧踏步是高足部負荷", flex.every(e => e.id[0] === "S" || (e.regression && e.progression))
-    && ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "R1", "R2", "R3"].every(id => EX[id].footLoad === "high"));
+    && ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "R1", "R2", "R3", "R6", "K4", "K5"].every(id => EX[id].footLoad === "high"));
   check("訓練：第一期菜單（A–E）沒有引用新制動作", Object.values(T).every(t => tr.templateExerciseIds(t).every(id => !flex.some(e => e.id === id))));
   check("訓練：影片連結另開視窗、逐步模式靠 data-act 暫停；放大畫面與逐步模式都有放", Object.values(EX).every(e => {
     const n = tr.exerciseVideos(e).length, h = tr.exerciseVideoHtml(e), links = h.match(/<a [^>]*>/g) || [];
@@ -1547,9 +1547,9 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
   const cats = Object.keys(MENU);
   check("新制：6 個大項的代號與名稱前後端一致、版本字串以 flex- 開頭", JSON.stringify(LABEL) === JSON.stringify(be.TRAINING_FLEX_CATEGORIES_) && cats.join() === Object.keys(LABEL).join()
     && g("TRAINING_FLEX_LIBRARY").startsWith(be.TRAINING_FLEX_PREFIX) && g("TRAINING_FLEX_PREFIX") === be.TRAINING_FLEX_PREFIX && g("TRAINING_FLEX_WEEKS") === be.TRAINING_FLEX_WEEKS && g("TRAINING_FLEX_BLOCK") === be.TRAINING_FLEX_BLOCK);
-  check("新制：抽選池 48 個不重複、動作與暖身都存在、每項至少 6 個、主項在池裡", (() => {
+  check("新制：抽選池 54 個不重複、動作與暖身都存在、每項至少 6 個、主項在池裡", (() => {
     const all = cats.flatMap(c => MENU[c].pool);
-    return all.length === 48 && new Set(all).size === 48 && cats.every(c => { const m = MENU[c]; return m.pool.length >= 6 && [...m.pool, ...m.warmup, ...(m.fillers || []), ...(m.skipWhenPain || [])].every(id => EX[id]) && m.mains.every(id => m.pool.includes(id)) && [0, 2].includes(m.mains.length); });
+    return all.length === 54 && new Set(all).size === 54 && cats.every(c => { const m = MENU[c]; return m.pool.length >= 6 && [...m.pool, ...m.warmup, ...(m.fillers || []), ...(m.skipWhenPain || [])].every(id => EX[id]) && m.mains.every(id => m.pool.includes(id)) && [0, 2].includes(m.mains.length); });
   })());
   check("新制：抽選池沒有已退出的 C4、C5、E5", !cats.some(c => MENU[c].pool.some(id => ["C4", "C5", "E5"].includes(id))));
 
@@ -1579,7 +1579,7 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
         ok = ok && ids.length === RULES.count[choice];
         if (choice === "reduced") ok = ok && high <= 1 && lat === 0;
         else ok = ok && (c !== "LEG" || (ids.length - high >= 1 && lat <= 2)) && (c !== "CHASE" || (ids.length - high >= 2 && lat <= 3)) && m.mains.every(id => d.items.some(i => i.id === id && i.main));
-        if (pain >= 3) ok = ok && !ids.includes("L1");
+        if (pain >= 3) ok = ok && !ids.some(id => ["L1", "K4", "K5"].includes(id));
       }
       const plan = F.buildFlexPlan(d), sec = F.planSeconds(plan), steps = F.buildPlayerSteps(plan);
       const want = seated ? 780 : c === "CARDIO" ? { normal: 1200, reduced: 780, increased: 1380 }[choice] : { normal: 1200, reduced: 1020, increased: 1380 }[choice];
@@ -1595,7 +1595,7 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
   check("新制：4320 次抽選都符合（數量、不重複、主項在、足部負荷與側向上限、時間 20／17／23 分，有氧 20／13／23 分）；換一個也符合", bad.length === 0, bad.slice(0, 3));
   check("新制：抽選有變化、同一個亂數結果相同", (() => { const run = s => F.drawFlex({ category: "POWER", choice: "normal", date: "2027-02-10", pain: 0, sessions: [], rng: rngOf(s) }).items.map(i => i.id).join(); return run(3) === run(3) && new Set(Array.from({ length: 30 }, (_, i) => run(i * 31 + 1))).size > 5; })());
   check("新制：大項或選項不對回傳 null；換到沒得換回傳 null", F.drawFlex({ category: "A", choice: "normal", date: "2027-02-10" }) === null && F.drawFlex({ category: "LEG", choice: "rest", date: "2027-02-10" }) === null
-    && (() => { let d = F.drawFlex({ category: "CORE", choice: "increased", date: "2027-02-10", sessions: [], rng: rngOf(1) }); const last = d.items[5].id; d = F.swapFlex(d, last, { date: "2027-02-10", sessions: [], rng: rngOf(2) }); return d && F.swapFlex(d, d.items[5].id, { date: "2027-02-10", sessions: [], rng: rngOf(3) }) === null; })());
+    && (() => { let d = F.drawFlex({ category: "CORE", choice: "increased", date: "2027-02-10", sessions: [], rng: rngOf(1) }); let n = 0; while (d && n < 20) { d = F.swapFlex(d, d.items[5].id, { date: "2027-02-10", sessions: [], rng: rngOf(n + 2) }); n++; } return d === null && n > 1; })());
 
   // 權重
   const ses = (date, templateId, items, extra) => Object.assign({ programId: "f1", date, templateId, status: "completed", choice: "normal", adjustedJson: JSON.stringify({ items: Object.keys(items).map(id => ({ id, part: "main" })) }), actualJson: JSON.stringify({ items: Object.fromEntries(Object.entries(items).map(([k, q]) => [k, { quality: q, skipped: q === "skip" }])) }) }, extra);
