@@ -1551,6 +1551,7 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
     const all = cats.flatMap(c => MENU[c].pool);
     return all.length === 54 && new Set(all).size === 54 && cats.every(c => { const m = MENU[c]; return m.pool.length >= 6 && [...m.pool, ...m.warmup, ...(m.fillers || []), ...(m.skipWhenPain || [])].every(id => EX[id]) && m.mains.every(id => m.pool.includes(id)) && [0, 2].includes(m.mains.length); });
   })());
+  check("新制：核心最多 1 個高足部負荷，換主項也擋；預設主項都沒問題", F.flexMainsProblem("CORE", ["K4", "K5"]).includes("最多 1 個") && F.flexMainsProblem("CORE", ["E4", "K5"]) === "" && F.flexMainsProblem("LEG", ["D1", "A3"]) === "" && F.flexMainsProblem("LEG", ["A1", "A1"]).includes("不能一樣") && cats.every(c => !MENU[c].mains.length || F.flexMainsProblem(c, MENU[c].mains) === "") && read("training-flex.js").includes("flexMainsProblem(c, now)"));
   check("新制：抽選池沒有已退出的 C4、C5、E5", !cats.some(c => MENU[c].pool.some(id => ["C4", "C5", "E5"].includes(id))));
 
   // 排程：前後端每天一致（整年、含選大項／打球／兩者／別的計畫）
@@ -1578,7 +1579,7 @@ const FLEX_PROG = { id: "f1", startDate: "2027-02-01", weeks: 52, pickleDays: ""
       else {
         ok = ok && ids.length === RULES.count[choice];
         if (choice === "reduced") ok = ok && high <= 1 && lat === 0;
-        else ok = ok && (c !== "LEG" || (ids.length - high >= 1 && lat <= 2)) && (c !== "CHASE" || (ids.length - high >= 2 && lat <= 3)) && m.mains.every(id => d.items.some(i => i.id === id && i.main));
+        else ok = ok && (c !== "LEG" || (ids.length - high >= 1 && lat <= 2)) && (c !== "CORE" || high <= 1) && (c !== "CHASE" || (ids.length - high >= 2 && lat <= 3)) && m.mains.every(id => d.items.some(i => i.id === id && i.main));
         if (pain >= 3) ok = ok && !ids.some(id => ["L1", "K4", "K5"].includes(id));
       }
       const plan = F.buildFlexPlan(d), sec = F.planSeconds(plan), steps = F.buildPlayerSteps(plan);
@@ -1746,11 +1747,11 @@ console.log("訓練新制：統計、跨期測試、進階建議、主項");
   // 主項：任兩個都抽得滿
   const short = [];
   Object.keys(MENU).filter(c => MENU[c].mains.length).forEach(c => MENU[c].pool.forEach((a, i) => MENU[c].pool.slice(i + 1).forEach(b => ["normal", "reduced", "increased"].forEach(choice => [1, 3].forEach(pain => {
-    if (choice === "increased" && pain >= 3) return;
+    if ((choice === "increased" && pain >= 3) || F.flexMainsProblem(c, [a, b])) return; // 畫面上不能存的組合
     const d = F.drawFlex({ category: c, choice, date: at(2, 0), pain, mains: [a, b], sessions: [] });
     if (d.items.length !== g("FLEX_RULES").count[choice] || (choice !== "reduced" && pain < 3 && d.items.filter(x => x.main).length !== 2)) short.push([c, a, b, choice, pain].join("/"));
   })))));
-  check("換主項：任選 2 個都抽得滿，正常與增量時 2 個都在", short.length === 0, short.slice(0, 5));
+  check("換主項：畫面上能存的任 2 個都抽得滿，正常與增量時 2 個都在", short.length === 0, short.slice(0, 5));
   const rec = F.flexExerciseRecord([...good(), S(at(3, 5), "LEG", { A1: "skip" }), S(at(1, 0), "LEG", { A1: "stable" })], "f1", at(2, 0), at(3, 6));
   check("換主項：只算期間內做過的次數，沒做的不算", rec.A1.done === 2 && rec.A1.stable === 2 && rec.K1.ok === 1, rec);
 }

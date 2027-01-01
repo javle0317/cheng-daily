@@ -70,12 +70,18 @@ function flexExerciseRecord(sessions, programId, from, to) {
 function flexLimits(category, choice) {
   const m = TRAINING_FLEX_MENU[category], n = FLEX_RULES.count[choice];
   if (choice === "reduced") return { count: n, maxHigh: 1, maxLateral: 0 };
-  return { count: n, maxHigh: n - (m.minNonHigh || 0), maxLateral: m.maxLateral === undefined ? n : m.maxLateral };
+  return { count: n, maxHigh: Math.min(n - (m.minNonHigh || 0), m.maxHigh === undefined ? n : m.maxHigh), maxLateral: m.maxLateral === undefined ? n : m.maxLateral };
 }
 function flexFits(ids, id, limits) {
   if (ids.includes(id)) return false;
   const all = ids.concat(id).map(x => EXERCISES[x]);
   return all.length <= limits.count && all.filter(e => e.footLoad === "high").length <= limits.maxHigh && all.filter(e => e.lateral).length <= limits.maxLateral;
+}
+// 這 2 個主項能不能一起用；可以回傳空字串，不行回傳原因（不擋的話，抽動作時第 2 個會默默被拿掉）
+function flexMainsProblem(category, ids) {
+  if (ids[0] === ids[1]) return "兩個主項不能一樣";
+  const max = flexLimits(category, "normal").maxHigh;
+  return ids.filter(id => EXERCISES[id].footLoad === "high").length > max ? `${TRAINING_FLEX_LABEL[category]}一次最多 ${max} 個高足部負荷的動作，請換掉其中一個` : "";
 }
 function flexPool(category, choice, pain) {
   const m = TRAINING_FLEX_MENU[category];

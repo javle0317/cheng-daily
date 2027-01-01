@@ -735,10 +735,10 @@ const WORKOUT_TEMPLATES = {
 // ---- 新制（2027-02 起，自選大項＋抽動作）----
 // pool 可以抽的動作；mains 預設的 2 個固定主項；format：station＝90 秒 × 2 輪、interval＝每個動作 3 分鐘做做停停、
 // circuit＝1 分鐘一個動作輪好幾圈、hold＝每個動作連續 3 分鐘。
-// minNonHigh＝至少幾個不是高足部負荷；maxLateral＝側向動作上限；fillers＝減量時不夠才用的替補；
+// minNonHigh＝至少幾個不是高足部負荷；maxHigh＝高足部負荷最多幾個（核心日常排在下肢、追球或打球隔天，要讓腳休息）；maxLateral＝側向動作上限；fillers＝減量時不夠才用的替補；
 // skipWhenPain＝足底疼痛 3 以上不抽；painOnly＝足底疼痛 3 以上整段只做這個；doses＝跟動作庫不同的劑量。
 // rpeCap 是自覺強度上限（有氧以「能說話」為準）。大項代號跟 training-logic.js、Code.gs 一致。
-const TRAINING_FLEX_LIBRARY = "flex-2027.2"; // 開新制計畫時存進 libraryVersion；一定要以 flex- 開頭
+const TRAINING_FLEX_LIBRARY = "flex-2027.3"; // 開新制計畫時存進 libraryVersion；一定要以 flex- 開頭
 const TRAINING_FLEX_MENU = {
   LEG: { pool: ["A1", "D3", "A3", "A4", "D1", "D2", "D5", "L1", "L2", "L3"], mains: ["A1", "D3"], format: "station", rpeCap: 6,
     minNonHigh: 1, maxLateral: 2, fillers: ["A2", "D4"], skipWhenPain: ["L1"], warmup: ["W_MARCH", "W_HINGE", "W_ANKLE"] },
@@ -747,7 +747,7 @@ const TRAINING_FLEX_MENU = {
   CHASE: { pool: ["T1", "T2", "C1", "C2", "C3", "T3", "T4", "T5", "T6", "T7"], mains: ["T1", "T2"], format: "interval", rpeCap: 5,
     minNonHigh: 2, maxLateral: 3, warmup: ["W_MARCH", "W_HINGE", "W_ANKLE"] },
   CORE: { pool: ["E4", "B3", "A2", "D4", "K1", "K2", "K3", "K4", "K5", "K6"], mains: ["E4", "B3"], format: "station", rpeCap: 5,
-    skipWhenPain: ["K4", "K5"], doses: { E4: { seconds: 40 } }, warmup: ["W_MARCH", "W_HINGE", "W_SHOULDER"] },
+    maxHigh: 1, skipWhenPain: ["K4", "K5"], doses: { E4: { seconds: 40 } }, warmup: ["W_MARCH", "W_HINGE", "W_SHOULDER"] },
   CARDIO: { pool: ["W_MARCH", "R1", "R2", "R3", "R4", "R5", "R6"], mains: [], format: "circuit", rpeCap: 4,
     painOnly: "R5", warmup: ["W_ANKLE", "W_SHOULDER", "W_HIPTURN"] },
   STRETCH: { pool: ["E1", "E2", "E3", "E6", "S1", "S2", "S3", "S4", "S5"], mains: [], format: "hold", rpeCap: 3,

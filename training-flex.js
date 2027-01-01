@@ -362,11 +362,11 @@ function renderMains() {
   card.innerHTML = `<h2>固定主項</h2>
     <p class="tr-info-line">${fmtDay(start)}～${fmtDay(trDateAdd(start, TRAINING_FLEX_BLOCK * 7 - 1))} 這 4 週，每次抽動作都會先放這 2 個。${day && day.testWeek ? "<b>這週是測試週，可以檢討要不要換。</b>" : ""}沒改就沿用。已經抽好的那天不受影響。</p>
     ${Object.keys(TRAINING_FLEX_MENU).filter(c => TRAINING_FLEX_MENU[c].mains.length).map(c => {
-      const saved = flexMains(tr.mains, tr.program.id, block, c), now = tr.mainsEdit[c] ? tr.mainsEdit[c].ids : saved, same = now[0] === now[1], changed = now.slice().sort().join() !== saved.slice().sort().join();
+      const saved = flexMains(tr.mains, tr.program.id, block, c), now = tr.mainsEdit[c] ? tr.mainsEdit[c].ids : saved, problem = flexMainsProblem(c, now), changed = now.slice().sort().join() !== saved.slice().sort().join();
       const sel = i => `<select data-main="${c}|${i}" aria-label="${TRAINING_FLEX_LABEL[c]}主項 ${i + 1}">${TRAINING_FLEX_MENU[c].pool.map(id => `<option value="${id}"${id === now[i] ? " selected" : ""}>${escapeHtml(EXERCISES[id].nameZh)}</option>`).join("")}</select>`;
       return `<div class="tr-mains" data-mains="${c}"><div class="tr-sub">${TRAINING_FLEX_LABEL[c]}</div><div class="tr-mains-sel">${sel(0)}${sel(1)}</div>
         <ul class="tr-fx-saved">${[...new Set(now)].map(line).join("")}</ul>
-        ${same ? `<p class="import-msg">兩個主項不能一樣</p>` : changed ? `<div class="tr-mains-act"><button type="button" class="ghost-btn" data-mains-undo="${c}">還原</button><button type="button" class="add-primary" data-mains-save="${c}">換成這 2 個</button></div>` : ""}</div>`;
+        ${problem ? `<p class="import-msg">${escapeHtml(problem)}</p>` : changed ? `<div class="tr-mains-act"><button type="button" class="ghost-btn" data-mains-undo="${c}">還原</button><button type="button" class="add-primary" data-mains-save="${c}">換成這 2 個</button></div>` : ""}</div>`;
     }).join("")}`;
 }
 $t("trMainsCard").addEventListener("change", e => {
