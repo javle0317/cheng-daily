@@ -1406,7 +1406,7 @@ console.log("睡眠（訓練頁登記）、每日健康後端驗證");
     const jsFor = { "index.html": "app.js", "training.html": "training-sleep.js" };
     check("全站 24 小時制：每個有 type=\"time\" 的頁面都有呼叫 initTimeSelects", pagesWithTime.every(f => jsFor[f] && read(jsFor[f]).includes("initTimeSelects()")), pagesWithTime);
     check("睡眠：載入全部（getSleepData），不被 getTraining 近 45 天的資料蓋掉（不然舊日子重填會覆蓋原紀錄）", read("training.js").includes('api("getSleepData")') && !/"sleep"[^\n]*\.forEach\(k => \{ if \(data/.test(read("training.js")));
-    check("睡眠卡片：獨立於評估卡、寫入走 trWrite 且只送睡眠；首頁「記」連到訓練頁；健康頁已沒有「今日」", html.indexOf('id="trSleepCard"') > 0 && html.indexOf('id="trSleepCard"') < html.indexOf('id="trReadyCard"') && !/\bapi\(/.test(src)
+    check("睡眠卡片：獨立於評估卡、寫入走 trWrite 且只送睡眠；健康頁已沒有「今日」", html.indexOf('id="trSleepCard"') > 0 && html.indexOf('id="trSleepCard"') < html.indexOf('id="trReadyCard"') && !/\bapi\(/.test(src)
       && src.includes('trWrite("addDailyHealth", { date: ds, sleep: JSON.stringify(sleep) })') && !/data-tab="today"/.test(read("health.html")));
   }
   const ef = be.exerciseFields_({ type: "pickleball", minutes: "120", rpe: "7", kcal: "450" }, "2026-11-12");
