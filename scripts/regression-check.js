@@ -2551,7 +2551,7 @@ async function checkDiscordWorker() {
   const billScan = { type: 5, data: { custom_id: "bill|scan", resolved: { attachments: { 11: { url } } }, components: [{ type: 18, component: { type: 19, custom_id: "images", values: ["11"] } }] } };
   const scanBill = rows => send(dm("1", billScan), { backend: { ok: true, data: { images: [paper(rows)] } } });
   const billSeen = await scanBill(waterBill), bp1 = billSeen.sent[1].body;
-  check("/帳單：先列數值不寫入、只給本人看，照片上的地址不出現", billSeen.json.data.flags === 64 && billSeen.sent.length === 2 && billSeen.sent[0].body.action === "getBotImageText" && labels(bp1) === "確認登記,修改,取消" && JSON.stringify(bp1.embeds[0].fields.map(f => f.value)) === '["水費","2026-09","2","456","27"]' && !JSON.stringify(bp1).includes("某某路"), bp1);
+  check("/帳單：先列數值不寫入、只給本人看，照片上的地址不出現", billSeen.json.data.flags === 64 && billSeen.sent.length === 2 && billSeen.sent[0].body.action === "getBotImageText" && labels(bp1) === "確認登記,修改,取消" && bp1.embeds[0].description === "種類：水費\n帳單月份：2026-09\n計費月數：2\n金額：456\n用量：27" && !bp1.embeds[0].fields && !JSON.stringify(bp1).includes("某某路"), bp1);
   const unknown = await scanBill([[100, 100, "電信費帳單"], [100, 200, "應繳總金額"], [500, 200, "499"]]);
   check("/帳單：不是水電瓦斯 → 說明、沒有按鈕", unknown.sent[1].body.content.includes("認不出") && !unknown.sent[1].body.components);
   const billPress = (step, p = bp1, opts) => send(dm("1", { type: 3, data: { custom_id: "bill|" + step }, message: { content: p.content, embeds: p.embeds } }), opts);
@@ -2561,7 +2561,7 @@ async function checkDiscordWorker() {
   const renew = await billPress("replace", dup);
   check("/帳單：這個月已記過 → 列出原本的數值再問一次，按更新才帶 replace", labels(dup) === "更新那一筆,修改,取消" && dup.content.includes("金額 300") && !dup.content.includes("用量 ，") && renew.sent[0].body.replace === true && renew.sent[0].body.amount === "456", dup);
   const billNo = await billPress("save", bp1, { backend: { ok: false, error: "Error: 測試擋下" } });
-  check("/帳單：被後端擋下 → 數值與按鈕改回來並說明", labels(billNo.sent[1].body) === "確認登記,修改,取消" && billNo.sent[1].body.embeds[0].fields.length === 5 && billNo.sent[2].body.content.includes("測試擋下"));
+  check("/帳單：被後端擋下 → 數值與按鈕改回來並說明", labels(billNo.sent[1].body) === "確認登記,修改,取消" && billNo.sent[1].body.embeds[0].description === bp1.embeds[0].description && billNo.sent[2].body.content.includes("測試擋下"));
   check("/帳單：確認時沒收到回應 → 請人到帳單頁看", (await billPress("save", bp1, { backend: "down" })).sent[1].body.content.includes("帳單頁"));
   const billEdit = await billPress("edit");
   check("/帳單：修改表單帶入畫面上的數值", JSON.stringify(fieldsOf(billEdit)) === JSON.stringify({ type: "water", month: "2026-09", months: "2", amount: "456", usage: "27" }));

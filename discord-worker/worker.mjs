@@ -139,7 +139,7 @@ export default {
         return Response.json({ type: 5, data: { flags: EPHEMERAL } });
       }
       if (interaction.type === 5) return Response.json({ type: 7, data: billPreview(formValues(interaction)) });
-      const shown = { type: "", month: "", months: "", amount: "", usage: "", ...valuesFromMessage("bill", interaction.message) };
+      const shown = billFromMessage(interaction.message);
       if (step === "edit") return openForm("bill", shown);
       if (["save", "replace"].includes(step) && !Object.keys(FORMS.bill.check(shown)).length) {
         ctx.waitUntil(runBackend(interaction, { ...FORMS.bill.params(shown), replace: step === "replace" }, env, {
@@ -711,6 +711,15 @@ export function parseBillImage(image) {
   return { values: { type, month, months: String(months), amount: String(amount ?? ""), usage: String(usage ?? "") }, notes };
 }
 
+// 從核對訊息讀回數值
+function billFromMessage(message) {
+  const fields = String(message?.embeds?.[0]?.description || "").split("\n").map(line => {
+    const at = line.indexOf("：");
+    return { name: line.slice(0, at), value: line.slice(at + 1) };
+  });
+  return { type: "", month: "", months: "", amount: "", usage: "", ...valuesFromMessage("bill", { embeds: [{ fields }] }) };
+}
+
 function openBillUpload() {
   return Response.json({ type: 9, data: { custom_id: "bill|scan", title: "登記水電瓦斯帳單", components: [
     { type: 18, label: "帳單照片", description: "一次一張帳單（水費、電費或瓦斯），整張拍清楚", component: {
@@ -732,7 +741,8 @@ function billPreview(values, notes = [], existing) {
   return {
     flags: EPHEMERAL,
     content: ["**還沒登記，請跟帳單核對**", ...lines.map(n => "⚠️ " + n), ...(existing ? ["-# 留空的項目保留原本的數值"] : [])].join("\n"),
-    embeds: [valuesEmbed("bill", values, "水電瓦斯帳單")],
+    // 一項一行：embed 的欄位在手機上會排得很長
+    embeds: [{ title: "水電瓦斯帳單", description: valuesEmbed("bill", values).fields.map(f => `${f.name}：${f.value}`).join("\n") }],
     components: [{ type: 1, components: [
       ...(errors.length ? [] : [existing ? button("更新那一筆", "replace", 1) : button("確認登記", "save", 1)]), button("修改", "edit", 2), button("取消", "cancel", 2),
     ] }],
