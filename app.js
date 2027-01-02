@@ -587,18 +587,12 @@ function isTruthy(v) {
   return v === true || v === "TRUE";
 }
 
-// 「每日運動挑戰」有專屬的抽卡／完成流程（setupChallengeRow）。id 要跟 Code.gs 的 CHALLENGE_HABIT_ID 一致。
-const CHALLENGE_HABIT_ID = "85bf9ff2-7233-4b66-a301-f5a0c3ac36a6";
-
 // 語言練習：列上多一個「語」連結到 cheng-lingo，打卡是手動，兩邊不聯動。id 要跟 Habits 分頁一致。
 const LANG_HABIT_ID = "6322a232-5caa-4714-bd37-cfb41306d6ec";
 const LINGO_URL = "https://javle0317.github.io/cheng-lingo/";
 
 // 練字：列上多一個「字」連結到 cheng-lingo 的字帖頁。id 要跟 Habits 分頁一致。
 const PRACTICE_HABIT_ID = "d6007d80-d570-4b49-a989-8af89401c395";
-
-// 「今日健康」：列上多一個「記」連結到訓練頁的睡眠卡片。儲存睡眠時後端會自動打卡（Code.gs 的 HEALTH_HABIT_ID），也可手動勾。
-const HEALTH_HABIT_ID = "daily-health";
 
 function updateHabitsCardVisibility() {
   const card = document.getElementById("habitsCard");
@@ -676,12 +670,8 @@ function renderDailyHabits() {
       <button class="delete-btn" title="刪除">✕</button>
     `;
     const { restText: habitName, url: habitUrl } = splitTextAndLink(habit.name);
-    const isChallenge = habit.id === CHALLENGE_HABIT_ID;
-    const challengeLog = isChallenge ? getChallengeLog(periodKey) : null;
-    // 運動挑戰：抽卡前標題是習慣名稱，抽卡後換成抽到的內容
     const isTraining = habit.id === TRAINING_ID;
-    li.querySelector(".item-text").textContent = (challengeLog && challengeLog.exercise) ? challengeLog.exercise
-      : isTraining && typeof trainingHabitLabel === "function" ? (trainingHabitLabel(trainingDayOn(periodKey)) || habitName) : habitName;
+    li.querySelector(".item-text").textContent = isTraining && typeof trainingHabitLabel === "function" ? (trainingHabitLabel(trainingDayOn(periodKey)) || habitName) : habitName;
     li.querySelector(".habit-edit-btn").addEventListener("click", () => openHabitEdit(habit));
     setupHabitInfoBtn(li, habit);
     const streak = computeStreak(habit);
@@ -700,15 +690,6 @@ function renderDailyHabits() {
       a.rel = "noopener";
       a.title = "產生可列印的描紅字帖（中文、英文、日文）";
       a.textContent = "字";
-      li.insertBefore(a, editBtn);
-    }
-    if (habit.id === HEALTH_HABIT_ID) {
-      const editBtn = li.querySelector(".habit-edit-btn");
-      const a = document.createElement("a");
-      a.className = "practice-link";
-      a.href = `training.html#sleep=${periodKey}`;
-      a.title = "記錄睡眠";
-      a.textContent = "記";
       li.insertBefore(a, editBtn);
     }
     if (isTraining) {
@@ -736,11 +717,7 @@ function renderDailyHabits() {
       a.textContent = "語";
       li.insertBefore(a, editBtn);
     }
-    if (isChallenge) {
-      li.querySelector(".delete-btn").remove(); // 刪掉這個習慣整個挑戰就沒了，不給刪
-      setupChallengeRow(li, periodKey, challengeLog); // 裡面用編輯鈕當插入位置，所以編輯鈕等它跑完再移除
-      li.querySelector(".habit-edit-btn").remove(); // 名稱/設定不開放從網頁修改
-    } else if (habitUrl) {
+    if (habitUrl) {
       const link = document.createElement("a");
       link.href = habitUrl;
       link.target = "_blank";
@@ -748,7 +725,7 @@ function renderDailyHabits() {
       link.textContent = "🔗";
       li.insertBefore(link, li.querySelector(".delete-btn"));
     }
-    if (!isChallenge && !isTraining) li.querySelector('input[type="checkbox"]').addEventListener("change", async () => {
+    if (!isTraining) li.querySelector('input[type="checkbox"]').addEventListener("change", async () => {
       await withRowLock(li, async () => {
         const box = li.querySelector('input[type="checkbox"]');
         li.classList.toggle("done", box.checked);
@@ -1831,62 +1808,6 @@ document.getElementById("habitForm").addEventListener("submit", async (e) => {
     updateHabitFormValidity();
   }
 });
-
-// ====== 每日運動挑戰 ======
-// 抽卡前標題是習慣名稱、右邊是 🎲；抽卡後標題換成抽到的運動，勾選＝完成並回傳挑戰站，
-// 成功後鎖定不能取消。只能在「今天」做。
-function getChallengeLog(dateStr) {
-  return state.habitLogs.find(l => l.habitId === CHALLENGE_HABIT_ID && String(l.periodKey) === dateStr) || null;
-}
-
-function setupChallengeRow(li, periodKey, log) {
-  const box = li.querySelector('input[type="checkbox"]');
-  const isToday = periodKey === toDateStr(new Date());
-  const exercise = log ? String(log.exercise || "") : "";
-  const isDone = !!log && Number(log.count) >= 1;
-  const isSynced = !!log && isTruthy(log.synced);
-
-  const addBtn = (label, title, handler) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "event-shopping-btn";
-    btn.title = title;
-    btn.textContent = label;
-    btn.addEventListener("click", () => withRowLock(li, handler));
-    li.insertBefore(btn, li.querySelector(".habit-edit-btn"));
-  };
-
-  // 預設不能勾：沒抽卡、已完成並同步、或不是今天
-  box.disabled = true;
-  if (!isToday) return;
-  if (!log) {
-    addBtn("🎲", "抽今天的運動", () => runChallengeAction("drawChallenge", "抽卡失敗"));
-  } else if (!exercise) {
-    li.querySelector(".item-text").textContent += "（抽卡狀態異常，請檢查 HabitLog）";
-  } else if (isDone && !isSynced) {
-    addBtn("🔄", "已完成但還沒成功回傳，點一下重新同步", () => runChallengeAction("completeChallenge", "同步失敗"));
-  } else if (!isDone) {
-    box.disabled = false;
-    box.addEventListener("change", () => withRowLock(li, async () => {
-      li.classList.toggle("done", box.checked);
-      await runChallengeAction("completeChallenge", "打卡失敗");
-    }));
-  }
-}
-
-async function runChallengeAction(action, failText) {
-  try {
-    const data = await api(action);
-    applyData(data);
-    renderDailyHabits();
-  } catch (err) {
-    // 失敗時後端已還原，重畫一次讓畫面回到真實狀態、可以重按
-    setStatus(failText + "：" + err.message, true);
-    renderDailyHabits();
-    // 失敗時跳彈窗，確保看得到原因
-    await showConfirm(failText + "：" + err.message);
-  }
-}
 
 // ====== 編輯習慣 ======
 let editingHabit = null;

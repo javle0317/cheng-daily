@@ -9,7 +9,6 @@
  *   VISION_KEY       Google Cloud Vision 的 API 金鑰，Discord /體組成、/帳單 辨識圖片用（沒設就不能用這兩個指令）
  *   LINE_TOKEN       LINE Messaging API 的 channel access token（Discord 沒設或發送失敗時用）
  *   LINE_MY_ID / LINE_WIFE_ID  兩人的 LINE 使用者 ID
- *   CHALLENGE_URL / CHALLENGE_PLAYER / CHALLENGE_PIN  每日運動挑戰站的網址、玩家名稱、密碼
  *   CALENDAR_ID      同步用的 Google 行事曆 id（沒設就不同步）
  *   （CAL_DIRTY / CAL_LAST_SYNC / CAL_LAST_ERROR 由同步程式自己寫）
  *
@@ -22,7 +21,7 @@
  *   HabitNotes*: habitId | detail | updatedAt
  *   HabitPaused*: habitId | pausedAt（有這一列＝暫停中）
  *   HabitLog: id | habitId | periodKey | count | createdAt | exercise | synced
- *     periodKey 是當天／該週週一／該月（規則見 app.js 的 getPeriodKey）；exercise、synced 只有運動挑戰用
+ *     periodKey 是當天／該週週一／該月（規則見 app.js 的 getPeriodKey）；exercise、synced 是已移除的運動挑戰留下的，不再寫入
  *   RecurringEvents: id | owner | title | time | notes | frequency | dayOfWeek | dayOfMonth | createdAt | endDate | endTime
  *     只存規則，哪天出現由前後端即時算（app.js 的 matchesRecurringRule）；endDate 含當天，空白＝無限期
  *   RecurringExceptions: id | recurringId | date | createdAt
@@ -190,10 +189,6 @@ function dispatch_(p) {
         return respond({ ok: true, data: setEventAmount(p.id, p.amount) });
       case "addHabit":
         return respond({ ok: true, data: addHabit(p.name, p.frequency, p.workdaysOnly, p.target, p.skipOnTrip) });
-      case "drawChallenge":
-        return respond({ ok: true, data: drawChallenge() });
-      case "completeChallenge":
-        return respond({ ok: true, data: completeChallenge() });
       case "toggleHabitLog":
         return respond({ ok: true, data: toggleHabitLog(p.habitId, p.periodKey, p.target) });
       case "updateHabit":
@@ -394,7 +389,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2027-01-02.1";
+var BACKEND_VERSION = "2027-01-02.2";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -1386,7 +1381,6 @@ function deleteHabit(id) {
 // target=1：沒有列就新增，有就刪掉「所有」符合的列（順便清掉重複列）。
 // target>1：遞增，超過目標歸零。
 function toggleHabitLog(habitId, periodKey, target) {
-  if (habitId === CHALLENGE_HABIT_ID) throw new Error("每日運動挑戰請用抽卡/完成打卡，不能直接勾選");
   if (!/^\d{4}-\d{2}(-\d{2})?$/.test(String(periodKey))) throw new Error("週期格式錯誤");
   // 還沒到的日期（每日習慣）、還沒到的週（週一起始日）、還沒到的月份不能打卡：打卡記的是已經做了的事
   var todayKey = todayStr_();
@@ -1428,137 +1422,6 @@ function toggleHabitLog(habitId, periodKey, target) {
     }
 
     appendRowSafe_(sheet, [Utilities.getUuid(), habitId, periodKey, 1, new Date()]);
-    return getData(["habitLogs"]);
-  }
-}
-
-// ====== 每日運動挑戰 ======
-// 朋友的挑戰站有自己的 API。一天一列 HabitLog（CHALLENGE_HABIT_ID），exercise＝抽到的運動、synced＝已回傳。
-//   抽卡：先寫 count=0 佔位再呼叫 draw，失敗就刪掉佔位列。draw 同一天不能重複呼叫，結果要立刻存。
-//   完成：先記 count=1 再送 done；成功標 synced=TRUE（鎖定），失敗還原成 count=0。
-var CHALLENGE_HABIT_ID = "85bf9ff2-7233-4b66-a301-f5a0c3ac36a6";
-
-// draw 的回應：{"mine":{"date","player","ex","name":"伏地挺身（可跪姿）","amount":"3 組 × 5 下","done":false}}
-// 顯示用字串＝name・amount
-function formatChallengeExercise_(res) {
-  var m = (res && res.mine) || res || {};
-  var name = String(m.name || "").trim();
-  var amount = String(m.amount || "").trim();
-  return amount ? name + "・" + amount : name;
-}
-
-function callChallengeApi_(payload) {
-  var props = PropertiesService.getScriptProperties();
-  var url = props.getProperty("CHALLENGE_URL");
-  if (!url) throw new Error("尚未設定 CHALLENGE_URL（指令碼屬性）");
-  var body = {
-    player: props.getProperty("CHALLENGE_PLAYER"),
-    pin: props.getProperty("CHALLENGE_PIN"),
-  };
-  Object.keys(payload).forEach(function (k) { body[k] = payload[k]; });
-  var res = UrlFetchApp.fetch(url, {
-    method: "post",
-    contentType: "text/plain",
-    payload: JSON.stringify(body),
-    muteHttpExceptions: true,
-    followRedirects: true,
-  });
-  var json;
-  try {
-    json = JSON.parse(res.getContentText());
-  } catch (e) {
-    throw new Error("運動挑戰站回應格式錯誤（HTTP " + res.getResponseCode() + "）：" + res.getContentText().slice(0, 200));
-  }
-  if (json.error) throw new Error(String(json.error));
-  return json;
-}
-
-// 回傳今天（台北時間）那一列在 HabitLog 的位置（1-based row），沒有就回 0
-function findChallengeRow_(sheet, today, habitId) {
-  habitId = habitId || CHALLENGE_HABIT_ID;
-  var values = sheet.getDataRange().getValues();
-  for (var i = 1; i < values.length; i++) {
-    var key = values[i][2];
-    if (Object.prototype.toString.call(key) === "[object Date]") {
-      key = Utilities.formatDate(key, TIME_ZONE, "yyyy-MM-dd");
-    }
-    if (values[i][1] === habitId && String(key) === today) return i + 1;
-  }
-  return 0;
-}
-
-function challengeCols_(sheet) {
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-  var cols = {};
-  ["habitId", "periodKey", "count", "exercise", "synced"].forEach(function (h) {
-    cols[h] = headers.indexOf(h) + 1;
-  });
-  if (!cols.exercise || !cols.synced) throw new Error("HabitLog 缺少 exercise / synced 欄位，請先在表頭補上");
-  return cols;
-}
-
-function drawChallenge() {
-  {
-    var sheet = getSheet("HabitLog");
-    var cols = challengeCols_(sheet);
-    var today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
-    // 今天已經有列（例如另一個裝置先抽了）就直接回傳現況，不重抽
-    if (findChallengeRow_(sheet, today)) return getData(["habitLogs"]);
-
-    var width = sheet.getLastColumn();
-    var row = [];
-    for (var c = 0; c < width; c++) row.push("");
-    row[0] = Utilities.getUuid();
-    row[cols.habitId - 1] = CHALLENGE_HABIT_ID;
-    row[cols.periodKey - 1] = today;
-    row[cols.count - 1] = 0;
-    var createdAtCol = sheet.getRange(1, 1, 1, width).getValues()[0].indexOf("createdAt");
-    if (createdAtCol >= 0) row[createdAtCol] = new Date();
-    appendRowSafe_(sheet, row);
-    var rowIndex = sheet.getLastRow();
-
-    var exercise;
-    try {
-      var res = callChallengeApi_({ action: "draw", date: today });
-      exercise = formatChallengeExercise_(res);
-      if (!exercise) throw new Error("運動挑戰站沒有回傳運動內容");
-    } catch (err) {
-      sheet.deleteRow(rowIndex); // 抽卡失敗，拿掉佔位列，使用者可以重抽
-      throw err;
-    }
-    try {
-      setTextSafe_(sheet.getRange(rowIndex, cols.exercise), exercise);
-    } catch (err) {
-      // 朋友那邊已經抽成功、但我們寫入失敗：draw 不能重複呼叫，把結果放進錯誤訊息讓人可以手動補
-      throw new Error("抽到「" + exercise + "」，但記錄失敗，請手動填到 HabitLog 的 exercise 欄");
-    }
-    return getData(["habitLogs"]);
-  }
-}
-
-function completeChallenge() {
-  {
-    var sheet = getSheet("HabitLog");
-    var cols = challengeCols_(sheet);
-    var today = Utilities.formatDate(new Date(), TIME_ZONE, "yyyy-MM-dd");
-    var rowIndex = findChallengeRow_(sheet, today);
-    if (!rowIndex) throw new Error("今天還沒抽卡");
-    var exercise = sheet.getRange(rowIndex, cols.exercise).getValue();
-    if (!exercise) throw new Error("今天的運動還沒抽到");
-    var wasDone = Number(sheet.getRange(rowIndex, cols.count).getValue()) >= 1;
-    var synced = sheet.getRange(rowIndex, cols.synced).getValue();
-    if (wasDone && (synced === true || synced === "TRUE")) return getData(["habitLogs"]); // 已同步，鎖死
-
-    sheet.getRange(rowIndex, cols.count).setValue(1);
-    sheet.getRange(rowIndex, cols.synced).setValue("");
-    try {
-      callChallengeApi_({ action: "done", date: today, done: true });
-    } catch (err) {
-      // 第一次送失敗就還原成未完成讓使用者重送；已經是「完成但未同步」的重新同步失敗則維持原狀
-      if (!wasDone) sheet.getRange(rowIndex, cols.count).setValue(0);
-      throw err;
-    }
-    sheet.getRange(rowIndex, cols.synced).setValue(true);
     return getData(["habitLogs"]);
   }
 }
@@ -1748,7 +1611,6 @@ function addBotSleep_(p) {
     date: p.date, bedtime: p.bedtime, wakeTime: p.wakeTime, cpap: p.cpap, quality: p.quality,
     sleepTime: old.bedtime === p.bedtime ? old.sleepTime : "", energy: old.energy, nap: old.nap, note: old.note,
   }));
-  try { markHabitProgress_(HEALTH_HABIT_ID, p.date); } catch (e) { Logger.log("今日健康打卡失敗：" + e.message); }
   return { messages: ["✅ 已登記 " + dateWithWeekday_(p.date) + "睡眠"] };
 }
 
@@ -1977,15 +1839,13 @@ function getWallpaperData_() {
     var wd = h.workdaysOnly === true || String(h.workdaysOnly).toUpperCase() === "TRUE";
     return habitActiveToday_(h, isWorkday, onTrip, trainingActive);
   }).map(function (h) {
-    var count = 0, exercise = "";
+    var count = 0;
     logs.forEach(function (l) {
       if (l.habitId === h.id && String(l.periodKey) === todayStr) {
         count = Number(l.count) || 0;
-        exercise = l.exercise || "";
       }
     });
-    var name = h.id === CHALLENGE_HABIT_ID && exercise ? exercise : h.name;
-    return { name: name, done: count >= Number(h.target || 1) };
+    return { name: h.name, done: count >= Number(h.target || 1) };
   });
 
   return {
@@ -2757,12 +2617,11 @@ function deleteSleep(id) {
   return getSleepData();
 }
 
-// ====== 飲食（MealLog）與「今日健康」單一入口 ======
+// ====== 飲食（MealLog）與每日健康單一入口 ======
 // addDailyHealth 一次送 sleep、weight、meals 等（至少一項），全部驗證過才寫。
-// 體重寫進 InBody（同天合併）；成功後幫「今日健康」打卡。
+// 體重寫進 InBody（同天合併）。
 var MEAL_HEADERS = ["id", "date", "meal", "desc", "protein", "kcal", "eatOut", "sugarDrink", "note", "complete", "createdAt"];
 var MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"];
-var HEALTH_HABIT_ID = "daily-health"; // Habits 分頁裡「今日健康」那一列的 id（要手動在 Sheet 加一列，見 README）
 
 function mealSheet_() {
   return ensureSheet("MealLog", MEAL_HEADERS);
@@ -2944,7 +2803,6 @@ function addDailyHealth(p) {
   if (mealFs.length) writeMeals_(date, mealFs);
   if (hasCompleteParam) setMealsComplete_(date, mealsComplete);
   if (exFs.length) writeExercise_(date, exFs);
-  try { markHabitProgress_(HEALTH_HABIT_ID, date); } catch (e) { Logger.log("今日健康打卡失敗：" + e.message); }
   return { sleep: getSleepData(), meals: getMealData(), exercise: getExerciseData(), inbody: getInBodyData() };
 }
 

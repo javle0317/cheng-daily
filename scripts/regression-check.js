@@ -145,7 +145,7 @@ console.log("前端：每週／每月連續統計");
 
 console.log("前端：每種習慣列都能渲染（刪掉變數卻漏改用法會讓登入後整頁讀不出來，畫面顯示成「密碼錯誤」）");
 {
-  const ids = vm.runInContext("[CHALLENGE_HABIT_ID, PRACTICE_HABIT_ID, LANG_HABIT_ID]", app);
+  const ids = vm.runInContext("[PRACTICE_HABIT_ID, LANG_HABIT_ID]", app);
   app.__habits = [
     { id: "plain", name: "一般每日", frequency: "daily", workdaysOnly: false, target: 1 },
     { id: "link", name: "有連結 https://example.com", frequency: "daily", workdaysOnly: false, target: 1 },
@@ -157,7 +157,7 @@ console.log("前端：每種習慣列都能渲染（刪掉變數卻漏改用法�
   try {
     vm.runInContext("state.habits = __habits; state.habitLogs = []; state.holidayDates = new Set(); state.selectedDate = toDateStr(new Date()); renderDailyHabits(); renderPeriodHabits();", app);
   } catch (e) { err = String(e); }
-  check("日常、週、月習慣（含運動挑戰／練字／語言練習）渲染不丟錯", err === null, err);
+  check("日常、週、月習慣（含練字／語言練習）渲染不丟錯", err === null, err);
 }
 
 console.log("前端：食譜頁（標籤、搜尋、排序、貼上匯入、每張卡都能渲染）");
@@ -1199,7 +1199,7 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
   ctx.markHabitProgress_ = (...a) => ticked.push(a.join());
   const sl = o => add({ action: "addBotSleep", date: "2027-01-05", bedtime: "23:30", wakeTime: "07:00", cpap: "yes", quality: "4", ...o });
   const slOk = sl();
-  check("/睡眠：寫入、預設有打瞌睡、幫今日健康打卡，回覆不含數值", slOk.data.messages.join() === "✅ 已登記 2027-01-05（二）睡眠" && slept[0].hours === 7.5 && slept[0].quality === 4 && slept[0].cpap === "yes" && slept[0].nap === true && slept[0].energy === "" && ticked.join() === "daily-health,2027-01-05", slept[0]);
+  check("/睡眠：寫入、預設有打瞌睡、不動習慣打卡，回覆不含數值", slOk.data.messages.join() === "✅ 已登記 2027-01-05（二）睡眠" && slept[0].hours === 7.5 && slept[0].quality === 4 && slept[0].cpap === "yes" && slept[0].nap === true && slept[0].energy === "" && ticked.length === 0, slept[0]);
   stored = [{ date: "2027-01-05", bedtime: "23:30", sleepTime: "23:50", wakeTime: "06:00", quality: 2, energy: 6, cpap: "no", nap: false, note: "備註" }];
   sl();
   sl({ bedtime: "23:00" });
@@ -1407,7 +1407,7 @@ console.log("睡眠（訓練頁登記）、每日健康後端驗證");
     check("全站 24 小時制：每個有 type=\"time\" 的頁面都有呼叫 initTimeSelects", pagesWithTime.every(f => jsFor[f] && read(jsFor[f]).includes("initTimeSelects()")), pagesWithTime);
     check("睡眠：載入全部（getSleepData），不被 getTraining 近 45 天的資料蓋掉（不然舊日子重填會覆蓋原紀錄）", read("training.js").includes('api("getSleepData")') && !/"sleep"[^\n]*\.forEach\(k => \{ if \(data/.test(read("training.js")));
     check("睡眠卡片：獨立於評估卡、寫入走 trWrite 且只送睡眠；首頁「記」連到訓練頁；健康頁已沒有「今日」", html.indexOf('id="trSleepCard"') > 0 && html.indexOf('id="trSleepCard"') < html.indexOf('id="trReadyCard"') && !/\bapi\(/.test(src)
-      && src.includes('trWrite("addDailyHealth", { date: ds, sleep: JSON.stringify(sleep) })') && read("app.js").includes("training.html#sleep=${periodKey}") && !/data-tab="today"/.test(read("health.html")));
+      && src.includes('trWrite("addDailyHealth", { date: ds, sleep: JSON.stringify(sleep) })') && !/data-tab="today"/.test(read("health.html")));
   }
   const ef = be.exerciseFields_({ type: "pickleball", minutes: "120", rpe: "7", kcal: "450" }, "2026-11-12");
   check("運動欄位：分鐘與強度轉整數、消耗轉數字；選填空白維持空白", ef.minutes === 120 && ef.rpe === 7 && ef.kcal === 450 && be.exerciseFields_({ type: "walk", minutes: "30" }, "2026-11-12").rpe === "");
@@ -1424,7 +1424,7 @@ console.log("睡眠（訓練頁登記）、每日健康後端驗證");
   let touched = 0;
   be.ensureSheet = () => { touched++; throw new Error("不該碰到分頁"); };
   be.getSheet = () => { touched++; throw new Error("不該碰到分頁"); };
-  check("今日健康：三項都沒填、壞時間、壞熱量、重複餐別、壞體重都丟錯且沒碰任何分頁",
+  check("addDailyHealth：三項都沒填、壞時間、壞熱量、重複餐別、壞體重都丟錯且沒碰任何分頁",
     [{}, { sleep: JSON.stringify({ bedtime: "25:00", wakeTime: "08:00" }) }, { meals: JSON.stringify([{ meal: "lunch", desc: "飯", kcal: "abc" }]) },
       { meals: JSON.stringify([{ meal: "lunch", desc: "a" }, { meal: "lunch", desc: "b" }]) }, { weight: "abc" }, { meals: JSON.stringify([{ meal: "brunch", desc: "a" }]) }, { meals: JSON.stringify([{ meal: "lunch", desc: "" }]) },
       { exercise: JSON.stringify([{ type: "pickleball", minutes: "abc" }]) }, { exercise: JSON.stringify([{ type: "walk", minutes: "30" }, { type: "walk", minutes: "20" }]) }]
@@ -2097,7 +2097,7 @@ console.log("訓練 P3：儀表板統計、成果比較、InBody 四肢分段");
   let r1 = null; try { r1 = be.addInBodyReading({ date: "2026-12-14", weight: 108.5, height: 175 }); } catch (e) { r1 = e.message; }
   check("後端：InBody 沒補分段表頭時，記體重（addInBodyReading 沒填分段）照常成功", r1 === "ok" && rows.length === 1, r1);
   let r2 = null; try { r2 = be.upsertHealthRow_("InBody", be.INBODY_FIELDS, { date: "2026-12-15", weight: 108 }); } catch (e) { r2 = e.message; }
-  check("後端：今日健康記體重走的 upsertHealthRow_(INBODY_FIELDS) 沒補表頭照常成功（新增一列）", r2 === true && rows.length === 2, r2);
+  check("後端：addDailyHealth 記體重走的 upsertHealthRow_(INBODY_FIELDS) 沒補表頭照常成功（新增一列）", r2 === true && rows.length === 2, r2);
   check("後端：addDailyHealth 寫體重的路徑不碰分段欄位", !/SEGMENT/.test((() => { const t = read("apps-script/Code.gs"); const i = t.indexOf("function addDailyHealth("); return t.slice(i, t.indexOf("\n}\n", i)); })()));
   const before = rows.length, wBefore = writes.length;
   let r3 = null; try { r3 = be.addInBodyReading({ date: "2026-12-16", weight: 108, muscleArmL: 3.1 }); } catch (e) { r3 = e.message; }

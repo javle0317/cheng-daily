@@ -30,7 +30,7 @@ repo 是公開的。真實的健康、訓練紀錄、裝潢報價（商家、金
 - **月曆／行程／習慣的判斷規則** ↔ 桌布頁的 `getWallpaperData_`。桌布頁（`wallpaper.html/js`）獨立，不載入 shared.js／app.js、不進 `APP_NAV`，只認 `WALLPAPER_TOKEN`（不是 `PASSWORD`）。
 - **訓練排程**：`training-logic.js` 的 `trainingDay` ↔ `Code.gs` 的 `trainingDay_`；新制（`libraryVersion` 以 `flex-` 開頭）的大項代號 `TRAINING_FLEX_LABEL` ↔ `TRAINING_FLEX_CATEGORIES_`。第一期的舊規則要留著，舊紀錄與連續統計還在用。
 - **特殊習慣 id** 寫死在程式裡，要跟 Sheet 的 Habits 那一列一致（行為見 README「習慣的呈現與連續統計」與各功能段落）：
-  - 前後端都有：`CHALLENGE_HABIT_ID`、`HEALTH_HABIT_ID`（`app.js`）、`TRAINING_HABIT_ID`（`training-logic.js`）
+  - 前後端都有：`TRAINING_HABIT_ID`（`training-logic.js`）
   - 只在 `app.js`：`PRACTICE_HABIT_ID`、`LANG_HABIT_ID`；只在 `Code.gs`：`BODY_HABIT_ID`
 - **Discord Bot**：`discord-worker/worker.mjs` ↔ `Code.gs` 的 `dispatchBot_`；只認 `BOT_KEY`（不是 `PASSWORD`）。指令定義在 `scripts/register-discord-commands.mjs`。改了 Worker 要提醒 Dean 重新貼到 Cloudflare。使用者 ID、公開金鑰、Token 不進 repo。
 - **體組成欄位**：`Code.gs` 的 `INBODY_FIELDS`／`INBODY_SEGMENT_FIELDS` ↔ Worker 的 `BODY_GROUPS`（`/體組成` 截圖判讀）。沒把握就列為未讀到、一定要本人確認才寫入，不要改成自動寫入。

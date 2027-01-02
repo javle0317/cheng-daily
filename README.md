@@ -33,21 +33,7 @@
 | id | habitId | periodKey | count | createdAt | exercise | synced |
 |----|---------|-----------|-------|-----------|----------|--------|
 
-- `exercise`、`synced` 只有「每日運動挑戰」那個習慣（`CHALLENGE_HABIT_ID`）會用到，
-  其他習慣留空：`exercise` 是抽到的運動，`synced` 表示完成是否已成功回傳給朋友的
-  挑戰站。這個習慣不走一般勾選，改由首頁「每日運動挑戰」卡片的抽卡/完成打卡處理
-  （`drawChallenge` / `completeChallenge`）。
-- 連線設定放 Apps Script「專案設定 → 指令碼屬性」：`CHALLENGE_URL`（朋友的 web app
-  網址）、`CHALLENGE_PLAYER`（玩家名稱）、`CHALLENGE_PIN`（密碼）。不要寫進程式，
-  repo 是公開的。沒設 `CHALLENGE_URL` 時抽卡/完成會直接報錯。
-- 朋友的 API 約定（POST，body 是 JSON 字串）：
-  - `draw`：`{action:"draw", player, pin, date}` → 回傳
-    `{"mine":{"date","player","ex","name","amount","done"}}`，我們顯示 `name・amount`
-    （例如「伏地挺身（可跪姿）・3 組 × 5 下」）存進 HabitLog 的 `exercise` 欄；同一天
-    不可重複呼叫。
-  - `done`：`{action:"done", player, pin, date, done:true}`，要能重複送同樣內容不出錯。
-  - 失敗一律回 `{error:"訊息"}`（訊息會直接顯示給使用者）。
-
+- `exercise`、`synced` 是 2027-01-02 移除的「每日運動挑戰」留下的欄位，不再寫入；舊紀錄保留，欄位不要刪
 - `periodKey`：`daily` 是當天日期；`weekly` 是那一週週一的日期；`monthly` 是
   `yyyy-MM`
 - `count`：該週期目前完成次數，跟對應 Habit 的 `target` 比較來判斷是否達標；
@@ -140,7 +126,7 @@ icon、顏色可以跟這些內部值不一樣（例如 `me` 顯示成「承承�
 - 一天一列，`date` 是**起床那天**；同一天再送＝覆蓋。`bedtime`／`wakeTime` 必填（`HH:mm`），`sleepTime`（實際入睡）、`quality`（1–5）、`energy`（白天精神 1–10）、`cpap`（yes／no）選填，空白＝未記錄、不是 0。`nap`（打瞌睡）**預設是有**：網頁新的一天預先勾選，當天還沒有紀錄時，Discord 沒給也當有，明確給 `false`（或取消勾選）才是沒有；當天已有紀錄時，沒給就保留原本的值
 - 上床／起床／入睡在畫面上是 24 小時制的「時」「分」下拉（`shared.js` 的 `initTimeSelects`，全站統一；分鐘每 5 分一格，已存的非 5 的倍數時間會臨時補一個選項）。**新頁面只要有 `type="time"` 就要呼叫它**，回歸檢查會擋
 - **登記位置**（`training-sleep.js`）：訓練頁「今日」分頁的獨立卡片，不在評估卡裡，所以存完訓練、休息日、沒有進行中的計畫都能記（沒有計畫時卡片自己有日期欄）；未來的日子與唯讀檢視不顯示。已記的日子收成一行，可修改、刪除；下面一行是近 7 天的天數、平均時數、平均上床。網址 `training.html#sleep=yyyy-MM-dd` 直接捲到卡片。寫入走 `addDailyHealth`（只送 `sleep`），刪除走 `deleteSleep`。睡眠由 `getSleepData` 載入**全部**，不用 `getTraining` 帶的近 45 天（舊日子會被當成沒記、重填就整列覆蓋）；存完只重畫睡眠卡片與評估，不整頁重畫，才不會還原還沒存的訓練紀錄
-- 儲存後後端會幫「今日健康」習慣打卡（`HEALTH_HABIT_ID = "daily-health"`；Discord `/睡眠` 也會）。**要自己在 Sheet 的 Habits 分頁加一列**：`id` = `daily-health`、名稱自訂（例如「睡眠」）、`frequency` = daily、`target` = 1；沒加就不打卡、也沒有習慣列上的「記」連結（開訓練頁的睡眠卡片），其他功能照常
+- 睡眠沒有自己的習慣列（「今日健康」習慣 2027-01-02 移除）：首頁從「今日訓練」的「練」進訓練頁就能記；那天沒安排訓練、沒有習慣列時，從導覽開訓練頁或用 Discord `/睡眠`
 - `hours` 由後端算（有入睡時間就從入睡算，否則從上床算；起床不晚於起點就視為跨午夜 +24h；超過 16 小時丟錯）。時間與日期欄存成純文字，避免 Sheets 自動轉型
 
 **MealLog**（餐點；**前端已在 2027-01-02 移除**，舊資料與後端動作保留，分頁欄位寫死在 `MEAL_HEADERS`）
@@ -347,7 +333,7 @@ Repo 的 Settings → Pages → Source 選 `main` 分支 `/ (root)`，存檔後�
 | 項目 | 在哪裡 | 要做什麼 |
 |---|---|---|
 | 後端網址 | [shared.js](shared.js) 最上面的 `WEBAPP_URL` | 換成你自己部署出來的 `.../exec`（步驟 4）。不換就會連到別人的後端 |
-| Script Properties | Apps Script「指令碼屬性」 | 至少設 `PASSWORD`；要桌布頁再設 `WALLPAPER_TOKEN`；要每日通知再設 `DISCORD_WEBHOOK_URL`，或 `LINE_TOKEN`／`LINE_MY_ID`／`LINE_WIFE_ID`（都沒設就不會發通知）；要 Discord Bot 再設 `BOT_KEY`；要用 `/體組成`、`/帳單` 再設 `VISION_KEY`；不需要的功能（`CHALLENGE_*`、`CALENDAR_ID`）不設 = 功能關閉 |
+| Script Properties | Apps Script「指令碼屬性」 | 至少設 `PASSWORD`；要桌布頁再設 `WALLPAPER_TOKEN`；要每日通知再設 `DISCORD_WEBHOOK_URL`，或 `LINE_TOKEN`／`LINE_MY_ID`／`LINE_WIFE_ID`（都沒設就不會發通知）；要 Discord Bot 再設 `BOT_KEY`；要用 `/體組成`、`/帳單` 再設 `VISION_KEY`；不需要的功能（例如 `CALENDAR_ID`）不設 = 功能關閉 |
 | 練字／語言的連結 | [app.js](app.js) 的 `LINGO_URL` | 指向原作者的英日語練習站。沒有自己的就把它指到你想連的網址，或到 `app.js` 用到 `LINGO_URL` 的地方（習慣列的「字」「語」連結）拿掉 |
 
 ### 家人與寵物名字
@@ -364,12 +350,12 @@ Repo 的 Settings → Pages → Source 選 `main` 分支 `/ (root)`，存檔後�
 
 ### 有特殊行為的習慣 ID
 
-幾個習慣的 id 寫死在程式裡，要跟**你自己 Sheet 的 Habits 那一列**一致才會有特殊行為（運動挑戰、練字連結、語言連結、週活動自動打卡）：
+幾個習慣的 id 寫死在程式裡，要跟**你自己 Sheet 的 Habits 那一列**一致才會有特殊行為（練字連結、語言連結、週活動自動打卡）：
 
-- [app.js](app.js)：`CHALLENGE_HABIT_ID`、`LANG_HABIT_ID`、`PRACTICE_HABIT_ID`、`HEALTH_HABIT_ID`；[training-logic.js](training-logic.js)：`TRAINING_HABIT_ID`（要跟 `Code.gs` 同名常數一致）
-- [apps-script/Code.gs](apps-script/Code.gs)：`CHALLENGE_HABIT_ID`、`BODY_HABIT_ID`、`HEALTH_HABIT_ID`、`TRAINING_HABIT_ID`（`app.js` 與 `Code.gs` 的 `HEALTH_HABIT_ID` 要相同）（`app.js` 與 `Code.gs` 的 `CHALLENGE_HABIT_ID` 要相同）
+- [app.js](app.js)：`LANG_HABIT_ID`、`PRACTICE_HABIT_ID`；[training-logic.js](training-logic.js)：`TRAINING_HABIT_ID`（要跟 `Code.gs` 同名常數一致）
+- [apps-script/Code.gs](apps-script/Code.gs)：`BODY_HABIT_ID`、`TRAINING_HABIT_ID`
 
-不需要這些功能就**不用改**：新 Sheet 裡沒有這些 id，它們就不會觸發，習慣都當一般習慣用。要的話：先在 Habits 分頁建好那個習慣，把它的 `id` 貼進對應常數。運動挑戰需要另一個朋友的挑戰站（`CHALLENGE_*`），沒有就別設。
+不需要這些功能就**不用改**：新 Sheet 裡沒有這些 id，它們就不會觸發，習慣都當一般習慣用。要的話：先在 Habits 分頁建好那個習慣，把它的 `id` 貼進對應常數。
 
 ### 個人數值與標準
 
@@ -494,7 +480,7 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 
 `/血壓`：只出現在跟 Bot 的私訊，而且只認 `USER_ME`（Worker 的 `privateToMe`）。填日期、時段、血壓（`120/80`）、脈搏、備註，寫進 BloodPressure；日期與時段依現在時間預填（中午前＝起床，之後＝睡前，凌晨 4 點前＝昨天睡前）。成功只回「已登記」，數值不留在聊天記錄；填錯時的「修正後重送」訊息會暫時帶著填過的內容。
 
-`/睡眠`：同樣只在私訊、只認本人。填起床那天的日期、上床、起床（`2330`，冒號可省略）、CPAP、睡眠品質（後兩個不預選，避免沒看就送出）。同一天再送會更新這幾項，網頁填過的精神、備註、打瞌睡會保留；上床時間改了才清掉舊的入睡時間。跟網頁一樣會幫「今日健康」習慣打卡。
+`/睡眠`：同樣只在私訊、只認本人。填起床那天的日期、上床、起床（`2330`，冒號可省略）、CPAP、睡眠品質（後兩個不預選，避免沒看就送出）。同一天再送會更新這幾項，網頁填過的精神、備註、打瞌睡會保留；上床時間改了才清掉舊的入睡時間。
 
 `/體組成`：同樣只在私訊、只認本人。上傳 Tokuyo App 的「測量結果」截圖（一次最多 10 張，順序不限），Bot 列出讀到的數值，**按「確認登記」才寫入**。不用 AI 模型：Google Cloud Vision 認字（`getBotImageText_`），再用固定規則配對（Worker 的 `parseBodyImages`）。
 
@@ -668,7 +654,7 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
   整列不是點擊區，避免誤觸。
 - 規則：這一期（今天／本週／本月）還沒達標**不算斷**，從上一期往回數；更早任何一期沒達標才斷。
   程式在 [app.js](app.js) 的 `computeStreak`（每日）與 `computePeriodStreak` / `computePeriodStats` / `getPeriodHistory`（週月）。
-- **有特殊行為的習慣**（id 寫死在程式裡，要跟 Sheet 的 Habits 那一列一致）：每日運動挑戰（`CHALLENGE_HABIT_ID`，兩邊都有，抽卡／完成回傳、不能直接勾選）；練字（`PRACTICE_HABIT_ID`，列上多一個「字」連結到 cheng-lingo 字帖頁）；語言練習（`LANG_HABIT_ID`，多一個「語」連結到 cheng-lingo，打卡是手動的）；週活動（`BODY_HABIT_ID`，只在後端）：登記「新的一天」的體組成就自動幫這一週打卡（`addInBodyReading` → `markHabitProgress_`；同一天補填不重複計次，週目標大於 1 時累計到達標為止，不會歸零；仍可手動點）。
+- **有特殊行為的習慣**（id 寫死在程式裡，要跟 Sheet 的 Habits 那一列一致）：練字（`PRACTICE_HABIT_ID`，列上多一個「字」連結到 cheng-lingo 字帖頁）；語言練習（`LANG_HABIT_ID`，多一個「語」連結到 cheng-lingo，打卡是手動的）；週活動（`BODY_HABIT_ID`，只在後端）：登記「新的一天」的體組成就自動幫這一週打卡（`addInBodyReading` → `markHabitProgress_`；同一天補填不重複計次，週目標大於 1 時累計到達標為止，不會歸零；仍可手動點）。
 - 手機窄螢幕（≤480px）的版面規則在 [style.css](style.css) 最後面的 `@media`；首頁 header 有 `.multi` 才會換行，
   健康／帳單頁只有一個登出鈕，維持左右並排。
 
