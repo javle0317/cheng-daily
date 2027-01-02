@@ -35,6 +35,7 @@ const GUILD_COMMANDS = [
 const DM_COMMANDS = [
   { name: "血壓", description: "登記自己的血壓", contexts: [1], integration_types: [0] },
   { name: "體組成", description: "上傳體脂計截圖，核對後登記", contexts: [1], integration_types: [0] },
+  { name: "帳單", description: "上傳水費、電費或瓦斯帳單照片，核對後登記", contexts: [1], integration_types: [0] },
   { name: "睡眠", description: "登記自己的睡眠", contexts: [1], integration_types: [0] },
 ];
 

@@ -299,7 +299,7 @@ icon、顏色可以跟這些內部值不一樣（例如 `me` 顯示成「承承�
    - `PASSWORD` — 網頁前端的密碼
    - `DISCORD_WEBHOOK_URL` — 每日通知要發到的 Discord 頻道 Webhook 網址（頻道設定 → 整合 → Webhook）。拿到的人都能發訊息到頻道，當密碼保管
    - `BOT_KEY` — Discord Bot 用的密鑰（見下方「Discord Bot」），不是 Discord 的 Bot Token
-   - `VISION_KEY` — 選填，Google Cloud Vision 的 API 金鑰，給 Discord 的 `/體組成` 辨識截圖用
+   - `VISION_KEY` — 選填，Google Cloud Vision 的 API 金鑰，給 Discord 的 `/體組成`、`/帳單` 辨識圖片用
    - `LINE_TOKEN` — LINE Messaging API 的 channel access token
    - `LINE_MY_ID` — 你的 LINE 使用者 ID
    - `LINE_WIFE_ID` — 太太的 LINE 使用者 ID
@@ -353,7 +353,7 @@ Repo 的 Settings → Pages → Source 選 `main` 分支 `/ (root)`，存檔後�
 | 項目 | 在哪裡 | 要做什麼 |
 |---|---|---|
 | 後端網址 | [shared.js](shared.js) 最上面的 `WEBAPP_URL` | 換成你自己部署出來的 `.../exec`（步驟 4）。不換就會連到別人的後端 |
-| Script Properties | Apps Script「指令碼屬性」 | 至少設 `PASSWORD`；要桌布頁再設 `WALLPAPER_TOKEN`；要每日通知再設 `DISCORD_WEBHOOK_URL`，或 `LINE_TOKEN`／`LINE_MY_ID`／`LINE_WIFE_ID`（都沒設就不會發通知）；要 Discord Bot 再設 `BOT_KEY`；要用 `/體組成` 辨識截圖再設 `VISION_KEY`；不需要的功能（`CHALLENGE_*`、`CALENDAR_ID`）不設 = 功能關閉 |
+| Script Properties | Apps Script「指令碼屬性」 | 至少設 `PASSWORD`；要桌布頁再設 `WALLPAPER_TOKEN`；要每日通知再設 `DISCORD_WEBHOOK_URL`，或 `LINE_TOKEN`／`LINE_MY_ID`／`LINE_WIFE_ID`（都沒設就不會發通知）；要 Discord Bot 再設 `BOT_KEY`；要用 `/體組成`、`/帳單` 再設 `VISION_KEY`；不需要的功能（`CHALLENGE_*`、`CALENDAR_ID`）不設 = 功能關閉 |
 | 練字／語言的連結 | [app.js](app.js) 的 `LINGO_URL` | 指向原作者的英日語練習站。沒有自己的就把它指到你想連的網址，或到 `app.js` 用到 `LINGO_URL` 的地方（習慣列的「字」「語」連結）拿掉 |
 
 ### 家人與寵物名字
@@ -440,7 +440,7 @@ Repo 目前是公開的（免費方案的 Pages 需要），所以**原始碼與
 （健康數值、帳單、密碼、網址以外的金鑰）：資料只存在 Google Sheet，程式碼只放邏輯。
 一次性搬移／匯入資料的函式跑完就整段刪掉，不要留在 `Code.gs` 裡 commit。
 另有唯讀的 `WALLPAPER_TOKEN`（只給鎖定畫面桌布頁，見下方「鎖定畫面桌布」），外洩也只能讀到當月行程與今日未完成習慣。
-Discord Bot 用的 `BOT_KEY` 同樣是獨立密鑰，只能呼叫 `BOT_ACTIONS` 列的動作（查行程、新增行程與旅遊、登記血壓、睡眠與體組成、辨識 Discord 上傳的圖片、查與新增想吃的店）。其中睡眠與體組成會更新同一天既有的那一列，行程可以改既有那筆的日期與時間，其他都只新增；不能刪除，也不能讀行程、旅遊與想吃的店以外的資料。
+Discord Bot 用的 `BOT_KEY` 同樣是獨立密鑰，只能呼叫 `BOT_ACTIONS` 列的動作（查行程、新增行程與旅遊、登記血壓、睡眠、體組成與水電瓦斯帳單、辨識 Discord 上傳的圖片、查與新增想吃的店）。其中睡眠與體組成會更新同一天既有的那一列，帳單在本人再確認一次後會更新同月份那一列，行程可以改既有那筆的日期與時間，其他都只新增；不能刪除，也不能讀行程、旅遊與想吃的店以外的資料。
 
 ## 鎖定畫面桌布（wallpaper.html）
 
@@ -512,6 +512,14 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 - 身高沿用最近一次的並算 BMI；同一天已有紀錄時更新那一筆，未讀到的項目保留原值；新的一天會幫「週活動」打卡（跟網頁一樣）。
 - 圖片經過 Discord 與 Google，我們這邊不存檔；核對訊息只有本人看得到，登記或取消後數值就從訊息移除。
 
+`/帳單`：同樣只在私訊、只認本人。上傳一張水費（臺北自來水）、電費（台電）或瓦斯（大台北瓦斯）帳單的照片，Bot 判斷種類並列出帳單月份、計費月數、金額、用量，**按「確認登記」才寫入** UtilityBills。認字同 `/體組成`，規則在 Worker 的 `parseBillImage`；每個欄位取哪個數字照 skill 的 `references/utilities.md`。
+
+- 照片歪斜沒關係：先用長字串估傾斜（`fitSlope`），把字詞接回一行，再找名稱右邊的數字。躺著或顛倒的照片由後端 `visionWords_` 轉正。
+- **帳單上有別的數字就拿來驗算，對不起來就不採用**：電費用量＝金額 ÷ 每度平均電價；水費用量＝本期用水＋分攤、金額＝兩個小計；瓦斯用量＝本期－上期累計度、金額＝基本費＋從量費＋調整價差；月份要跟計費期間接得上。沒有數字可以驗算時會提醒特別核對。
+- 瓦斯總額跟三項費用不同（有設備費、前期未繳）時只提醒該改成多少，不自動扣。
+- 同種類同月份已經記過：先不寫入，列出原本的數值，按「更新那一筆」才更新，留空的項目保留原值。
+- 照片會經過 Discord 與 Google，我們這邊不存檔；上面的姓名、地址、電號不顯示、不記錄、不寫進 Sheet。水費單附的前 6 期用水度數不讀。
+
 找店（兩人都能用，回覆在頻道裡）：
 
 - `/想吃的店`：列出 Places 裡還沒去過的，可填地點、想找什麼（比對店名、標籤、餐點、備註）縮小範圍，最多 10 間、新加的在前（`getBotPlaces_`）。
@@ -534,9 +542,9 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 5. `node scripts/register-discord-commands.mjs`，照提示貼 Bot Token。指令的名稱、說明或參數改了才要重跑。
 6. 頭像（選填）：把 [icons/discord-bot.png](icons/discord-bot.png)（布偶貓趴在柴犬頭上，1024×1024，Discord 會裁成圓形）上傳到 Developer Portal → General Information 的 App Icon；Bot 頁的 Icon 沒跟著換就在那裡再傳一次。每日通知走 Webhook，頭像要另外在頻道設定 → 整合 → Webhook 換。改圖：改 `icons/discord-bot.svg` 後跑 `sh scripts/make-icons.sh`，再重新上傳。
 
-體組成截圖（選填，加在 Apps Script 的指令碼屬性）：
+體組成截圖與帳單照片（選填，加在 Apps Script 的指令碼屬性）：
 
-- `VISION_KEY`：在 Google Cloud 專案綁定帳單、啟用 Cloud Vision API，建立 API 金鑰並限制只能用 Cloud Vision API。一張圖算一次，[每月前 1,000 次免費](https://cloud.google.com/vision/pricing)。沒設時 `/體組成` 會說明還沒設定，其他功能不受影響。
+- `VISION_KEY`：在 Google Cloud 專案綁定帳單、啟用 Cloud Vision API，建立 API 金鑰並限制只能用 Cloud Vision API。一張圖算一次，[每月前 1,000 次免費](https://cloud.google.com/vision/pricing)。沒設時 `/體組成`、`/帳單` 會說明還沒設定，其他功能不受影響。
 
 找店與分頻道（選填，都加在 Worker 的 Variables and Secrets）：
 

@@ -1159,7 +1159,7 @@ console.log("後端：每日通知（Discord 合併一則，失敗改走 LINE）
 }
 
 console.log("後端：Discord /行程（getBotSchedule）");
-check("Bot 新增也只認 BOT_KEY，密碼錯不取鎖", (() => { calls.locks = 0; return ["addBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep", "addBotBody", "getBotImageText"].every(action => wpPost({ action, password: "secret", botKey: "bad" }).error === "unauthorized") && calls.locks === 0; })());
+check("Bot 新增也只認 BOT_KEY，密碼錯不取鎖", (() => { calls.locks = 0; return ["addBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep", "addBotBody", "addBotBill", "getBotImageText"].every(action => wpPost({ action, password: "secret", botKey: "bad" }).error === "unauthorized") && calls.locks === 0; })());
 check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wpPost({ action: "getBotSchedule", password: "secret", date: "2026-12-28" }).error === "unauthorized" && wpPost({ action: "getBotSchedule", botKey: "bad" }).error === "unauthorized" && wpPost({ action: "getData", botKey: "secret" }).error === "unauthorized");
 {
   const sheets = {
@@ -1211,6 +1211,16 @@ check("getBotSchedule 只認 BOT_KEY；拿 BOT_KEY 不能呼叫其他動作", wp
   sl({ bedtime: "23:00" });
   check("/睡眠：同一天再送只更新表單有的，精神／備註／沒打瞌睡保留；上床時間改了才清掉入睡時間", slept[1].quality === 4 && slept[1].cpap === "yes" && slept[1].energy === 6 && slept[1].note === "備註" && slept[1].nap === false && slept[1].sleepTime === "23:50" && slept[2].sleepTime === "" && slept[2].hours === 8, slept.slice(1));
   check("/睡眠：後端擋超過 16 小時與亂填的 CPAP、品質", [{ bedtime: "01:00", wakeTime: "18:00" }, { cpap: "maybe" }, { quality: "6" }].every(o => sl(o).ok === false) && slept.length === 3);
+  const utilRows = [{ type: "water", billingMonth: "2026-11", months: 2, amount: 300, usage: "" }], utilSaved = [];
+  ctx.getUtilityBills = () => utilRows;
+  ctx.addUtilityBill = f => utilSaved.push(f);
+  const bill = o => add({ action: "addBotBill", type: "water", billingMonth: "2026-12", months: "2", amount: "456", usage: "27", ...o });
+  check("/帳單：新的月份 → 寫入，回覆不含數值", bill().data.messages.join() === "✅ 已登記 2026-12 水費" && utilSaved.length === 1 && utilSaved[0].amount === 456 && utilSaved[0].usage === 27 && utilSaved[0].months === 2 && calls.locks === 1);
+  const billOld = bill({ billingMonth: "2026-11" });
+  check("/帳單：同種類同月份已有 → 先不寫入、回傳既有數值；確認更新才寫；不同種類不算", JSON.stringify(billOld.data) === '{"existing":{"amount":300,"usage":""}}' && utilSaved.length === 1 && bill({ billingMonth: "2026-11", replace: true }).data.messages.join() === "✅ 已更新 2026-11 水費" && utilSaved.length === 2 && bill({ billingMonth: "2026-11", type: "gas" }).data.messages.join() === "✅ 已登記 2026-11 瓦斯", billOld);
+  check("/帳單：金額與用量都沒有、種類或月份不對 → 擋下", [{ amount: "", usage: "" }, { type: "phone" }, { billingMonth: "2026-13" }].every(o => bill(o).ok === false) && utilSaved.length === 3);
+  const turned = vertices => ctx.visionWords_({ pages: [{ width: 100, height: 200, blocks: [{ paragraphs: [{ words: [{ symbols: [{ text: "電" }, { text: "費" }], boundingBox: { vertices: vertices.map(([x, y]) => ({ x, y })) } }] }] }] }] });
+  check("照片躺著或顛倒時座標轉正", JSON.stringify(turned([[80, 20], [80, 60], [60, 60], [60, 20]])) === '{"width":200,"words":[["電費",20,20,60,40]]}' && JSON.stringify(turned([[20, 180], [20, 140], [40, 140], [40, 180]])) === '{"width":200,"words":[["電費",20,20,60,40]]}' && JSON.stringify(turned([[80, 180], [40, 180], [40, 160], [80, 160]])) === '{"width":100,"words":[["電費",20,20,60,40]]}');
   const body = [];
   let past = [{ date: "2026-12-01", height: 160 }, { date: "2026-12-20", height: 170 }, { date: "2026-12-25", height: "" }];
   ctx.getInBodyData = () => past;
@@ -2534,7 +2544,7 @@ async function checkDiscordWorker() {
   check("/體組成：送出 → 只給本人看，後端收到圖片網址；先列數值不寫入，未讀到的列出來", scanned.json.type === 5 && scanned.json.data.flags === 64 && scanned.sent.length === 2 && JSON.stringify(scanned.sent[0].body) === JSON.stringify({ action: "getBotImageText", urls: [url + "?1", url + "?2"], botKey: "k" }) && preview.embeds[0].title === "體組成 2026-12-30" && preview.embeds[0].fields[0].value.includes("體重：70.5") && preview.content.includes("未讀到") && preview.content.includes("蛋白質量") && labels(preview) === "確認登記,修改,取消", scanned.sent);
   const bodyPress = (step, p = preview, opts) => send(dm("1", { type: 3, data: { custom_id: "body|" + step }, message: { content: p.content, embeds: p.embeds } }), opts);
   const saved = await bodyPress("save");
-  check("/體組成：按確認 → 送出的就是畫面上的數值，完成後數值從訊息消失",  saved.sent[0].body.action === "addBotBody" && saved.sent[0].body.date === "2026-12-30" && sorted(saved.sent[0].body.values) === sorted(wantBody) && saved.sent[1].body.embeds.length === 0 && saved.sent[1].body.components.length === 0, saved.sent);
+  check("/體組成：按確認 → 送出的就是畫面上的數值，完成後數值從訊息消失", saved.sent[0].body.action === "addBotBody" && saved.sent[0].body.date === "2026-12-30" && sorted(saved.sent[0].body.values) === sorted(wantBody) && saved.sent[1].body.embeds.length === 0 && saved.sent[1].body.components.length === 0, saved.sent);
   check("/體組成：按確認 → 立刻顯示登記中並收起按鈕，不能連點", saved.json.type === 7 && saved.json.data.content.includes("登記中") && saved.json.data.components.length === 0, saved.json);
   const rejected = await bodyPress("save", preview, { backend: { ok: false, error: "Error: 測試擋下" } });
   check("/體組成：確認時被後端擋下 → 數值與按鈕改回原樣，並說明原因", rejected.sent.length === 3 && rejected.sent[1].method === "PATCH" && rejected.sent[1].body.content === preview.content && sorted(rejected.sent[1].body.embeds) === sorted(preview.embeds) && labels(rejected.sent[1].body) === "確認登記,修改,取消" && rejected.sent[2].method === "POST" && rejected.sent[2].body.flags === 64 && rejected.sent[2].body.content.includes("測試擋下"), rejected.sent);
@@ -2552,6 +2562,57 @@ async function checkDiscordWorker() {
   const bodyRefused = [];
   for (const p of [bodyCmd, scanSubmit("2026-12-30"), ...["save", "edit"].map(x => ({ type: 3, data: { custom_id: "body|" + x }, message: { embeds: preview.embeds } }))]) { bodyRefused.push(await send(dm("2", p))); bodyRefused.push(await send(dm("1", { ...p, guild_id: "g" }))); }
   check("/體組成：太太、或在伺服器裡 → 全部拒絕且不碰後端", bodyRefused.length === 8 && bodyRefused.every(x => x.json.type === 4 && x.json.data.flags === 64 && x.sent.length === 0));
+  // 帳單（數字都是假的）。每行 [x, y, 文字]，tilt 是照片的傾斜
+  const paper = (rows, tilt = 0.04) => ({ width: 2000, words: rows.flatMap(([x, y, text]) => {
+    let at = x;
+    return (text.match(/[\d,.]+|[A-Za-z]+|[^\dA-Za-z]/g) || []).map(t => {
+      const size = [...t].reduce((n, ch) => n + (ch.charCodeAt(0) > 255 ? 30 : 15), 0), top = y + (at + size / 2) * tilt;
+      at += size;
+      return [t, at - size, Math.round(top), at, Math.round(top + 30)];
+    });
+  }) });
+  const electricBill = [[100, 60, "應繳總金額"], [900, 60, "繳費資訊"], [100, 100, "****3600元"], [100, 200, "電價種類："], [500, 200, "非營業用"], [100, 240, "用電地址：某某路1號"], [100, 280, "底度"], [700, 280, "40"], [100, 320, "經常度數"], [685, 320, "800"], [100, 360, "公共分攤戶數"], [700, 360, "50"],
+    [900, 200, "流動電費"], [1300, 200, "3500.2元"], [900, 300, "應繳總金額"], [1300, 300, "3,600元"], [1500, 240, "應繳總金額"], [1800, 240, "3,600"], [1500, 300, "當期每度平均電價"], [1800, 300, "4.50元"], [100, 800, "計費期間："], [400, 800, "115/06/17至115/08/16"]];
+  const waterBill = [[1000, 40, "115年09月"], [100, 200, "用水地址：某某路1號"], [100, 300, "水表號碼："], [800, 300, "C12345"], [100, 340, "本期用水度數："], [900, 340, "25"], [100, 380, "本戶分攤總表度/戶數："], [800, 380, "2/戶數50"], [100, 420, "總用水度數"], [900, 440, "27"], [100, 460, "TotalDegrees："], [100, 500, "用水計費期間"], [640, 520, "1150704/1150903"], [100, 540, "Duration："], [100, 580, "下次抄表/收費日期："], [640, 580, "1151104/1151111"],
+    [1100, 300, "水費項目小計："], [1700, 300, "356.0"], [1100, 340, "代徵費款小計："], [1700, 340, "100.0"], [1100, 380, "應繳總金額(元)TotalAmountDue："], [1700, 380, "456.0"]];
+  const gasBill = [[100, 200, "裝置地址：某某路1號"], [100, 260, "收費年月：115年10月"], [1000, 260, "去年同期計費度：22"], [100, 320, "上期累計度：100S"], [550, 320, "本期累計度：120S"], [1000, 320, "本期計費度：20"], [100, 380, "上期計費日：115年07月24日"], [550, 380, "本期計費日：115年09月25日"], [100, 500, "基本費"], [500, 500, "200"], [100, 540, "從量費"], [500, 540, "212"], [100, 580, "調整價差"], [530, 580, "0"], [100, 700, "應繳總金額(元)"], [450, 700, "：412"]];
+  const swap = (rows, from, to) => rows.map(([x, y, t]) => [x, y, t === from ? to : t]);
+  const read1 = (rows, tilt) => w.parseBillImage(paper(rows, tilt));
+  const want3 = [[electricBill, { type: "electric", month: "2026-08", months: "2", amount: "3600", usage: "800" }], [waterBill, { type: "water", month: "2026-09", months: "2", amount: "456", usage: "27" }], [gasBill, { type: "gas", month: "2026-10", months: "2", amount: "412", usage: "20" }]];
+  check("帳單判讀：水、電、瓦斯，平放與歪斜都讀對，驗算過就沒有提醒", want3.every(([rows, v]) => [-0.1, -0.03, 0, 0.04, 0.1].every(t => { const r = read1(rows, t); return JSON.stringify(r.values) === JSON.stringify(v) && !r.notes.length; })), want3.map(([rows]) => read1(rows)));
+  const off = (rows, from, to) => read1(swap(rows, from, to));
+  const wrongE = off(electricBill, "800", "820"), wrongW = off(waterBill, "27", "21"), wrongG = off(gasBill, "本期計費度：20", "本期計費度：26"), wrongA = off(waterBill, "456.0", "466.0"), wrongM = off(gasBill, "收費年月：115年10月", "收費年月：115年01月");
+  check("帳單判讀：認錯一個字 → 驗算不過就不採用並說明，不會填錯", [wrongE, wrongW, wrongG].every(r => r.values.usage === "" && r.notes.join().includes("用量讀到")) && wrongA.values.amount === "" && wrongM.values.month === "", [wrongE, wrongW, wrongG, wrongA, wrongM]);
+  check("帳單判讀：同一個金額印兩次卻讀到不同數字 → 不採用", off([...electricBill, [1500, 400, "應繳總金額"], [1800, 400, "3,500"]], "", "").values.amount === "");
+  check("帳單判讀：瓦斯含設備費 → 提醒改成用量相關的金額，不自動扣", (r => r.values.amount === "1412" && r.notes.join().includes("412"))(off(gasBill, "：412", "：1412")));
+  check("帳單判讀：沒有數字可以驗算 → 提醒特別核對", off(electricBill, "4.50元", "").notes.join().includes("特別核對"));
+  const billCmd = { type: 2, data: { name: "帳單" } };
+  const billUp = await send(dm("1", billCmd));
+  check("/帳單：開上傳表單，一次一張", billUp.json.type === 9 && billUp.json.data.components[0].component.type === 19 && billUp.json.data.components[0].component.max_values === 1);
+  const billScan = { type: 5, data: { custom_id: "bill|scan", resolved: { attachments: { 11: { url } } }, components: [{ type: 18, component: { type: 19, custom_id: "images", values: ["11"] } }] } };
+  const scanBill = rows => send(dm("1", billScan), { backend: { ok: true, data: { images: [paper(rows)] } } });
+  const billSeen = await scanBill(waterBill), bp1 = billSeen.sent[1].body;
+  check("/帳單：先列數值不寫入、只給本人看，照片上的地址不出現", billSeen.json.data.flags === 64 && billSeen.sent.length === 2 && billSeen.sent[0].body.action === "getBotImageText" && labels(bp1) === "確認登記,修改,取消" && JSON.stringify(bp1.embeds[0].fields.map(f => f.value)) === '["水費","2026-09","2","456","27"]' && !JSON.stringify(bp1).includes("某某路"), bp1);
+  const unknown = await scanBill([[100, 100, "電信費帳單"], [100, 200, "應繳總金額"], [500, 200, "499"]]);
+  check("/帳單：不是水電瓦斯 → 說明、沒有按鈕", unknown.sent[1].body.content.includes("認不出") && !unknown.sent[1].body.components);
+  const billPress = (step, p = bp1, opts) => send(dm("1", { type: 3, data: { custom_id: "bill|" + step }, message: { content: p.content, embeds: p.embeds } }), opts);
+  const billSave = await billPress("save");
+  check("/帳單：按確認 → 立刻收起按鈕，送出畫面上的數值，完成後數值消失", billSave.json.type === 7 && billSave.json.data.components.length === 0 && sorted(billSave.sent[0].body) === sorted({ action: "addBotBill", type: "water", billingMonth: "2026-09", months: "2", amount: "456", usage: "27", replace: false, botKey: "k" }) && billSave.sent[1].body.embeds.length === 0, billSave.sent);
+  const dup = (await billPress("save", bp1, { backend: { ok: true, data: { existing: { amount: 300, usage: "" } } } })).sent[1].body;
+  const renew = await billPress("replace", dup);
+  check("/帳單：這個月已記過 → 列出原本的數值再問一次，按更新才帶 replace", labels(dup) === "更新那一筆,修改,取消" && dup.content.includes("金額 300") && !dup.content.includes("用量 ，") && renew.sent[0].body.replace === true && renew.sent[0].body.amount === "456", dup);
+  const billNo = await billPress("save", bp1, { backend: { ok: false, error: "Error: 測試擋下" } });
+  check("/帳單：被後端擋下 → 數值與按鈕改回來並說明", labels(billNo.sent[1].body) === "確認登記,修改,取消" && billNo.sent[1].body.embeds[0].fields.length === 5 && billNo.sent[2].body.content.includes("測試擋下"));
+  check("/帳單：確認時沒收到回應 → 請人到帳單頁看", (await billPress("save", bp1, { backend: "down" })).sent[1].body.content.includes("帳單頁"));
+  const billEdit = await billPress("edit");
+  check("/帳單：修改表單帶入畫面上的數值", JSON.stringify(fieldsOf(billEdit)) === JSON.stringify({ type: "water", month: "2026-09", months: "2", amount: "456", usage: "27" }));
+  const billFix = v => send(dm("1", { type: 5, data: { custom_id: "bill", components: Object.entries({ type: "gas", month: "2026-10", months: "2", amount: "412", usage: "", ...v }).map(([k, x]) => ({ type: 18, component: k === "type" ? { type: 3, custom_id: k, values: [x] } : { type: 4, custom_id: k, value: x } })) }, message: { embeds: bp1.embeds } }));
+  const fixedBill = await billFix({}), badBill = await billFix({ month: "10月" }), noValue = await billFix({ amount: "" });
+  check("/帳單：修改後重新核對、不碰後端；格式錯或沒有金額也沒有用量 → 沒有確認鈕", fixedBill.json.type === 7 && fixedBill.sent.length === 0 && labels(fixedBill.json.data) === "確認登記,修改,取消" && fixedBill.json.data.content.includes("未讀到：用量") && [badBill, noValue].every(r => labels(r.json.data) === "修改,取消") && (await billPress("save", badBill.json.data)).sent.length === 0);
+  check("/帳單：取消 → 不碰後端，數值消失", (r => r.sent.length === 0 && r.json.data.embeds.length === 0)(await billPress("cancel")));
+  const billRefused = [];
+  for (const p of [billCmd, billScan, ...["save", "replace", "edit"].map(x => ({ type: 3, data: { custom_id: "bill|" + x }, message: { embeds: bp1.embeds } }))]) { billRefused.push(await send(dm("2", p))); billRefused.push(await send(dm("1", { ...p, guild_id: "g" }))); }
+  check("/帳單：太太、或在伺服器裡 → 全部拒絕且不碰後端", billRefused.length === 10 && billRefused.every(x => x.json.type === 4 && x.json.data.flags === 64 && x.sent.length === 0));
   // 行程衝突：提示 → 按鈕 → 表單
   const cf = { id: "11111111-2222-3333-4444-555555555555", title: "看牙醫", date: "2027-01-05", time: "19:00", endTime: "20:00", recurring: false };
   const ask = async (conflicts, v = evForm) => (await submit("1", "event", v, { backend: { ok: true, data: { messages: ["⚠️ 衝突"], conflicts } } })).sent[1];

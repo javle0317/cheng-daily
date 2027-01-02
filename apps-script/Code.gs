@@ -6,7 +6,7 @@
  *   WALLPAPER_TOKEN  桌布頁專用的唯讀 token，只能呼叫 getWallpaperData
  *   DISCORD_WEBHOOK_URL  每日行程通知要發到的 Discord 頻道 Webhook（沒設就走 LINE）
  *   BOT_KEY          Discord Bot（discord-worker/）專用的密鑰，只能呼叫 dispatchBot_ 裡的動作；不是 Discord 的 Bot Token
- *   VISION_KEY       Google Cloud Vision 的 API 金鑰，Discord /體組成 辨識截圖用（沒設就不能用這個指令）
+ *   VISION_KEY       Google Cloud Vision 的 API 金鑰，Discord /體組成、/帳單 辨識圖片用（沒設就不能用這兩個指令）
  *   LINE_TOKEN       LINE Messaging API 的 channel access token（Discord 沒設或發送失敗時用）
  *   LINE_MY_ID / LINE_WIFE_ID  兩人的 LINE 使用者 ID
  *   CHALLENGE_URL / CHALLENGE_PLAYER / CHALLENGE_PIN  每日運動挑戰站的網址、玩家名稱、密碼
@@ -132,7 +132,7 @@ function handleRequest(p) {
 }
 
 var BOT_ACTIONS = ["getBotSchedule", "addBotEvent", "moveBotEvent", "addBotTrip", "addBotBloodPressure", "addBotSleep", "getBotPlaces", "addBotPlace",
-  "getBotImageText", "addBotBody"];
+  "getBotImageText", "addBotBody", "addBotBill"];
 
 // 每個動作都回 { messages: [要貼到 Discord 的文字] }
 function dispatchBot_(p) {
@@ -157,6 +157,8 @@ function dispatchBot_(p) {
       return respond({ ok: true, data: getBotImageText_(p) });
     case "addBotBody":
       return respond({ ok: true, data: addBotBody_(p) });
+    case "addBotBill":
+      return respond({ ok: true, data: addBotBill_(p) });
   }
 }
 
@@ -392,7 +394,7 @@ function dispatch_(p) {
 }
 
 // 後端行為改了、前端依賴時，跟 shared.js 的 BACKEND_MIN_VERSION 一起更新；前端發現後端較舊會提醒部署。
-var BACKEND_VERSION = "2027-01-01.4";
+var BACKEND_VERSION = "2027-01-02.1";
 
 function respond(obj) {
   obj.v = BACKEND_VERSION;
@@ -1764,6 +1766,7 @@ function getBotImageText_(p) {
   // 一張一個請求：Vision 單次請求有大小上限
   var results = UrlFetchApp.fetchAll(files.map(function (f) {
     if (f.getResponseCode() !== 200) throw new Error("讀不到上傳的圖片，請重新上傳");
+    if (f.getContent().length > 7000000) throw new Error("圖片太大（上限約 7 MB），請裁切或改傳截圖"); // Vision 單次請求上限 10 MB，編碼後會變大
     return {
       url: "https://vision.googleapis.com/v1/images:annotate",
       method: "post",
@@ -1782,27 +1785,38 @@ function getBotImageText_(p) {
       throw new Error("圖片辨識失敗（" + r.getResponseCode() + "），請確認 VISION_KEY 正確、已啟用 Cloud Vision API 並綁定帳單");
     }
     var res = (JSON.parse(r.getContentText()).responses || [])[0] || {};
-    if (res.error) throw new Error("有圖片無法辨識，請確認是清楚的截圖");
+    if (res.error) throw new Error("有圖片無法辨識，請確認是清楚的 JPG 或 PNG");
     return visionWords_(res.fullTextAnnotation);
   }) };
 }
 
-// { width, words: [[文字, 左, 上, 右, 下]] }，單位是像素。座標是 0 時 Vision 會省略
+// { width, words: [[文字, 左, 上, 右, 下]] }，單位是像素。座標是 0 時 Vision 會省略。
+// 手機照片可能是躺著的：依文字方向（第一個頂點 → 第二個頂點）把座標轉正
 function visionWords_(annotation) {
   var page = ((annotation || {}).pages || [])[0];
   if (!page) return { width: 0, words: [] };
-  var words = [];
+  var words = [], turns = [0, 0, 0, 0]; // 文字朝右、朝下、朝左、朝上各有幾個
   (page.blocks || []).forEach(function (b) {
     (b.paragraphs || []).forEach(function (g) {
       (g.words || []).forEach(function (w) {
         var v = w.boundingBox.vertices;
         var xs = v.map(function (c) { return c.x || 0; }), ys = v.map(function (c) { return c.y || 0; });
+        if (w.symbols.length > 1) {
+          var dx = xs[1] - xs[0], dy = ys[1] - ys[0];
+          turns[Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : (dy > 0 ? 1 : 3)]++;
+        }
         words.push([w.symbols.map(function (c) { return c.text; }).join(""),
           Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)]);
       });
     });
   });
-  return { width: page.width, words: words };
+  var turn = turns.indexOf(Math.max.apply(null, turns)), W = page.width, H = page.height;
+  if (turn === 0) return { width: W, words: words };
+  return { width: turn === 2 ? W : H, words: words.map(function (w) {
+    if (turn === 1) return [w[0], w[2], W - w[3], w[4], W - w[1]];
+    if (turn === 2) return [w[0], W - w[3], H - w[4], W - w[1], H - w[2]];
+    return [w[0], H - w[4], w[1], H - w[2], w[3]];
+  }) };
 }
 
 // 截圖上沒有身高：同一天那筆有就用那筆的，沒有就沿用最近一次的，BMI 一起算（跟網頁表單一樣）
@@ -1828,6 +1842,15 @@ function addBotBody_(p) {
   }
   addInBodyReading(reading);
   return { messages: ["✅ 已" + (sameDay ? "更新 " : "登記 ") + dateWithWeekday_(p.date) + "體組成"] };
+}
+
+// 這個月已經記過就先不寫入，回傳既有的數值讓人再確認一次；replace 才更新（留空的項目保留原值）
+function addBotBill_(p) {
+  var f = utilityHasValue_(utilityFields_(p));
+  var old = getUtilityBills().filter(function (r) { return r.type === f.type && normalizeMonthCell_(r.billingMonth) === f.billingMonth; })[0];
+  if (old && p.replace !== true) return { existing: { amount: old.amount, usage: old.usage === undefined ? "" : old.usage } };
+  addUtilityBill(f);
+  return { messages: ["✅ 已" + (old ? "更新 " : "登記 ") + f.billingMonth + " " + { water: "水費", electric: "電費", gas: "瓦斯" }[f.type]] };
 }
 
 // Discord 一則上限 2000 字，超過就在行程之間切開（留空間給 Bot 在最前面加「已新增」「已更改」）

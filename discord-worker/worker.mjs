@@ -76,6 +76,7 @@ export default {
         }
         case "血壓": return blocked(FORMS.bp) || openForm("bp", bloodPressureDefaults());
         case "體組成": return blocked(BODY) || openBodyUpload();
+        case "帳單": return blocked(FORMS.bill) || openBillUpload();
         case "睡眠": return blocked(FORMS.sleep) || openForm("sleep", { date: today });
       }
       return reply("還不支援這個指令");
@@ -103,7 +104,11 @@ export default {
       if (refusal) return refusal;
       const step = interaction.data.custom_id.split("|")[1];
       if (step === "scan") {
-        ctx.waitUntil(runBodyScan(interaction, env));
+        ctx.waitUntil(runScan(interaction, env, images => {
+          const found = parseBodyImages(images);
+          if (!Object.keys(found.values).length) throw new Error("找不到體組成的數值，請確認是 Tokuyo App 的「測量結果」截圖");
+          return bodyPreview({ date: parseDay(formValues(interaction).date), ...found });
+        }));
         return Response.json({ type: 5, data: { flags: EPHEMERAL } });
       }
       const shown = bodyFromMessage(interaction.message);
@@ -117,6 +122,29 @@ export default {
         // 寫入要幾秒：先收起按鈕並顯示登記中，不然看起來像沒反應、會想連點
         const restore = { ...bodyPreview(shown), content: interaction.message.content };
         ctx.waitUntil(runBackend(interaction, { action: "addBotBody", date: shown.date, values: shown.values }, env, { inPlace: true, restore }));
+        return Response.json({ type: 7, data: { content: "⏳ 登記中，請稍等…", components: [] } });
+      }
+      return Response.json({ type: 7, data: { content: "已取消，沒有登記", embeds: [], components: [] } });
+    }
+
+    if ([3, 5].includes(interaction.type) && interaction.data.custom_id.split("|")[0] === "bill") {
+      const refusal = blocked(FORMS.bill);
+      if (refusal) return refusal;
+      const step = interaction.data.custom_id.split("|")[1]; // 修改表單的 custom_id 只有 "bill"
+      if (step === "scan") {
+        ctx.waitUntil(runScan(interaction, env, ([image]) => {
+          const { values, notes } = parseBillImage(image);
+          return billPreview(values, notes);
+        }));
+        return Response.json({ type: 5, data: { flags: EPHEMERAL } });
+      }
+      if (interaction.type === 5) return Response.json({ type: 7, data: billPreview(formValues(interaction)) });
+      const shown = { type: "", month: "", months: "", amount: "", usage: "", ...valuesFromMessage("bill", interaction.message) };
+      if (step === "edit") return openForm("bill", shown);
+      if (["save", "replace"].includes(step) && !Object.keys(FORMS.bill.check(shown)).length) {
+        ctx.waitUntil(runBackend(interaction, { ...FORMS.bill.params(shown), replace: step === "replace" }, env, {
+          inPlace: true, restore: { ...billPreview(shown), content: interaction.message.content }, onExisting: existing => billPreview(shown, [], existing),
+        }));
         return Response.json({ type: 7, data: { content: "⏳ 登記中，請稍等…", components: [] } });
       }
       return Response.json({ type: 7, data: { content: "已取消，沒有登記", embeds: [], components: [] } });
@@ -148,6 +176,8 @@ export default {
 
 // 值要跟 Code.gs 的 owner 一致（me／wife／shared 與 PET_NAMES）
 const OWNERS = [["一起", "shared"], ["承承", "me"], ["君君", "wife"], ["林萌", "林萌"], ["咪嚕", "咪嚕"]];
+
+const BILL_TYPES = [["水費", "water"], ["電費", "electric"], ["瓦斯", "gas"]]; // 值同 Code.gs 的 UTILITY_TYPES
 
 const TITLE = { id: "title", label: "標題", required: true, max: 200 };
 const OWNER = { id: "owner", label: "對象", options: OWNERS };
@@ -229,6 +259,28 @@ const FORMS = {
       return errors;
     },
     params: ({ date, period, bp, pulse, notes }) => ({ action: "addBotBloodPressure", date, period, ...parseBloodPressure(bp), pulse, notes }),
+  },
+  bill: {
+    title: "修改帳單",
+    privateToMe: true,
+    fields: [
+      { id: "type", label: "種類", options: BILL_TYPES, mustPick: true },
+      { id: "month", label: "帳單月份", hint: "收費年月，格式 2027-01", required: true, max: 7 },
+      { id: "months", label: "計費月數", hint: "水、電、瓦斯通常是 2", required: true, max: 2 },
+      { id: "amount", label: "金額", hint: "只填數字", max: 9 },
+      { id: "usage", label: "用量", hint: "幾度，只填數字", max: 9 },
+    ],
+    check({ type, month, months, amount, usage }) {
+      const errors = {};
+      if (!BILL_TYPES.some(t => t[1] === type)) errors.type = "請選帳單種類";
+      if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) errors.month = "帳單月份請用 2027-01 這種格式";
+      if (!/^([1-9]|1[0-2])$/.test(months)) errors.months = "計費月數請填 1～12";
+      if (amount && !/^\d+(\.\d+)?$/.test(amount)) errors.amount = "金額只能填數字";
+      if (usage && !/^\d+(\.\d+)?$/.test(usage)) errors.usage = "用量只能填數字";
+      if (!amount && !usage) errors.amount = "金額和用量至少要有一個";
+      return errors;
+    },
+    params: ({ type, month, months, amount, usage }) => ({ action: "addBotBill", type, billingMonth: month, months, amount, usage }),
   },
   sleep: {
     title: "登記睡眠",
@@ -478,21 +530,213 @@ function bodyFromMessage(message) {
   return { date: parseDay(String(embed?.title || "").replace("體組成 ", "")), values: parseBodyLines(lines).values };
 }
 
-async function runBodyScan(interaction, env) {
+// 上傳的圖片交給後端認字，build(認出的字詞) 產生核對訊息
+async function runScan(interaction, env, build) {
   const original = `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`;
   const { attachments = {} } = interaction.data.resolved || {};
   const ids = interaction.data.components.map(c => c.component).find(c => c.custom_id === "images")?.values || [];
   let data;
   try {
     const { images } = await callBackend(env, { action: "getBotImageText", urls: ids.map(id => attachments[id]?.url).filter(Boolean) });
-    const found = parseBodyImages(images);
-    if (!Object.keys(found.values).length) throw new Error("找不到體組成的數值，請確認是 Tokuyo App 的「測量結果」截圖");
-    data = bodyPreview({ date: parseDay(formValues(interaction).date), ...found });
+    data = build(images);
   } catch (err) {
     console.error(err.message);
     data = { content: `⚠️ ${err.message}` };
   }
   await sendDiscord("PATCH", original, data);
+}
+
+// ====== 水電瓦斯帳單照片 ======
+// 紙本是拍的，會歪斜，所以先估傾斜、把字詞接回一行，再用名稱找右邊的數字。
+// 原則同體組成：沒把握就不採用。帳單上有別的數字可以驗算的（每度電價、指針、小計），對不起來也不採用。
+// 照片裡有姓名、地址、電號：只取要登記的幾個數字，其他文字不顯示、不寫進日誌。
+
+const BILL_WORDS = {
+  water: ["用水地址", "水表號碼", "總用水度數", "用水計費期間", "水費項目小計", "污水下水道"],
+  electric: ["用電地址", "電價種類", "經常度數", "流動電費", "饋線代號", "每度平均電價"],
+  gas: ["裝置地址", "本期累計度", "本期計費度", "從量費", "調整價差", "上期計費日"],
+};
+
+// 每個字詞往右接最近的鄰居 → 一串一串的字詞。key 是要比較的高度（y＝原圖、flat＝拉平後）
+function chainWords(words, key) {
+  const sorted = [...words].sort((a, b) => a.x0 - b.x0);
+  const taken = new Set(), chains = [], next = new Map();
+  sorted.forEach((w, i) => {
+    let best = null;
+    for (let j = i + 1; j < sorted.length && sorted[j].x0 < w.x1 + 1.5 * w.h; j++) {
+      const n = sorted[j], h = Math.min(w.h, n.h);
+      if (taken.has(n) || n.x0 < w.x1 - 0.5 * h || Math.abs(n[key] - w[key]) > 0.45 * h) continue;
+      if (!best || n.x0 < best.x0) best = n;
+    }
+    if (best) { taken.add(best); next.set(w, best); }
+  });
+  for (const w of sorted) {
+    if (taken.has(w)) continue;
+    const chain = [];
+    for (let c = w; c; c = next.get(c)) chain.push(c);
+    chains.push(chain);
+  }
+  return chains;
+}
+
+// 傾斜在照片各處不一樣（透視），用長的字串估「位置 → 斜率」的平面：斜率 = a + b·x + c·y
+function fitSlope(chains) {
+  let samples = [];
+  for (const chain of chains) {
+    const first = chain[0], last = chain[chain.length - 1], span = last.x - first.x;
+    if (chain.length > 2 && span > 5 * first.h) samples.push({ x: (first.x + last.x) / 2, y: (first.y + last.y) / 2, s: (last.y - first.y) / span, w: span });
+  }
+  if (!samples.length) return [0, 0, 0];
+  const bySlope = [...samples].sort((p, q) => p.s - q.s);
+  const middle = bySlope[bySlope.length >> 1].s;
+  samples = samples.filter(p => Math.abs(p.s - middle) < 0.06); // 接錯行的會差很多
+  if (samples.length < 8) return [middle, 0, 0];
+  const m = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  for (const p of samples) {
+    const v = [1, p.x / 1000, p.y / 1000, p.s];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) m[r][c] += p.w * v[r] * v[c];
+  }
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(m[i][i]) < 1e-6) return [middle, 0, 0];
+    for (let r = 0; r < 3; r++) {
+      if (r === i) continue;
+      const k = m[r][i] / m[i][i];
+      for (let c = i; c < 4; c++) m[r][c] -= k * m[i][c];
+    }
+  }
+  return [m[0][3] / m[0][0], m[1][3] / m[1][1] / 1000, m[2][3] / m[2][2] / 1000];
+}
+
+function billSegments({ words }) {
+  const items = words.map(([text, x0, y0, x1, y1]) => ({ text: toHalfWidth(text), x0, x1, x: (x0 + x1) / 2, y: (y0 + y1) / 2, h: Math.max(y1 - y0, 1) })).filter(w => w.text);
+  const [a, b, c] = fitSlope(chainWords(items, "y"));
+  for (const w of items) w.flat = w.y - (a + c * w.y) * w.x - b * w.x * w.x / 2;
+  return chainWords(items, "flat").map(chain => ({
+    text: chain.map(w => w.text).join(""), x0: chain[0].x0, x1: chain[chain.length - 1].x1,
+    y: chain.reduce((t, w) => t + w.flat, 0) / chain.length, h: chain.map(w => w.h).sort((p, q) => p - q)[chain.length >> 1],
+  }));
+}
+
+// 名稱後面的文字：同一串裡接著的優先，沒有才找右邊同一行的。
+// twoLine：名稱下面還有一行英文、數字印在兩行中間（水費單）
+function billTexts(segments, label, { twoLine = false } = {}) {
+  const found = [];
+  for (const s of segments) {
+    const at = s.text.indexOf(label);
+    if (at < 0) continue;
+    const rest = s.text.slice(at + label.length).replace(/^\(元\)/, "").replace(/^[A-Za-z()$:：.]+/, "");
+    if (rest) { found.push(rest); continue; }
+    const off = o => (twoLine ? o.y - s.y - 0.6 * s.h : o.y - s.y);
+    const right = segments.filter(o => o !== s && o.x0 > s.x1 - 0.5 * s.h && Math.abs(off(o)) < (twoLine ? 0.9 : 0.6) * s.h && /[\d\u4e00-\u9fff]/.test(o.text)).sort((p, q) => p.x0 - q.x0);
+    if (!right.length) continue;
+    const near = right.filter(o => o.x0 < right[0].x1).sort((p, q) => Math.abs(off(p)) - Math.abs(off(q)))[0];
+    found.push(near.text + right.filter(o => o.x0 >= near.x1).map(o => "｜" + o.text).join(""));
+  }
+  return found;
+}
+
+// 同一個名稱在帳單上出現好幾次時，讀到的數字要都一樣才採用 → { value, times }
+function billNumber(segments, label, options) {
+  const numbers = billTexts(segments, label, options).map(t => /^[:：$*]*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?:元|度|S)?(?:｜|$)/.exec(t)).filter(Boolean).map(m => Number(m[1].replace(/,/g, "")));
+  return new Set(numbers).size === 1 ? { value: numbers[0], times: numbers.length } : { value: null, times: 0 };
+}
+
+const rocMonth = (year, month) => (+month >= 1 && +month <= 12 ? `${+year + 1911}-${month}` : "");
+const rocDay = (y, m, d) => Date.UTC(+y + 1911, m - 1, +d);
+
+// 照片的字詞 → { values: 表單的值, notes: 要提醒核對的事 }
+export function parseBillImage(image) {
+  const segments = billSegments(image);
+  const all = segments.map(s => s.text).join("\n");
+  const number = (label, options) => billNumber(segments, label, options).value;
+  const scores = Object.entries(BILL_WORDS).map(([type, list]) => [list.filter(w => all.includes(w)).length, type]).sort((p, q) => q[0] - p[0]);
+  if (scores[0][0] < 2 || scores[0][0] === scores[1][0]) throw new Error("認不出是哪一種帳單，請確認照片清楚、整張帳單都有拍到（目前支援水費、電費、瓦斯）");
+  const type = scores[0][1], notes = [];
+  const total = billNumber(segments, "應繳總金額");
+  let amount = Number.isInteger(total.value) ? total.value : null, usage, usageCheck = null, amountCheck = total.times > 1 || null;
+  let month = "", period = null;
+  // check：true＝驗算過、false＝對不起來、null＝沒有數字可以驗算
+  const same = (...numbers) => (numbers.includes(null) ? null : numbers[0] === numbers.slice(1).reduce((t, n) => t + n, 0));
+
+  if (type === "electric") {
+    usage = number("經常度數");
+    const price = number("每度平均電價");
+    const fits = n => Math.abs(amount / n - price) < 0.006;
+    if (amount && price) {
+      if (usage) usageCheck = fits(usage);
+      if (!usageCheck) {
+        // 這幾行印得很擠，名稱可能認歪：改找整張帳單唯一符合「金額 ÷ 度數 ＝ 每度平均電價」的數字
+        const candidates = new Set(image.words.map(w => toHalfWidth(w[0]).replace(/,/g, "")).filter(t => /^\d{2,5}$/.test(t)).map(Number).filter(fits));
+        if (candidates.size === 1) { usage = [...candidates][0]; usageCheck = true; }
+      }
+    }
+    period = /(1\d\d)\/(\d\d)\/(\d\d)至(1\d\d)\/(\d\d)\/(\d\d)/.exec(all);
+    if (period) month = rocMonth(period[4], period[5]); // 電費單沒印收費年月，用計費期間的最後一天
+  } else if (type === "water") {
+    usage = number("總用水度數", { twoLine: true });
+    const shared = /^(\d+)\/戶數/.exec(billTexts(segments, "戶數:")[0] || "");
+    usageCheck = usage === null ? null : same(usage, number("本期用水度數"), shared ? +shared[1] : all.includes("分攤") ? null : 0);
+    amountCheck = same(amount, number("水費項目小計"), number("代徵費款小計")) ?? amountCheck;
+    period = /^(1\d\d)(\d\d)(\d\d)｜?\/｜?(1\d\d)(\d\d)(\d\d)/.exec(billTexts(segments, "用水計費期間", { twoLine: true })[0] || "");
+    const printed = /^(1\d\d)年(\d\d)月$/m.exec(all);
+    if (printed) month = rocMonth(printed[1], printed[2]);
+    else if (period) month = rocMonth(period[4], period[5]);
+  } else {
+    usage = number("本期計費度");
+    usageCheck = same(number("本期累計度"), number("上期累計度"), usage);
+    const printed = /^(1\d\d)年(\d\d)月/.exec(billTexts(segments, "收費年月")[0] || "");
+    if (printed) month = rocMonth(printed[1], printed[2]);
+    const day = label => /^(1\d\d)年(\d\d)月(\d\d)日/.exec(billTexts(segments, label)[0] || "");
+    const from = day("上期計費日"), to = day("本期計費日");
+    if (from && to) period = [0, ...from.slice(1), ...to.slice(1)];
+    const fees = ["基本費", "從量費", "調整價差"].map(label => number(label));
+    const regular = fees.includes(null) ? null : fees[0] + fees[1] + fees[2];
+    if (amount !== null && regular !== null) {
+      if (regular === amount) amountCheck = true;
+      else notes.push(`基本費＋從量費＋調整價差是 ${regular}，跟應繳總額 ${amount} 不同；有設備費或前期未繳時，金額請改成 ${regular}`);
+    }
+  }
+
+  if (usageCheck === false) { notes.push(`用量讀到 ${usage}，跟帳單上其他數字對不起來，沒有採用`); usage = null; }
+  else if (usage !== null && usageCheck === null) notes.push("用量沒有其他數字可以驗算，請特別核對");
+  if (amountCheck === false) { notes.push(`金額讀到 ${amount}，跟小計加起來不一樣，沒有採用`); amount = null; }
+  else if (amount !== null && amountCheck === null) notes.push("金額沒有其他數字可以驗算，請特別核對");
+  const days = period ? (rocDay(...period.slice(4, 7)) - rocDay(...period.slice(1, 4))) / 86400000 : 0;
+  const months = days >= 25 && days <= 36 ? 1 : 2; // 台灣水電、台北瓦斯都是兩個月一期，讀不到就用 2
+  if (month && period) {
+    // 期間長度要合理；帳單月份要是計費期間結束的當月或下個月
+    const gap = +month.slice(0, 4) * 12 + +month.slice(5) - ((+period[4] + 1911) * 12 + +period[5]);
+    if ((months === 2 && (days < 50 || days > 75)) || gap < 0 || gap > 1) { notes.push(`帳單月份讀到 ${month}，跟計費期間對不起來，沒有採用`); month = ""; }
+  } else if (month) notes.push("帳單月份沒有其他日期可以對照，請特別核對");
+  return { values: { type, month, months: String(months), amount: String(amount ?? ""), usage: String(usage ?? "") }, notes };
+}
+
+function openBillUpload() {
+  return Response.json({ type: 9, data: { custom_id: "bill|scan", title: "登記水電瓦斯帳單", components: [
+    { type: 18, label: "帳單照片", description: "一次一張帳單（水費、電費或瓦斯），整張拍清楚", component: {
+      type: 19, custom_id: "images", min_values: 1, max_values: 1, required: true, file_types: ["image"] } },
+  ] } });
+}
+
+// 核對訊息。existing＝後端說這個月已經記過，要再按一次才更新
+function billPreview(values, notes = [], existing) {
+  const errors = Object.values(FORMS.bill.check(values));
+  const missing = FORMS.bill.fields.filter(f => !values[f.id]).map(f => f.label);
+  const old = existing && [existing.amount !== "" && `金額 ${existing.amount}`, existing.usage !== "" && `用量 ${existing.usage}`].filter(Boolean).join("、");
+  const lines = [
+    existing && `這個月已經記過（${old}），要更新成下面的數值嗎？`,
+    missing.length && `未讀到：${missing.join("、")}`, ...notes, ...(missing.length ? [] : errors),
+    errors.length && "還不能登記，請按「修改」補上",
+  ].filter(Boolean);
+  const button = (label, step, style) => ({ type: 2, style, label, custom_id: "bill|" + step });
+  return {
+    flags: EPHEMERAL,
+    content: ["**還沒登記，請跟帳單核對**", ...lines.map(n => "⚠️ " + n), ...(existing ? ["-# 留空的項目保留原本的數值"] : [])].join("\n"),
+    embeds: [valuesEmbed("bill", values, "水電瓦斯帳單")],
+    components: [{ type: 1, components: [
+      ...(errors.length ? [] : [existing ? button("更新那一筆", "replace", 1) : button("確認登記", "save", 1)]), button("修改", "edit", 2), button("取消", "cancel", 2),
+    ] }],
+  };
 }
 
 // ====== 找店 ======
@@ -665,7 +909,8 @@ function hexToBytes(hex) {
 // retry(說明) 產生「修正後重送」訊息，只有後端明確擋下（沒寫入）時才附。
 // inPlace：結果改寫按鈕所在的訊息；後端明確擋下時保留按鈕，原因只給按的人看。
 // restore：按下時已經先收起按鈕的訊息，被擋下時用它改回原樣。
-async function runBackend(interaction, params, env, { retry, inPlace = false, restore } = {}) {
+// onExisting(既有那筆)：後端說已經有資料、還沒寫入時，產生再確認一次的訊息。
+async function runBackend(interaction, params, env, { retry, inPlace = false, restore, onExisting } = {}) {
   const webhook = `${DISCORD_API}/webhooks/${interaction.application_id}/${interaction.token}`;
   const original = `${webhook}/messages/@original`;
   const clear = inPlace ? { embeds: [], components: [] } : {};
@@ -683,6 +928,7 @@ async function runBackend(interaction, params, env, { retry, inPlace = false, re
     if (err.rejected && retry) await sendDiscord("POST", webhook, retry(err.message));
     return;
   }
+  if (data.existing) return sendDiscord("PATCH", original, onExisting(data.existing));
   if (data.conflicts) return sendDiscord("PATCH", original, conflictMessage(params, data));
   await sendDiscord("PATCH", original, { content: data.messages[0], ...clear });
   for (const text of data.messages.slice(1)) await sendDiscord("POST", webhook, { content: text });
@@ -701,6 +947,7 @@ async function callBackend(env, params) {
     // 新增時沒收到回應，資料可能已經寫進去了，不能直接叫人重試
     if (!params.action.startsWith("get")) {
       const where = ["addBotBloodPressure", "addBotSleep", "addBotBody"].includes(params.action) ? "到網頁的健康頁看"
+        : params.action === "addBotBill" ? "到網頁的帳單頁看水電瓦斯"
         : params.action === "addBotPlace" ? "用 /想吃的店 查" : "用 /行程 查那天";
       throw new Error(`沒收到後端回應，不確定有沒有新增成功。請先${where}，沒有再重新新增`);
     }
