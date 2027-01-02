@@ -444,7 +444,7 @@ console.log("匯入 skill（.claude/skills/cheng-daily-import）：每個參考�
 {
   const dir = path.join(root, ".claude/skills/cheng-daily-import");
   const skill = fs.readFileSync(path.join(dir, "SKILL.md"), "utf8");
-  const refs = ["body", "labs", "pet-labs", "utilities", "places", "recipes", "renovation", "daily-health"];
+  const refs = ["body", "labs", "pet-labs", "utilities", "places", "recipes", "renovation"];
   check("SKILL.md 有 name／description，且提到的每個 references 檔都存在", /^---\nname: cheng-daily-import\ndescription: .{40,}\n---/s.test(skill) && refs.every(n => skill.includes(`references/${n}.md`) && fs.existsSync(path.join(dir, "references", n + ".md"))));
   const example = (n) => { const m = /```json\n([\s\S]*?)\n```/.exec(fs.readFileSync(path.join(dir, "references", n + ".md"), "utf8")); return m ? m[1] : null; };
   const ex = Object.fromEntries(refs.map(n => [n, example(n)]));
@@ -480,12 +480,6 @@ console.log("匯入 skill（.claude/skills/cheng-daily-import）：每個參考�
   rn.__t = ex.renovation;
   const rnImp = JSON.parse(vm.runInContext("JSON.stringify(parseRenoImport(__t))", rn));
   check("裝潢報價範例：parseRenoImport 沒有問題、商家／日期／品項都有", rnImp && rnImp.problems.length === 0 && rnImp.vendor && rnImp.date && rnImp.items.length === 2, rnImp);
-  const dh = JSON.parse(ex["daily-health"]);
-  const hhmm = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
-  check("今日健康範例：日期格式、睡眠時間 HH:mm、餐別是 health-today.js 認得的、熱量蛋白質是數字",
-    /^\d{4}-\d{2}-\d{2}$/.test(dh.date) && typeof dh.weight === "number" && hhmm(dh.sleep.bedtime) && hhmm(dh.sleep.wakeTime) && hhmm(dh.sleep.sleepTime)
-    && dh.meals.every(m => ["breakfast", "lunch", "dinner", "snack"].includes(m.meal) && m.desc && (m.kcal === undefined || typeof m.kcal === "number") && (m.protein === undefined || typeof m.protein === "number"))
-    && /MEAL_ORDER = \["breakfast", "lunch", "dinner", "snack"\]/.test(read("health-today.js")), dh);
   const claude = read("CLAUDE.md");
   check("CLAUDE.md 不再重複放匯入格式，改指向 skill（只有一份來源）", claude.includes(".claude/skills/cheng-daily-import") && !/```json/.test(claude));
 }
@@ -1394,38 +1388,26 @@ console.log("後端：登記體組成自動幫週活動習慣打卡");
   be.Utilities = realUtilities; be.getSheet = realGetSheet; be.sheetToObjects = realToObjects;
 }
 
-console.log("健康「今日」：睡眠、餐點、體重平均");
+console.log("睡眠（訓練頁登記）、每日健康後端驗證");
 {
-  const th = loadFrontend(["shared.js", "health-charts.js", "health-today.js"], "// ====== UI");
+  const th = loadFrontend(["shared.js", "training-logic.js", "training-sleep.js"], "// ====== UI");
   check("睡眠時數：01:00→08:30 = 7.5（跨午夜）", th.sleepHoursOf("01:00", "08:30") === 7.5);
   check("睡眠時數：23:30→07:00 = 7.5（跨午夜）", th.sleepHoursOf("23:30", "07:00") === 7.5);
   check("睡眠時數：22:00→06:00 = 8", th.sleepHoursOf("22:00", "06:00") === 8);
   check("睡眠時數：壞格式 → null", th.sleepHoursOf("25", "08:30") === null);
-  const bs = th.bedtimeStats([{ bedtime: "23:30" }, { bedtime: "01:00" }]);
-  check("平均上床：23:30 與 01:00 的平均是 00:15（不被午夜切斷）、前後 45 分", bs.avg === "00:15" && bs.sd === 45, bs);
-  check("平均上床：單筆沒有規律度", th.bedtimeStats([{ bedtime: "01:00" }]).sd === null && th.bedtimeStats([]) === null);
-  const rows = [{ date: "2026-11-05", weight: "110" }, { date: "2026-11-09", weight: "109" }, { date: "2026-11-10", weight: "" }, { date: "2026-10-01", weight: "100" }];
-  check("體重 7 日平均：只算區間內有值的（空白不當 0）", Math.abs(th.avgWeightIn(rows, "2026-11-11", 7) - 109.5) < 1e-9);
-  check("體重 7 日平均：區間內沒紀錄 → null", th.avgWeightIn(rows, "2026-12-30", 7) === null);
-  const totals = th.mealDayTotals([
-    { date: "d1", kcal: 500, protein: 30 }, { date: "d1", kcal: "", protein: "" }, { date: "d2", kcal: 700, protein: 40 }, { date: "d2", kcal: 600, protein: "" },
-  ]);
-  check("餐點合計：有餐沒估熱量 → partial（不是 0）", totals.d1.partial === true && totals.d1.kcal === 500 && totals.d2.partial === false && totals.d2.kcal === 1300 && totals.d2.protein === 40, totals);
-
-  const tc = th.mealDayTotals([{ date: "a", kcal: 500, complete: "true" }, { date: "b", kcal: 500 }, { date: "c", kcal: 500, complete: false }]);
-  check("餐點合計：沒勾「記完了」的日子不是完整的一天（少拍一餐不能拉低平均）", tc.a.complete === true && tc.b.complete === false && tc.c.complete === false, tc);
-  const mA = th.mergeSnack({ desc: "珍奶", kcal: 350, protein: null, eatOut: false, sugarDrink: true }, { desc: "洋芋片", kcal: 150, protein: 2, eatOut: false, sugarDrink: false });
-  check("點心匯入：加到原本後面（熱量相加、旗標取聯集、只有一邊有蛋白質就用那一邊）", mA.row.desc === "珍奶；洋芋片" && mA.row.kcal === 500 && mA.row.protein === 2 && mA.row.sugarDrink === true && !mA.skipped, mA);
-  check("點心匯入：同樣內容貼兩次不重複加；原本沒有點心就直接用新的；兩邊都沒熱量維持空白", th.mergeSnack({ desc: "珍奶；洋芋片", kcal: 500 }, { desc: "洋芋片", kcal: 150 }).skipped === true && th.mergeSnack(null, { desc: "a", kcal: 1 }).row.desc === "a" && th.mergeSnack({ desc: "x", kcal: null, protein: null }, { desc: "y", kcal: null, protein: null }).row.kcal === null);
+  check("平均上床：23:30 與 01:00 的平均是 00:15（不被午夜切斷）；沒紀錄 → null", th.avgBedtime([{ bedtime: "23:30" }, { bedtime: "01:00" }]) === "00:15" && th.avgBedtime([]) === null);
+  const slRows = [{ date: "2026-11-04", bedtime: "20:00", hours: 1 }, { date: "2026-11-06", bedtime: "23:30", hours: 7.5 }, { date: "2026-11-11", bedtime: "01:00", hours: 6 }, { date: "2026-11-12", bedtime: "20:00", hours: 1 }, { date: "2026-11-10", bedtime: "", hours: "" }];
+  check("近 7 天睡眠：只算區間內、空白時數不當 0、整週沒記是空字串", th.sleepWeekText(slRows, "2026-11-11") === "近 7 天記了 3 天・平均 6.8 小時・平均上床 00:15" && th.sleepWeekText(slRows, "2026-12-30") === "", th.sleepWeekText(slRows, "2026-11-11"));
   {
-    const src = read("health-today.js");
-    const iTs = src.indexOf("initTimeSelects();"), iBind = src.indexOf('["dayBed", "dayWake", "daySleepTime"');
-    check("全站 24 小時制：健康頁的上床／起床／入睡時間要先換成 24 小時制下拉（initTimeSelects），再綁事件", iTs > 0 && iBind > iTs && /id="dayBed" type="time"/.test(read("health.html")));
+    const src = read("training-sleep.js"), html = read("training.html");
+    const iTs = src.indexOf("initTimeSelects();"), iBind = src.indexOf('["trSlBed", "trSlWake", "trSlAsleep"]');
+    check("全站 24 小時制：睡眠時間要先換成 24 小時制下拉（initTimeSelects），再綁事件", iTs > 0 && iBind > iTs && /id="trSlBed" type="time"/.test(html));
     const pagesWithTime = fs.readdirSync(root).filter(f => f.endsWith(".html") && /type="time"/.test(read(f)));
-    const jsFor = { "index.html": "app.js", "health.html": "health-today.js" };
+    const jsFor = { "index.html": "app.js", "training.html": "training-sleep.js" };
     check("全站 24 小時制：每個有 type=\"time\" 的頁面都有呼叫 initTimeSelects", pagesWithTime.every(f => jsFor[f] && read(jsFor[f]).includes("initTimeSelects()")), pagesWithTime);
+    check("睡眠卡片：獨立於評估卡、寫入走 trWrite 且只送睡眠；首頁「記」連到訓練頁；健康頁已沒有「今日」", html.indexOf('id="trSleepCard"') > 0 && html.indexOf('id="trSleepCard"') < html.indexOf('id="trReadyCard"') && !/\bapi\(/.test(src)
+      && src.includes('trWrite("addDailyHealth", { date: ds, sleep: JSON.stringify(sleep) })') && read("app.js").includes("training.html#sleep=${periodKey}") && !/data-tab="today"/.test(read("health.html")));
   }
-  check("打球消耗粗估：120 分 ≈ 450 kcal、空白或 0 → null（不是 0）", th.pickleKcalEstimate(120) === 450 && th.pickleKcalEstimate("") === null && th.pickleKcalEstimate(0) === null);
   const ef = be.exerciseFields_({ type: "pickleball", minutes: "120", rpe: "7", kcal: "450" }, "2026-11-12");
   check("運動欄位：分鐘與強度轉整數、消耗轉數字；選填空白維持空白", ef.minutes === 120 && ef.rpe === 7 && ef.kcal === 450 && be.exerciseFields_({ type: "walk", minutes: "30" }, "2026-11-12").rpe === "");
   check("運動欄位：不認得的類型、0 分鐘、601 分鐘、RPE 11、小數分鐘都丟錯", [{ type: "yoga" }, { minutes: "0" }, { minutes: "601" }, { rpe: "11" }, { minutes: "30.5" }].every(o => throws(() => be.exerciseFields_(Object.assign({ type: "walk", minutes: "30" }, o), "2026-11-12"))));
@@ -1434,7 +1416,7 @@ console.log("健康「今日」：睡眠、餐點、體重平均");
   const sf = be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40", sleepTime: "01:50", quality: "4", energy: "7", cpap: "yes", nap: "true", note: "=x" });
   check("睡眠欄位：有入睡時間就從入睡算（01:50→08:40 = 6.83）、品質精神轉數字", sf.hours === 6.83 && sf.quality === 4 && sf.energy === 7 && sf.nap === true, sf);
   check("睡眠欄位：沒入睡時間就從上床算、選填空白維持空白（不是 0）", (f => f.hours === 7.17 && f.quality === "" && f.energy === "" && f.cpap === "" && f.nap === true)(be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40" })));
-  check("打瞌睡：沒給＝有；明確給 false 才是沒有；網頁新的一天預先勾選", [undefined, null, "", true, "true"].every(nap => be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40", nap }).nap === true) && [false, "false", "FALSE"].every(nap => be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40", nap }).nap === false) && read("health-today.js").includes('$("dayNap").checked = !s || truthy(s.nap)'));
+  check("打瞌睡：沒給＝有；明確給 false 才是沒有；網頁新的一天預先勾選", [undefined, null, "", true, "true"].every(nap => be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40", nap }).nap === true) && [false, "false", "FALSE"].every(nap => be.sleepFields_({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40", nap }).nap === false) && read("training-sleep.js").includes('$t("trSlNap").checked = !s || slTrue(s.nap)'));
   check("睡眠欄位：缺上床／起床、品質 6、精神 0、CPAP 亂填、壞日期都丟錯",
     [{ bedtime: "" }, { wakeTime: "" }, { quality: "6" }, { energy: "0" }, { cpap: "maybe" }, { date: "2026-13-01" }].every(o => throws(() => be.sleepFields_(Object.assign({ date: "2026-11-11", bedtime: "01:30", wakeTime: "08:40" }, o)))));
   const realEnsure = be.ensureSheet, realGet = be.getSheet;
@@ -1449,31 +1431,8 @@ console.log("健康「今日」：睡眠、餐點、體重平均");
   be.ensureSheet = realEnsure; be.getSheet = realGet;
 }
 
-console.log("健康：每週回顧（週一到週日、平均、缺資料）");
+console.log("後端：教練備註（前端已移除，動作保留）");
 {
-  const wk = loadFrontend(["shared.js", "health-charts.js", "health-today.js", "health-weekly.js"], "// ====== UI");
-  check("週一：週日 → 同一週的週一；週一 → 自己；跨月", wk.weekStartOf("2026-11-15") === "2026-11-09" && wk.weekStartOf("2026-11-16") === "2026-11-16" && wk.weekStartOf("2026-12-02") === "2026-11-30");
-  const data = {
-    inbody: [{ date: "2026-11-09", weight: "110" }, { date: "2026-11-11", weight: "109" }, { date: "2026-11-16", weight: "108" }, { date: "2026-11-18", weight: "" }],
-    sleep: [{ date: "2026-11-16", bedtime: "23:30", hours: 7.5, nap: true, cpap: "yes", energy: 6 }, { date: "2026-11-17", bedtime: "01:00", hours: 6.5, nap: false, cpap: "", energy: "" }],
-    meals: [
-      { date: "2026-11-16", meal: "lunch", kcal: 700, protein: 40, eatOut: true, complete: true }, { date: "2026-11-16", meal: "dinner", kcal: 600, protein: 30, complete: true },
-      { date: "2026-11-17", meal: "lunch", kcal: 800, protein: 35 },
-      { date: "2026-11-18", meal: "lunch", kcal: "", protein: "", complete: true },
-    ],
-    exercise: [{ date: "2026-11-18", type: "pickleball", minutes: 120, rpe: 7 }, { date: "2026-11-19", type: "walk", minutes: 30, rpe: "" }],
-    bp: [{ date: "2026-11-16", systolic: 150, diastolic: 80 }, { date: "2026-11-17", systolic: 120, diastolic: 70 }, { date: "2026-11-10", systolic: 200, diastolic: 100 }],
-  };
-  const sm = wk.buildWeeklySummary(data, "2026-11-16");
-  check("週報體重：本週平均 108（空白不算）、上週 109.5、變化 −1.5", sm.weight.avg === 108 && sm.weight.n === 1 && sm.weight.prevAvg === 109.5 && sm.weight.prevN === 2 && sm.weight.change === -1.5, sm.weight);
-  check("週報睡眠：平均 7 小時、上床 00:15、打瞌睡 1 天、CPAP 有戴 1 晚（其餘未記錄）", sm.sleep.avgHours === 7 && sm.sleep.bedtimeAvg === "00:15" && sm.sleep.napDays === 1 && sm.sleep.cpapYes === 1 && sm.sleep.cpapNo === 0 && sm.sleep.energyAvg === 6, sm.sleep);
-  check("週報飲食：只有「記完且熱量完整」的那天納入平均（1 天 1300 kcal）、沒標記的與沒估熱量的不算；外食 1 餐", sm.meals.loggedDays === 3 && sm.meals.completeDays === 1 && sm.meals.avgKcal === 1300 && sm.meals.avgProtein === 70 && sm.meals.eatOut === 1, sm.meals);
-  check("週報運動：2 次 150 分鐘、打球 1 次 120 分、強度只算有填的", sm.exercise.sessions === 2 && sm.exercise.minutes === 150 && sm.exercise.pickleMinutes === 120 && sm.exercise.otherMinutes === 30 && sm.exercise.rpeAvg === 7, sm.exercise);
-  check("週報血壓：只算本週（不含 11/10）、平均 135/75、偏高 1 次", sm.bp.n === 2 && sm.bp.avgSys === 135 && sm.bp.avgDia === 75 && sm.bp.highCount === 1, sm.bp);
-  const empty = wk.buildWeeklySummary({ inbody: [], sleep: [], meals: [], exercise: [], bp: [] }, "2026-11-16");
-  const emptyText = wk.weeklySummaryText(empty);
-  check("週報：整週沒資料 → 全部是「未記錄」或 0 次，平均不是 0", empty.weight.avg === null && empty.sleep.avgHours === null && empty.meals.avgKcal === null && empty.bp.avgSys === null && emptyText.includes("本週平均 未記錄 kg") && emptyText.includes("weekly-review"), emptyText);
-  check("週報提醒：量得太少／記完天數太少會提醒", wk.weeklyHints(empty).length >= 2 && wk.weeklyHints(sm).some(t => t.includes("只量了 1 次")));
   const realEnsure2 = be.ensureSheet, realGet2 = be.getSheet;
   let touched2 = 0;
   be.ensureSheet = () => { touched2++; throw new Error("不該碰到分頁"); };

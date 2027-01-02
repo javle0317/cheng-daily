@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20270102115000">
+<link rel="stylesheet" href="style.css?v=20270102115428">
 </head>
 <body data-page="training">
 
@@ -105,6 +105,47 @@
         </div>
       </section>
 
+      <!-- 睡眠（沒有進行中的計畫也會顯示）-->
+      <section id="trSleepCard" class="card hidden" data-tab="day">
+        <h2>睡眠</h2>
+        <label id="trSlDateRow" class="inline-field hidden">起床那天 <input id="trSlDate" type="date"></label>
+        <div id="trSlSaved" class="tr-sl-saved hidden">
+          <span id="trSlText"></span>
+          <span class="tr-sl-actions">
+            <button id="trSlEdit" class="ghost-btn" type="button">修改</button>
+            <button id="trSlDelete" class="ghost-btn" type="button">刪除</button>
+          </span>
+        </div>
+        <form id="trSleepForm" class="entry-form entry-form-rows">
+          <div class="form-row">
+            <label class="inline-field">上床 <input id="trSlBed" type="time"></label>
+            <label class="inline-field">起床 <input id="trSlWake" type="time"></label>
+          </div>
+          <div class="form-row">
+            <select id="trSlQuality" aria-label="睡眠品質"><option value="">睡眠品質</option><option value="1">1 很差</option><option value="2">2 差</option><option value="3">3 普通</option><option value="4">4 好</option><option value="5">5 很好</option></select>
+            <select id="trSlCpap" aria-label="CPAP"><option value="">CPAP</option><option value="yes">有使用</option><option value="no">沒使用</option></select>
+          </div>
+          <details class="more-fields">
+            <summary>更多（入睡、精神、打瞌睡、備註）</summary>
+            <div class="form-row">
+              <label class="inline-field">實際入睡 <input id="trSlAsleep" type="time"></label>
+              <select id="trSlEnergy" aria-label="白天精神"><option value="">白天精神</option><option value="1">1/10</option><option value="2">2/10</option><option value="3">3/10</option><option value="4">4/10</option><option value="5">5/10</option><option value="6">6/10</option><option value="7">7/10</option><option value="8">8/10</option><option value="9">9/10</option><option value="10">10/10</option></select>
+            </div>
+            <div class="form-row">
+              <label class="check-field"><input id="trSlNap" type="checkbox"> 白天或晚間有打瞌睡</label>
+            </div>
+            <div class="form-row">
+              <input id="trSlNote" type="text" maxlength="200" placeholder="睡眠備註（選填）" autocomplete="off">
+            </div>
+          </details>
+          <p id="trSlPreview" class="tr-info-line"></p>
+          <div class="form-row">
+            <button type="submit">儲存睡眠</button>
+          </div>
+        </form>
+        <p id="trSlWeek" class="tr-info-line hidden"></p>
+      </section>
+
       <!-- 新制：選這天的大項 -->
       <section id="trFlexPickCard" class="card hidden" data-tab="day"></section>
 
@@ -117,7 +158,6 @@
       <section id="trReadyCard" class="card hidden" data-tab="day">
         <h2>今天的身體狀況</h2>
         <form id="trReadyForm" class="tr-ready">
-          <p id="trSleepLine" class="tr-info-line"></p>
           <div class="tr-field">
             <div class="tr-label">疲勞</div>
             <div id="trFatigue" class="seg-switch seg-small" role="radiogroup" aria-label="疲勞">
@@ -491,16 +531,17 @@
     </div>
   </div>
 
-  <script src="shared.js?v=20270102115000"></script>
-  <script src="training-library.js?v=20270102115000"></script>
-  <script src="training-logic.js?v=20270102115000"></script>
-  <script src="training-draw.js?v=20270102115000"></script>
-  <script src="training-stats.js?v=20270102115000"></script>
-  <script src="training-svg.js?v=20270102115000"></script>
-  <script src="training-progress.js?v=20270102115000"></script>
-  <script src="training-player.js?v=20270102115000"></script>
-  <script src="training.js?v=20270102115000"></script>
-  <script src="training-flex.js?v=20270102115000"></script>
-  <script src="training-tools.js?v=20270102115000"></script>
+  <script src="shared.js?v=20270102115428"></script>
+  <script src="training-library.js?v=20270102115428"></script>
+  <script src="training-logic.js?v=20270102115428"></script>
+  <script src="training-draw.js?v=20270102115428"></script>
+  <script src="training-stats.js?v=20270102115428"></script>
+  <script src="training-svg.js?v=20270102115428"></script>
+  <script src="training-progress.js?v=20270102115428"></script>
+  <script src="training-player.js?v=20270102115428"></script>
+  <script src="training.js?v=20270102115428"></script>
+  <script src="training-flex.js?v=20270102115428"></script>
+  <script src="training-sleep.js?v=20270102115428"></script>
+  <script src="training-tools.js?v=20270102115428"></script>
 </body>
 </html>

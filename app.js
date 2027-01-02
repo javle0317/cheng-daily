@@ -597,7 +597,7 @@ const LINGO_URL = "https://javle0317.github.io/cheng-lingo/";
 // 練字：列上多一個「字」連結到 cheng-lingo 的字帖頁。id 要跟 Habits 分頁一致。
 const PRACTICE_HABIT_ID = "d6007d80-d570-4b49-a989-8af89401c395";
 
-// 「今日健康」：列上多一個「記」連結到健康頁。儲存今日健康時後端會自動打卡（Code.gs 的 HEALTH_HABIT_ID），也可手動勾。
+// 「今日健康」：列上多一個「記」連結到訓練頁的睡眠卡片。儲存睡眠時後端會自動打卡（Code.gs 的 HEALTH_HABIT_ID），也可手動勾。
 const HEALTH_HABIT_ID = "daily-health";
 
 function updateHabitsCardVisibility() {
@@ -706,8 +706,8 @@ function renderDailyHabits() {
       const editBtn = li.querySelector(".habit-edit-btn");
       const a = document.createElement("a");
       a.className = "practice-link";
-      a.href = "health.html#today";
-      a.title = "記錄今日睡眠、體重、餐點";
+      a.href = `training.html#sleep=${periodKey}`;
+      a.title = "記錄睡眠";
       a.textContent = "記";
       li.insertBefore(a, editBtn);
     }

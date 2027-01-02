@@ -40,7 +40,7 @@ repo 是公開的。真實的健康、訓練紀錄、裝潢報價（商家、金
 ## 健康
 - 缺資料是「未記錄」，不畫、不當 0；不做醫療診斷。目標值集中在 `health-charts.js` 的 `HEALTH_GOALS`。
 - 四肢分段 15 欄（`INBODY_SEGMENT_FIELDS`）**不要併進 `INBODY_FIELDS`**，不然沒補表頭時連記體重都會失敗。
-- 使用者貼「【每週健康摘要】」時，照 skill 的 `references/weekly-review.md` 分析，不是匯入。
+- 睡眠在訓練頁登記（`training-sleep.js`），健康頁沒有「今日」分頁；餐點、每週回顧的前端已移除，後端動作與 Sheet 分頁保留，不要當成沒用到而刪掉。
 
 ## 訓練（`training*.js`）
 - 第一期與新制共用 `training.js`：改共用函式時兩邊都要看（`day.flex` 分流，新制畫面在 `training-flex.js`）。寫入一律用 `trWrite`，不要直接 `api(...)`；取某天的安排用 `dayOn(日期)`。
@@ -52,7 +52,7 @@ repo 是公開的。真實的健康、訓練紀錄、裝潢報價（商家、金
 - 圖表狀態不能只靠顏色區分。
 
 ## 「貼上匯入」JSON
-使用者傳報告、帳單、截圖、店名、食譜、報價單、餐點時，產出 JSON 給他貼。**格式只有一份來源：`.claude/skills/cheng-daily-import/`**，改欄位或規則就改那裡，不要抄回本檔；回歸檢查會驗證範例。改完提醒 Dean 跑 `sh scripts/package-skill.sh` 重新上傳 Claude app。
+使用者傳報告、帳單、截圖、店名、食譜、報價單時，產出 JSON 給他貼。**格式只有一份來源：`.claude/skills/cheng-daily-import/`**，改欄位或規則就改那裡，不要抄回本檔；回歸檢查會驗證範例。改完提醒 Dean 跑 `sh scripts/package-skill.sh` 重新上傳 Claude app。
 
 ## 與 cheng-lingo 的關係
 姊妹專案在 `../cheng-lingo`（英日語練習，獨立後端與 Sheet）。**兩邊不聯動**：daily 只有「字」「語」兩個連結連過去，語言練習是手動打卡；字帖在 lingo，食譜在這裡。

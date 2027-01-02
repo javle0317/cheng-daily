@@ -2,12 +2,9 @@
 // 分級用四級色（good / warning / serious / critical），一定搭配文字標籤，不能只靠顏色。
 
 // ====== 個人目標（寫死；換人使用要改這裡，見 README「新手改名清單」）======
-// finalWeight：終極目標；cycle：這一輪 8 週計畫；熱量與蛋白質是每日參考值，不是醫療處方。
+// finalWeight：終極目標體重（kg）
 const HEALTH_GOALS = {
   finalWeight: 90,
-  cycle: { weeks: 8, startDate: "2026-11-12", startWeight: 110, low: 106, high: 108 },
-  kcal: 2200,
-  protein: [120, 140],
 };
 
 const LEVEL_VAR = {

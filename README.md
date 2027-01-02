@@ -132,44 +132,38 @@ icon、顏色可以跟這些內部值不一樣（例如 `me` 顯示成「承承�
 - 終極目標體重（90 kg）設在 `health-charts.js` 的 `HEALTH_GOALS`、實際年齡寫在 `health-body.js` 最上面的 `ACTUAL_AGE`
 - 分級：BMI 用國健署成人標準；體脂率、腰臀比用男性標準；內臟脂肪 1-9 標準、10-14 偏高、15+ 高；身體年齡跟實際年齡（`health-body.js` 的 `ACTUAL_AGE`）比。體脂計報告裡其他欄位（礦物質、肌肉率、皮下脂肪、健康評分…）刻意不放（四肢分段另外收在最後 15 欄，見上一段）：不是從體重算出來的衍生值就是日常很少看
 
-**SleepLog**（睡眠，健康頁「今日」分頁；分頁自動建立，欄位寫死在 `SLEEP_HEADERS`）
+**SleepLog**（睡眠，訓練頁「今日」分頁的睡眠卡片；分頁自動建立，欄位寫死在 `SLEEP_HEADERS`）
 
 | id | date | bedtime | sleepTime | wakeTime | hours | quality | energy | cpap | nap | note | createdAt |
 |----|------|---------|-----------|----------|-------|---------|--------|------|-----|------|-----------|
 
-- 一天一列，`date` 是**起床那天**；同一天再送＝覆蓋。`bedtime`／`wakeTime` 必填（`HH:mm`），`sleepTime`（實際入睡）、`quality`（1–5）、`energy`（白天精神 1–10）、`cpap`（yes／no）選填，空白＝未記錄、不是 0。`nap`（打瞌睡）**預設是有**：網頁新的一天預先勾選，當天還沒有紀錄時，匯入或 Discord 沒給也當有，明確給 `false`（或取消勾選）才是沒有；當天已有紀錄時，沒給就保留原本的值；所以週報的打瞌睡天數包含沒特別確認過的日子
+- 一天一列，`date` 是**起床那天**；同一天再送＝覆蓋。`bedtime`／`wakeTime` 必填（`HH:mm`），`sleepTime`（實際入睡）、`quality`（1–5）、`energy`（白天精神 1–10）、`cpap`（yes／no）選填，空白＝未記錄、不是 0。`nap`（打瞌睡）**預設是有**：網頁新的一天預先勾選，當天還沒有紀錄時，Discord 沒給也當有，明確給 `false`（或取消勾選）才是沒有；當天已有紀錄時，沒給就保留原本的值
 - 上床／起床／入睡在畫面上是 24 小時制的「時」「分」下拉（`shared.js` 的 `initTimeSelects`，全站統一；分鐘每 5 分一格，已存的非 5 的倍數時間會臨時補一個選項）。**新頁面只要有 `type="time"` 就要呼叫它**，回歸檢查會擋
+- **登記位置**（`training-sleep.js`）：訓練頁「今日」分頁的獨立卡片，不在評估卡裡，所以存完訓練、休息日、沒有進行中的計畫都能記（沒有計畫時卡片自己有日期欄）；未來的日子與唯讀檢視不顯示。已記的日子收成一行，可修改、刪除；下面一行是近 7 天的天數、平均時數、平均上床。網址 `training.html#sleep=yyyy-MM-dd` 直接捲到卡片。寫入走 `addDailyHealth`（只送 `sleep`），刪除走 `deleteSleep`
+- 儲存後後端會幫「今日健康」習慣打卡（`HEALTH_HABIT_ID = "daily-health"`；Discord `/睡眠` 也會）。**要自己在 Sheet 的 Habits 分頁加一列**：`id` = `daily-health`、名稱自訂（例如「睡眠」）、`frequency` = daily、`target` = 1；沒加就不打卡、也沒有習慣列上的「記」連結（開訓練頁的睡眠卡片），其他功能照常
 - `hours` 由後端算（有入睡時間就從入睡算，否則從上床算；起床不晚於起點就視為跨午夜 +24h；超過 16 小時丟錯）。時間與日期欄存成純文字，避免 Sheets 自動轉型
 
-**MealLog**（餐點，健康頁「今日」分頁；分頁自動建立，欄位寫死在 `MEAL_HEADERS`）
+**MealLog**（餐點；**前端已在 2027-01-02 移除**，舊資料與後端動作保留，分頁欄位寫死在 `MEAL_HEADERS`）
 
 | id | date | meal | desc | protein | kcal | eatOut | sugarDrink | note | complete | createdAt |
 |----|------|------|------|---------|------|--------|------------|------|----------|-----------|
 
-- `meal` 是 breakfast／lunch／dinner／snack；`desc` 必填；`protein`（g）、`kcal` 是**估計值**、可留空（空白＝未估計）。同一天某個餐別重送＝覆蓋那個餐別（點心可多筆，重送整批覆蓋）
-- `complete`：「這天的餐都記完了」（同一天的列同值）。**沒勾的日子不納入每日熱量／蛋白質平均**，因為少拍一餐會讓平均偏低；列表上會標「未標記記完」
-- **今日健康單一入口**：`addDailyHealth` 一次送 `sleep`、`weight`、`meals`（至少一項），全部驗證過才寫；體重寫進 InBody（同天合併，新的一天一樣會幫週活動習慣打卡），不另開體重表。讀取走 `getDailyHealth`（睡眠＋餐點），刪除走 `deleteSleep`／`deleteMeal`
-- 成功後後端會幫「今日健康」習慣打卡（`HEALTH_HABIT_ID = "daily-health"`）。**要自己在 Sheet 的 Habits 分頁加一列**：`id` = `daily-health`、名稱「今日健康」、`frequency` = daily、`target` = 1；沒加就不打卡、也沒有習慣列上的「記」連結，其他功能照常
-- **貼上匯入是「合併」不是覆蓋**：只改 JSON 裡有給的項目，其他欄位（已存的睡眠、體重、其他餐、「記完了」勾選）保持原樣，所以睡眠、每一餐可以分開匯入。早／午／晚餐＝匯入的那一餐取代表單同一餐（有舊內容會提醒）；點心＝加到原本的點心後面（熱量相加，同樣內容貼兩次不重複加，`mergeSnack`）。同一天不會重新載入表單，免得丟掉還沒儲存的輸入
-- 統計只用「有紀錄」的日子：沒記的日子是「未記錄」；熱量與蛋白質平均只算「每餐都有估計值」的完整日子，有餐點沒估熱量的日子列表上熱量後面標「+」
-- 目標（`health-charts.js` 的 `HEALTH_GOALS`）：終極目標體重 90 kg、**8 週計畫**（起始日 2026-11-12、起始體重、目標區間分開設）、每日熱量 2,200 kcal、蛋白質 120–140 g。這是參考值、不是醫療處方，記滿兩週後可依吃進熱量＋體重趨勢調整
+- 逐餐拍照估算很難持續，所以拿掉。健康頁原本的「今日」分頁（目標進度、每週回顧、餐點／體重／運動表單、近 7 天統計）一起拿掉；體重改在「體組成」分頁記，運動由訓練頁寫入
+- 後端 `addDailyHealth` 仍接受 `sleep`、`weight`、`meals`、`exercise`（至少一項，全部驗證過才寫），目前前端只送 `sleep`
 
-**ExerciseLog**（運動，健康頁「今日」分頁；分頁自動建立，欄位寫死在 `EXERCISE_HEADERS`）
+**ExerciseLog**（運動，由訓練頁存一天時寫入；分頁自動建立，欄位寫死在 `EXERCISE_HEADERS`）
 
 | id | date | type | minutes | rpe | kcal | note | createdAt |
 |----|------|------|---------|-----|------|------|-----------|
 
-- `type` 是 pickleball／lowimpact／strength／walk／other；`minutes` 必填整數；`rpe`（1–10）、`kcal`（估計消耗）選填。同一天同 type 重送＝覆蓋。表單固定一列打球、一列其他運動；打球沒填消耗時前端自動帶入粗估（每分鐘 3.75 kcal，`pickleKcalEstimate`，6 人一面場輪替、約 110 kg）
-- 運動消耗只是參考，**不加進每日熱量預算**（每日 2,200 kcal 的估算已包含每週 2 次打球）
+- `type` 是 pickleball／lowimpact／strength／walk／other；`minutes` 必填整數；`rpe`（1–10）、`kcal`（估計消耗）選填。同一天同 type 重送＝覆蓋
 
-**WeekReview**（每週回顧的教練備註，健康頁「今日」分頁；分頁自動建立，欄位寫死在 `WEEK_REVIEW_HEADERS`）
+**WeekReview**（每週回顧的教練備註；**前端已在 2027-01-02 移除**，舊資料與後端動作保留；分頁自動建立，欄位寫死在 `WEEK_REVIEW_HEADERS`）
 
 | id | weekStart | note | createdAt |
 |----|-----------|------|-----------|
 
 - `weekStart` 是該週**週一**，一週一列，重送＝覆蓋、備註空白＝刪除；`note` 最長 2000 字。內容是 Claude 分析後使用者貼回來的文字
-- **每週回顧**（`health-weekly.js`）：週一到週日為一週，頁面算體重（週平均與變化）、睡眠、飲食（只算標記「記完」的日子）、運動、血壓（讀血壓分頁）並寫出計算依據；「複製本週摘要」產生只含日期與數字的純文字，貼給 Claude（skill 的 `references/weekly-review.md` 規定分析步驟：先看資料夠不夠、兩週以上才反推實際消耗、最多 2 個建議），再把教練備註貼回存起來。不經任何第三方服務，資料每次由使用者決定要不要貼
-- 純邏輯 `buildWeeklySummary`／`weeklySummaryText` 有回歸檢查
 
 **LabResults**（驗血，健康頁「驗血」分頁）
 
@@ -379,7 +373,7 @@ Repo 的 Settings → Pages → Source 選 `main` 分支 `/ (root)`，存檔後�
 
 ### 個人數值與標準
 
-- [health-charts.js](health-charts.js) 的 `HEALTH_GOALS`：終極目標體重、8 週計畫（起始日、起始體重、目標區間）、每日熱量與蛋白質參考值（健康頁「今日」分頁與體組成頁都讀這裡）。
+- [health-charts.js](health-charts.js) 的 `HEALTH_GOALS`：終極目標體重（體組成頁讀這裡）。
 - [health-body.js](health-body.js)：`ACTUAL_AGE`（實際年齡，生日過了手動更新）；體脂率、腰臀比的分級用的是**男性**標準，女性要改該檔的分級門檻。
 - [health-labs.js](health-labs.js)：驗血參考範圍採原作者自己報告上的範圍，改成你的報告單範圍（匯入時報告上有的範圍會優先）。
 - 血壓警示門檻在 [health.js](health.js)，依你的醫師建議調整。
@@ -427,7 +421,7 @@ HTML 裡 `style.css` 和各個 `.js` 的網址都帶 `?v=時間戳`，避免改�
 - 勾選框要樂觀更新（先同步 `done` 樣式），失敗時還原 `checked` 與樣式。
 - 之後新增任何欄位或按鈕，只要會送後端，都照這個規則做。
 
-**紀錄列表一律只先列最近幾筆，其餘「顯示更多」展開。** `shared.js` 的 `limitRows(key, rows, limit)` ＋ `appendShowMore(container, key, total, limit, rerender, unit)`（展開狀態記在頁面記憶體、重畫後保持，`key` 區分不同列表）。已套用：水電瓦斯帳單（5 筆）、健康今日每日紀錄（10 天）、血壓（7 天）、體組成（10 筆）、人與寵物驗血（5 次）。新增會一直變長的紀錄列表照這個做；已用月份／類型篩選、本來就只看一個月的（信用卡帳單、寵物花費）不需要。
+**紀錄列表一律只先列最近幾筆，其餘「顯示更多」展開。** `shared.js` 的 `limitRows(key, rows, limit)` ＋ `appendShowMore(container, key, total, limit, rerender, unit)`（展開狀態記在頁面記憶體、重畫後保持，`key` 區分不同列表）。已套用：水電瓦斯帳單（5 筆）、血壓（7 天）、體組成（10 筆）、人與寵物驗血（5 次）。新增會一直變長的紀錄列表照這個做；已用月份／類型篩選、本來就只看一個月的（信用卡帳單、寵物花費）不需要。
 
 **名稱過長一律單行 `...` 省略，不撐版面。** `style.css` 的 `.truncate`、`.item-text`、`.reno-vendor-name` 已套用；新的名稱欄位加 `.truncate`（flex 子元素要有 `min-width: 0`，已含在該 class）。電腦滑過時 `shared.js` 會自動補 `title` 顯示全名；手機（`hover: none`）點一下展開／再點收合（`.expanded`），在按鈕、連結、`[role=button]`、`.clickable`、`#shoppingList` 內不攔截。裝潢商家卡的標題列本身是按鈕，所以展開商家後直接顯示全名。
 
@@ -604,7 +598,7 @@ App 裡的事件（含循環行程）會自動出現在 Google 的「承日常�
 
 ## 匯入 JSON 的 skill（Claude app 也能用）
 
-- 八種「貼上匯入」格式（體組成、人的驗血、寵物驗血、水電瓦斯、想吃的店、食譜、裝潢報價、每日健康）的整理規則放在 **`.claude/skills/cheng-daily-import/`**（`SKILL.md` 判斷是哪一種並列共通規則，`references/*.md` 各一種格式）。這是**唯一的來源**：專案裡的 Claude Code 自動載入；Claude app 用的是同一份打包出來的檔案。
+- 七種「貼上匯入」格式（體組成、人的驗血、寵物驗血、水電瓦斯、想吃的店、食譜、裝潢報價）的整理規則放在 **`.claude/skills/cheng-daily-import/`**（`SKILL.md` 判斷是哪一種並列共通規則，`references/*.md` 各一種格式）。這是**唯一的來源**：專案裡的 Claude Code 自動載入；Claude app 用的是同一份打包出來的檔案。
 - **打包**：`sh scripts/package-skill.sh` → `dist/cheng-daily-import.skill`（zip，`dist/` 不進 git）。**上傳**：Claude app（網頁／桌面／手機）設定 → Capabilities（功能）→ Skills → 上傳這個檔案；格式有改就重新打包、重新上傳覆蓋。是否能在手機對話使用要看方案與「程式碼執行與檔案建立」有沒有開；用起來 skill 沒有出現的話，到桌面版（含 Cowork）試試，或直接對 Claude 說「用承日常匯入這個 skill」。
 - **測試**：上傳後在新對話丟一張體脂計截圖或一張帳單，看它是否直接給出符合格式的 JSON 區塊（而不是開始問你格式）。
 - **不會漂移**：回歸檢查會把每個參考檔的範例 JSON 丟給 App 真正的匯入解析程式（`parsePetLabImport`、`parseUtilImport`、`parsePlacesImport`、`parseRecipeImport`，體組成與驗血對照欄位清單）；改了匯入欄位或規則卻忘了改 skill，測試會失敗。
@@ -739,9 +733,9 @@ node scripts/regression-check.js
 - **頁面**：`training.html`（導覽「訓練」），五個分頁（今日、週曆、成果測試、身體、工具）：**今日**（‹ › 換日；每日評估 → 建議與原因 → 選擇照原計畫／降量／改做 E／休息 → 當天菜單含小圖，點小圖放大看完整圖解與要領 → 記錄結果）、**週曆**（8×7 格，每格是那天的菜單字母或「球」加結果記號 ✓ ↓ 恢 休 略 停 ✕，點格子進那天；居家完成率與打球分開算，依評估休息不算缺課）、**成果測試**（W1／W4／W8，空白＝沒測、不當 0；變化只在 W1 和之後某次都有值才顯示；記測量條件）。網址 `#day=yyyy-MM-dd`、`#week`、`#tests`、`#body`、`#tools` 直接開對應畫面。
 - **一期 8 週內容固定**，要換內容就結束這一期、開新的一期（週曆最下面「結束這一期」）。同時只有一個進行中的計畫。
 - **排程不預先存**：開始日＋每週固定（一 A、三 B、四 C、六 D、日 E）＋預設打球星期（建立時勾，預設二、五）即時算（`training-logic.js` 的 `trainingDay`，後端 `trainingDay_` 同一條規則、回歸檢查逐日比對）。**打球日可單日切換**：今日畫面「這天沒打球／這天有打球」，存在 `TrainingOverrides`（pickleOff／pickleOn；切回預設＝刪掉那一列）。取消的打球日＝空白日（不出現今日訓練、不算缺課，可選做 E 或 C）；加開的打球日跟居家菜單同一天時，菜單標「選做」。
-- **每日評估**（`decideReadiness`）：STOP（任一警訊）＞ REST（足底 ≥ 5、非常累）＞ REDUCED（足底 3–4、有點累、睡不好或睡眠品質 ≤ 2、起床第一步比平常痛）＞ NORMAL；原因全部列出。睡眠從「今日健康」的 SleepLog 帶入；昨天的運動與最近血壓只顯示不觸發。起床比平常痛連續 3 天會提醒就醫。這是保守的負荷建議，不是醫療判斷。
+- **每日評估**（`decideReadiness`）：STOP（任一警訊）＞ REST（足底 ≥ 5、非常累）＞ REDUCED（足底 3–4、有點累、睡不好或睡眠品質 ≤ 2、起床第一步比平常痛）＞ NORMAL；原因全部列出。睡眠品質從上面睡眠卡片（SleepLog）帶入；昨天的運動與最近血壓只顯示不觸發。起床比平常痛連續 3 天會提醒就醫。這是保守的負荷建議，不是醫療判斷。
 - **降量**（`buildDayPlan`）：降量＝側向動作拿掉、2 輪改 1 輪、次數約減半（C／E 分段時間減半）；休息＝只留不用腳的坐姿協調（選做）；改做恢復＝E 菜單。原定菜單與調整後菜單都存快照（`plannedJson`／`adjustedJson`），調整不會改到原定。
-- **存一天**（`saveTrainingDay`）：每天一列（同一天重送＝更新）。同時把居家訓練（A／B／D＝strength、C／E／恢復＝lowimpact，note「居家訓練 X」）和打球分鐘（note「訓練頁記錄」）寫進 `ExerciseLog`（每週回顧會算到）：每次存之前先刪掉這天**由訓練頁寫的**那幾列（`isTrainingExerciseRow_` 依 note 判斷），所以改成休息／略過、A 改 E、拿掉打球都不會殘留；在健康頁手動記的不受這一步影響（但同一天同類型仍是只留一筆，`writeExercise_` 的既有規則）。結果不是「略過」就幫「今日訓練」習慣打卡；改成略過會取消那天的打卡（`clearDailyHabitLog_`）。還沒到的日子不能記錄。
+- **存一天**（`saveTrainingDay`）：每天一列（同一天重送＝更新）。同時把居家訓練（A／B／D＝strength、C／E／恢復＝lowimpact，note「居家訓練 X」）和打球分鐘（note「訓練頁記錄」）寫進 `ExerciseLog`：每次存之前先刪掉這天**由訓練頁寫的**那幾列（`isTrainingExerciseRow_` 依 note 判斷），所以改成休息／略過、A 改 E、拿掉打球都不會殘留；在健康頁手動記的不受這一步影響（但同一天同類型仍是只留一筆，`writeExercise_` 的既有規則）。結果不是「略過」就幫「今日訓練」習慣打卡；改成略過會取消那天的打卡（`clearDailyHabitLog_`）。還沒到的日子不能記錄。
 - **結果選項**：有居家菜單的日子是完成／降量完成／改做恢復／依評估休息／略過，同一天也有打球時多一項「只打球（居家沒做）」；**純打球日**是有打球（要填分鐘）／依評估休息（沒打）／沒打（略過）；評估是停止時只能記停止。打球取消的空白日只能「選做 E」或「休息」。換日期時表單會清空，不會把前一天的備註、RPE、疼痛帶過去。
 - **首頁從別頁按「上一頁」回來**：瀏覽器可能直接拿快取的舊畫面，看不到剛在訓練頁／健康頁存的自動打卡；`app.js` 監聽 `pageshow`（`persisted`）時會重新讀一次資料。
 - **首頁「今日訓練」習慣**（`TRAINING_HABIT_ID = "training"`，`training-logic.js` 與 `Code.gs` 各一份）：**要自己在 Sheet 的 Habits 分頁加一列**：`id` = `training`、名稱「今日訓練」、`frequency` = daily、`target` = 1。只在計畫裡有安排的日子出現（前端 `habitActiveOn`、後端桌布 `habitActiveToday_` 第 4 個參數），列上顯示當天菜單與週次（例如「今日訓練・A 下肢穩定（W2）」），不能直接勾（點勾選框或「練」帶去訓練頁那一天），存結果後自動打勾。沒加那一列就沒有習慣列，訓練頁照常可用。**連續天數跨期計算**：目前連續與歷史最長會連已結束的各期一起算（後端 `getData` 的 `trainingPast`，BACKEND 2026-12-24.1），兩期之間休息的日子不算斷；沒有另外存結束日，所以舊的一期只算到最後一筆紀錄，之後沒做的日子（提早結束、或期末最後幾天沒記）不算漏做。習慣列要不要出現仍只看進行中的那一期。

@@ -946,7 +946,8 @@ async function callBackend(env, params) {
   } catch (err) {
     // 新增時沒收到回應，資料可能已經寫進去了，不能直接叫人重試
     if (!params.action.startsWith("get")) {
-      const where = ["addBotBloodPressure", "addBotSleep", "addBotBody"].includes(params.action) ? "到網頁的健康頁看"
+      const where = ["addBotBloodPressure", "addBotBody"].includes(params.action) ? "到網頁的健康頁看"
+        : params.action === "addBotSleep" ? "到網頁的訓練頁看睡眠"
         : params.action === "addBotBill" ? "到網頁的帳單頁看水電瓦斯"
         : params.action === "addBotPlace" ? "用 /想吃的店 查" : "用 /行程 查那天";
       throw new Error(`沒收到後端回應，不確定有沒有新增成功。請先${where}，沒有再重新新增`);

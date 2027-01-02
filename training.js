@@ -1,6 +1,6 @@
 // ====== 訓練頁 ======
 // 兩種計畫共用這一頁：第一期的 8 週固定菜單，和新制的自選大項（day.flex；專屬畫面在 training-flex.js）。
-// 網址 #day=yyyy-MM-dd 直接開那一天；#week、#tests 開對應分頁。
+// 網址 #day=yyyy-MM-dd 直接開那一天；#sleep=yyyy-MM-dd 開那一天並捲到睡眠卡片；#week、#tests 開對應分頁。
 
 const tr = {
   programs: [], overrides: [], sessions: [], tests: [], reactions: [], progressions: [], picks: [], mains: [], sleep: [], exercise: [], bp: [],
@@ -47,7 +47,12 @@ window.loadPageData = async function () {
 function readHash() {
   const h = location.hash.replace(/^#/, "");
   const m = /^day=(\d{4}-\d{2}-\d{2})$/.exec(h);
+  const sl = /^sleep(?:=(\d{4}-\d{2}-\d{2}))?$/.exec(h);
   if (m) { tr.date = m[1]; tr.tab = "day"; }
+  else if (sl) {
+    tr.date = sl[1] || todayStr(); tr.tab = "day";
+    setTimeout(() => $t("trSleepCard").scrollIntoView({ block: "start" }), 50); // 等畫面解鎖、畫好再捲
+  }
   else if (h === "week" || h === "tests" || h === "body" || h === "tools") tr.tab = h;
   else {
     // #tools=choice／#tools=catch-C1：從今天的菜單直接開對應工具（不用自己找）
@@ -84,6 +89,7 @@ function render() {
   $t("trTabs").classList.toggle("hidden", !has);
   document.querySelectorAll("#trTabs .health-tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tr.tab));
   document.querySelectorAll(".tr-main > section[data-tab]").forEach(s => s.classList.add("hidden"));
+  renderSleepCard();
   if (!has) { stopTools(); renderSetup(); renderPastList(); return; }
   if (tr.tab !== "tools") stopTools(); // 離開工具分頁就中斷進行中的測試／計時
   if (tr.tab === "day") { if (!flex && !tr.viewId) renderPickleWeek(); renderDay(); }
@@ -435,9 +441,6 @@ function readinessInput(ds) {
 function renderReadiness(day, saved) {
   const ds = day.date, r = readyState(ds);
   const sl = sleepFor(ds);
-  $t("trSleepLine").innerHTML = sl
-    ? `昨晚睡眠（來自今日健康）：${sl.hours !== "" ? `${escapeHtml(String(sl.hours))} 小時` : "時數未記錄"}${sl.quality !== "" ? `・品質 ${escapeHtml(String(sl.quality))}/5` : ""}${sl.cpap ? `・CPAP ${sl.cpap === "yes" ? "有戴" : "沒戴"}` : ""}`
-    : `這天還沒記睡眠（可以到 <a href="health.html#today">今日健康</a> 補；不影響評估）`;
   document.querySelectorAll("#trFatigue .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.v === r.fatigue));
   document.querySelectorAll("#trMorning .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.v === r.morningChange));
   const scale = $t("trPain");
