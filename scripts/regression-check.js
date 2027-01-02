@@ -2498,6 +2498,11 @@ async function checkDiscordWorker() {
   const sorted = o => JSON.stringify(Object.entries(o).sort());
   check("體組成判讀：圖示雜字黏在名稱前仍認得、相似名稱不混淆、被切掉的卡片略過、圖片順序不影響", [shots, [...shots].reverse()].every(x => sorted(w.parseBodyImages(x).values) === sorted(wantBody)), w.parseBodyImages(shots));
   check("體組成判讀：沒把握就不採用（標準體重認錯字、左手肌肉量認錯字、漏小數點、單位不符、逗號）", [[0, 0, "標淮體重", "65.0kg"], [0, 0, "左于肌肉量", "3.3kg"], [0, 0, "體重", "705kg"], [0, 0, "推測腰臀比", "09"], [0, 0, "體脂肪量", "22.0%"], [0, 0, "體重", "70,5kg"]].every(c => Object.keys(one(...c)).length === 0));
+  const fat = [card(1, 0, "體脂率", "22.0%"), card(0, 1, "體脂肪量", "15.5kg")];
+  const hidden = (...more) => w.parseBodyImages([shot(...fat, ...more)]);
+  const found1 = hidden(card(0, 0, "四體重", "70.5kg"), card(1, 1, "四標準體重", "65.0kg"));
+  const not1 = [hidden(card(1, 1, "標準體重", "65.0kg")), hidden(card(0, 0, "四體重", "70.5kg"), card(1, 1, "口口", "70.4kg")), hidden(card(0, 0, "四體重", "70.5%")), w.parseBodyImages([shot(card(0, 0, "四體重", "70.5kg"))])];
+  check("體組成判讀：體重名稱認歪 → 用體脂驗算找回；沒有、不只一個、單位不對或無法驗算都留空", found1.values.weight === 70.5 && found1.guessedWeight && not1.every(r => r.values.weight === undefined && !r.guessedWeight), [found1, not1]);
   const clash = w.parseBodyImages([shot(card(0, 0, "體重", "70.5kg")), shot(card(0, 0, "體重", "76.5kg"))]);
   check("體組成判讀：兩張截圖數字不同 → 不採用並點名；字詞拆開也接得回來", clash.values.weight === undefined && clash.conflicts.join() === "體重" && w.parseBodyImages([{ width: 920, words: [["體", 140, 300, 170, 332], ["重", 172, 300, 200, 332], ["kg", 180, 378, 210, 408], ["70", 75, 365, 120, 410], [".5", 122, 365, 160, 410]] }]).values.weight === 70.5);
   check("體組成核對：正常數值不提醒，對不起來才提醒", w.bodyWarnings({ weight: 70.5, bodyFat: 22, fatMass: 15.5, muscleMass: 52, muscleTrunk: 23 }).length === 0 && w.bodyWarnings({ weight: 70.5, bodyFat: 22, fatMass: 25.5, muscleMass: 82, fatTrunk: 30 }).length === 3);
@@ -2511,6 +2516,8 @@ async function checkDiscordWorker() {
   const scanned = await scan("2026-12-30"), preview = scanned.sent[1].body;
   const labels = p => p.components[0].components.map(b => b.label).join();
   check("/體組成：送出 → 只給本人看，後端收到圖片網址；先列數值不寫入，未讀到的列出來", scanned.json.type === 5 && scanned.json.data.flags === 64 && scanned.sent.length === 2 && JSON.stringify(scanned.sent[0].body) === JSON.stringify({ action: "getBotImageText", urls: [url + "?1", url + "?2"], botKey: "k" }) && preview.embeds[0].title === "體組成 2026-12-30" && preview.embeds[0].fields[0].value.includes("體重：70.5") && preview.content.includes("未讀到") && preview.content.includes("蛋白質量") && labels(preview) === "確認登記,修改,取消", scanned.sent);
+  const guess = (await scan("2026-12-30", [shot(...fat, card(0, 0, "四體重", "70.5kg"))])).sent[1].body;
+  check("/體組成：體重是驗算找到的 → 可以登記，但要提醒核對", labels(guess) === "確認登記,修改,取消" && guess.content.includes("70.5 是用體脂率") && !preview.content.includes("驗算找到"), guess);
   const bodyPress = (step, p = preview, opts) => send(dm("1", { type: 3, data: { custom_id: "body|" + step }, message: { content: p.content, embeds: p.embeds } }), opts);
   const saved = await bodyPress("save");
   check("/體組成：按確認 → 送出的就是畫面上的數值，完成後數值從訊息消失", saved.sent[0].body.action === "addBotBody" && saved.sent[0].body.date === "2026-12-30" && sorted(saved.sent[0].body.values) === sorted(wantBody) && saved.sent[1].body.embeds.length === 0 && saved.sent[1].body.components.length === 0, saved.sent);

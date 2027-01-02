@@ -429,7 +429,7 @@ function bodyLines({ width, words }) {
   return lines.map(l => ({ right: l.right, y: l.y, text: l.words.sort((a, b) => a.x0 - b.x0).map(w => w.text).join("") }));
 }
 
-// 多張截圖合併；同一項在兩張讀到不同數字就不採用 → { values, conflicts }
+// 多張截圖合併；同一項在兩張讀到不同數字就不採用 → { values, conflicts, guessedWeight }
 export function parseBodyImages(images) {
   const values = {}, conflicts = new Set();
   for (const image of images) {
@@ -448,7 +448,14 @@ export function parseBodyImages(images) {
     }
   }
   for (const [name, key] of BODY_FIELDS) if (conflicts.has(name)) delete values[key];
-  return { values, conflicts: [...conflicts] };
+  // 圖示被認成中文字時「體重」會被當成別項而沒讀到：改找截圖上唯一符合「體重 × 體脂率 ＝ 體脂肪量」的公斤數
+  let guessedWeight = false;
+  if (!values.weight && !conflicts.has("體重") && values.bodyFat && values.fatMass) {
+    const numbers = images.flatMap(image => bodyLines(image).map(l => bodyNumber(l.text, "kg"))).filter(n => n !== null);
+    const fits = new Set(numbers.filter(n => Math.abs(n * values.bodyFat / 100 - values.fatMass) <= 0.05 + n * 0.0005)); // 兩個數字都只印到小數一位
+    if (fits.size === 1) { values.weight = [...fits][0]; guessedWeight = true; }
+  }
+  return { values, conflicts: [...conflicts], guessedWeight };
 }
 
 // 數字之間對不起來時提醒核對，不擋
@@ -502,11 +509,12 @@ function openBodyEdit({ date, values }) {
 }
 
 // 核對訊息。日期放在 embed 標題、數值放在欄位，按按鈕時 Discord 會整則送回來
-function bodyPreview({ date, values, conflicts = [], badLines = [] }) {
+function bodyPreview({ date, values, conflicts = [], badLines = [], guessedWeight }) {
   const missing = BODY_FIELDS.filter(f => !(f[1] in values)).map(f => f[0]);
   const notes = [
     !date && "日期要用 2027-01-05 這種格式，請按「修改」補上",
     !values.weight && "沒有體重，不能登記，請按「修改」補上",
+    guessedWeight && `「體重」那格沒認出來，${values.weight} 是用體脂率和體脂肪量驗算找到的，請特別核對`,
     conflicts.length && `不同截圖讀到的數字不一樣：${conflicts.join("、")}`,
     badLines.length && `這幾行看不懂，沒有採用：${badLines.map(plain).join("、")}`.slice(0, 600),
     missing.length && `未讀到：${missing.join("、")}`,
