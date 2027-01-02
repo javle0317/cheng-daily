@@ -89,15 +89,21 @@ function updateSleepPreview() {
   $t("trSlPreview").textContent = h === null ? "" : h > 16 ? "⚠️ 睡眠超過 16 小時，請確認上床與起床時間" : `約 ${h} 小時（${asleep ? "從入睡算起" : "從上床算起"}）`;
 }
 
-// 睡眠變了 → 這天的評估建議若跟著變，回到建議的選項（跟改評估輸入一樣）
+// 套用後端回來的睡眠。只重畫睡眠卡片與評估，不整頁重畫：整頁重畫會把還沒存的訓練紀錄還原。
+// 評估建議若跟著變，回到建議的選項（跟改評估輸入一樣）。
 function applySleep(list, ds) {
   const suggested = () => (tr.ready[ds] ? decideReadiness(readinessInput(ds)).decision : ""); // 沒有計畫時不會有評估輸入
   const before = suggested();
   tr.sleep = list || [];
-  if (suggested() !== before) tr.ready[ds].choice = "";
-  trSl.editing = false;
-  $t("trSleepForm").dataset.date = ""; // 重新從資料帶
-  render();
+  const changed = suggested() !== before;
+  if (changed) tr.ready[ds].choice = "";
+  const form = $t("trSleepForm");
+  if (form.dataset.date === ds) { trSl.editing = false; form.dataset.date = ""; } // 重新從資料帶；等回應時已換到別天就不動那天的輸入
+  renderSleepCard();
+  if (tr.date !== ds || $t("trReadyCard").classList.contains("hidden")) return;
+  const day = dayOn(ds);
+  renderReadiness(day, sessionOn(ds));
+  if (changed) onReadyChange();
 }
 
 $t("trSleepForm").addEventListener("submit", async (e) => {

@@ -21,7 +21,7 @@ const WEEKDAY_ZH = ["日", "一", "二", "三", "四", "五", "六"];
 
 tr.pw = { offset: null, sel: null, open: null }; // 安排打球日：0 這週／1 下週；sel＝勾選的日期 Set；open＝展開與否
 function applyTraining(data) {
-  ["programs", "overrides", "sessions", "tests", "reactions", "progressions", "picks", "mains", "sleep", "exercise", "bp"].forEach(k => { if (data && data[k]) tr[k] = data[k]; });
+  ["programs", "overrides", "sessions", "tests", "reactions", "progressions", "picks", "mains", "exercise", "bp"].forEach(k => { if (data && data[k]) tr[k] = data[k]; });
   tr.program = (tr.viewId && tr.programs.find(p => p.id === tr.viewId)) || activeTrainingProgram(tr.programs);
   if (!data) return; // 只是切去看以前的紀錄再回來
   tr.pw.sel = null; // 資料變了：安排打球日的勾選重新從資料帶
@@ -39,7 +39,10 @@ function clearDayInputs() {
 }
 
 window.loadPageData = async function () {
-  applyTraining(await api("getTraining"));
+  // 睡眠另外載全部：getTraining 只帶近 45 天，更早的日子會被當成沒記，重填就蓋掉原本的紀錄
+  const [data, sleep] = await Promise.all([api("getTraining"), api("getSleepData")]);
+  tr.sleep = sleep || [];
+  applyTraining(data);
   readHash();
   render();
 };
@@ -89,6 +92,7 @@ function render() {
   $t("trTabs").classList.toggle("hidden", !has);
   document.querySelectorAll("#trTabs .health-tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tr.tab));
   document.querySelectorAll(".tr-main > section[data-tab]").forEach(s => s.classList.add("hidden"));
+  if (!has && tr.date > todayStr()) tr.date = todayStr(); // 沒有計畫時未來的日子沒東西可看，睡眠卡片也會不見
   renderSleepCard();
   if (!has) { stopTools(); renderSetup(); renderPastList(); return; }
   if (tr.tab !== "tools") stopTools(); // 離開工具分頁就中斷進行中的測試／計時

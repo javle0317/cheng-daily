@@ -472,9 +472,6 @@
     prefillForm();
   }
 
-  // 「今日」分頁登記體重時，直接套用後端回傳的最新體組成
-  window.addEventListener("health:inbody", (e) => { apply(e.detail); renderAll(); });
-
   window.healthLoaders = window.healthLoaders || [];
   window.healthLoaders.push({ tab: "body", load: async () => {
     const v = state.version;
