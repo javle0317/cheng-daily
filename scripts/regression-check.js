@@ -2546,6 +2546,12 @@ async function checkDiscordWorker() {
   check("帳單判讀：同一個金額印兩次卻讀到不同數字 → 不採用", off([...electricBill, [1500, 400, "應繳總金額"], [1800, 400, "3,500"]], "", "").values.amount === "");
   check("帳單判讀：瓦斯含設備費 → 提醒改成用量相關的金額，不自動扣", (r => r.values.amount === "1412" && r.notes.join().includes("412"))(off(gasBill, "：412", "：1412")));
   check("帳單判讀：沒有數字可以驗算 → 提醒特別核對", off(electricBill, "4.50元", "").notes.join().includes("特別核對"));
+  const noTotal = electricBill.filter(r => !["3,600元", "3,600", "****3600元"].includes(r[2]));
+  const idBeside = ["12345678901", "021345"].map(id => read1([...noTotal, [1600, 300, id]].filter(r => r[2] !== "當期每度平均電價" && r[2] !== "4.50元")));
+  check("帳單判讀：金額沒讀到、右邊是電號或水號 → 留空，編號不出現在提醒裡", idBeside.every(r => r.values.type === "electric" && r.values.amount === "" && !/12345678901|21345/.test(JSON.stringify(r))), idBeside);
+  const guessed = read1([...swap(electricBill, "800", "820"), [1500, 700, "800"]]), lost = read1([...swap(electricBill, "經常度數", "口常度數")]);
+  check("帳單判讀：電費用量是用電價反推的 → 一定提醒核對", guessed.values.usage === "800" && guessed.notes.join().includes("讀到 820") && lost.values.usage === "800" && lost.notes.join().includes("反推"), [guessed, lost]);
+  check("帳單判讀：計費期間有不存在的日期 → 月份不採用", off(electricBill, "115/06/17至115/08/16", "115/07/31至115/09/31").values.month === "" && off(electricBill, "115/06/17至115/08/16", "115/07/31至115/09/30").values.month === "2026-09");
   const billCmd = { type: 2, data: { name: "帳單" } };
   const billUp = await send(dm("1", billCmd));
   check("/帳單：開上傳表單，一次一張", billUp.json.type === 9 && billUp.json.data.components[0].component.type === 19 && billUp.json.data.components[0].component.max_values === 1);
@@ -2561,6 +2567,12 @@ async function checkDiscordWorker() {
   const dup = (await billPress("save", bp1, { backend: { ok: true, data: { existing: { amount: 300, usage: "" } } } })).sent[1].body;
   const renew = await billPress("replace", dup);
   check("/帳單：這個月已記過 → 列出原本的數值再問一次，按更新才帶 replace", labels(dup) === "更新那一筆,修改,取消" && dup.content.includes("金額 300") && !dup.content.includes("用量 ，") && renew.sent[0].body.replace === true && renew.sent[0].body.amount === "456", dup);
+  const gasSeen = (await scanBill(swap(gasBill, "：412", "：1412"))).sent[1].body;
+  const gasDup = (await billPress("save", gasSeen, { backend: { ok: true, data: { existing: { amount: 400, usage: 20 } } } })).sent[1].body;
+  const gasDup2 = (await billPress("save", gasDup, { backend: { ok: true, data: { existing: { amount: 400, usage: 20 } } } })).sent[1].body;
+  check("/帳單：再次確認時判讀提醒還在，也不會重複堆疊", gasSeen.content.includes("金額請改成 412") && gasDup.content.includes("金額請改成 412") && gasDup.content.includes("金額 400") && gasDup2.content === gasDup.content, gasDup);
+  const renewNo = (await billPress("replace", dup, { backend: { ok: false, error: "Error: 測試擋下" } })).sent[1].body;
+  check("/帳單：更新被後端擋下 → 文字與「更新那一筆」按鈕都改回原樣", renewNo.content === dup.content && labels(renewNo) === "更新那一筆,修改,取消", renewNo);
   const billNo = await billPress("save", bp1, { backend: { ok: false, error: "Error: 測試擋下" } });
   check("/帳單：被後端擋下 → 數值與按鈕改回來並說明", labels(billNo.sent[1].body) === "確認登記,修改,取消" && billNo.sent[1].body.embeds[0].description === bp1.embeds[0].description && billNo.sent[2].body.content.includes("測試擋下"));
   check("/帳單：確認時沒收到回應 → 請人到帳單頁看", (await billPress("save", bp1, { backend: "down" })).sent[1].body.content.includes("帳單頁"));

@@ -143,7 +143,9 @@ export default {
       if (step === "edit") return openForm("bill", shown);
       if (["save", "replace"].includes(step) && !Object.keys(FORMS.bill.check(shown)).length) {
         ctx.waitUntil(runBackend(interaction, { ...FORMS.bill.params(shown), replace: step === "replace" }, env, {
-          inPlace: true, restore: { ...billPreview(shown), content: interaction.message.content }, onExisting: existing => billPreview(shown, [], existing),
+          inPlace: true, onExisting: existing => billPreview(shown, billNotes(interaction.message), existing),
+          // 被擋下時文字照舊，按鈕也要是原本那顆（登記或更新）
+          restore: { ...billPreview(shown, [], step === "replace" ? { amount: "", usage: "" } : undefined), content: interaction.message.content },
         }));
         return Response.json({ type: 7, data: { content: "⏳ 登記中，請稍等…", components: [] } });
       }
@@ -636,13 +638,18 @@ function billTexts(segments, label, { twoLine = false } = {}) {
 }
 
 // 同一個名稱在帳單上出現好幾次時，讀到的數字要都一樣才採用 → { value, times }
+// 整數超過 5 位或 0 開頭的是電號、水號這類編號，不是金額或度數
 function billNumber(segments, label, options) {
-  const numbers = billTexts(segments, label, options).map(t => /^[:：$*]*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?:元|度|S)?(?:｜|$)/.exec(t)).filter(Boolean).map(m => Number(m[1].replace(/,/g, "")));
+  const numbers = billTexts(segments, label, options).map(t => /^[:：$*]*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?:元|度|S)?(?:｜|$)/.exec(t)).filter(Boolean).map(m => m[1].replace(/,/g, "")).filter(t => /^-?(0|[1-9]\d{0,4})(\.\d+)?$/.test(t)).map(Number);
   return new Set(numbers).size === 1 ? { value: numbers[0], times: numbers.length } : { value: null, times: 0 };
 }
 
 const rocMonth = (year, month) => (+month >= 1 && +month <= 12 ? `${+year + 1911}-${month}` : "");
-const rocDay = (y, m, d) => Date.UTC(+y + 1911, m - 1, +d);
+// 不存在的日期（9/31）回 NaN，表示認錯字了
+const rocDay = (y, m, d) => {
+  const day = new Date(Date.UTC(+y + 1911, m - 1, +d));
+  return day.getUTCMonth() === m - 1 && day.getUTCDate() === +d ? day.getTime() : NaN;
+};
 
 // 照片的字詞 → { values: 表單的值, notes: 要提醒核對的事 }
 export function parseBillImage(image) {
@@ -667,7 +674,12 @@ export function parseBillImage(image) {
       if (!usageCheck) {
         // 這幾行印得很擠，名稱可能認歪：改找整張帳單唯一符合「金額 ÷ 度數 ＝ 每度平均電價」的數字
         const candidates = new Set(image.words.map(w => toHalfWidth(w[0]).replace(/,/g, "")).filter(t => /^\d{2,5}$/.test(t)).map(Number).filter(fits));
-        if (candidates.size === 1) { usage = [...candidates][0]; usageCheck = true; }
+        if (candidates.size === 1) {
+          const read = usage;
+          usage = [...candidates][0];
+          usageCheck = true;
+          notes.push(`「經常度數」${read === null ? "沒讀到" : `讀到 ${read}，跟每度平均電價對不起來`}，用量 ${usage} 是用電價反推找到的，請特別核對`);
+        }
       }
     }
     period = /(1\d\d)\/(\d\d)\/(\d\d)至(1\d\d)\/(\d\d)\/(\d\d)/.exec(all);
@@ -706,7 +718,7 @@ export function parseBillImage(image) {
   if (month && period) {
     // 期間長度要合理；帳單月份要是計費期間結束的當月或下個月
     const gap = +month.slice(0, 4) * 12 + +month.slice(5) - ((+period[4] + 1911) * 12 + +period[5]);
-    if ((months === 2 && (days < 50 || days > 75)) || gap < 0 || gap > 1) { notes.push(`帳單月份讀到 ${month}，跟計費期間對不起來，沒有採用`); month = ""; }
+    if (!(months === 1 || (days >= 50 && days <= 75)) || gap < 0 || gap > 1) { notes.push(`帳單月份讀到 ${month}，跟計費期間對不起來，沒有採用`); month = ""; }
   } else if (month) notes.push("帳單月份沒有其他日期可以對照，請特別核對");
   return { values: { type, month, months: String(months), amount: String(amount ?? ""), usage: String(usage ?? "") }, notes };
 }
@@ -718,6 +730,12 @@ function billFromMessage(message) {
     return { name: line.slice(0, at), value: line.slice(at + 1) };
   });
   return { type: "", month: "", months: "", amount: "", usage: "", ...valuesFromMessage("bill", { embeds: [{ fields }] }) };
+}
+
+// 核對訊息上的判讀提醒，再次確認時要留著（其他幾行 billPreview 會重新產生）
+function billNotes(message) {
+  return String(message?.content || "").split("\n").filter(line => line.startsWith("⚠️ ")).map(line => line.slice(3))
+    .filter(note => !/^(未讀到：|這個月已經記過|還不能登記)/.test(note));
 }
 
 function openBillUpload() {
