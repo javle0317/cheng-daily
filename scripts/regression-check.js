@@ -1935,6 +1935,15 @@ console.log("訓練：開下一期後，連續統計要連以前各期一起算"
   check("畫面：舊的一期的日子不會讓今日訓練習慣列出現", !h.habitActiveOn(T, "2026-12-14") && h.habitActiveOn(T, "2026-12-14", true) && !h.habitActiveOn(T, "2026-12-21", true));
   const oldBe = load("2027-01-15", ["2027-01-11"], { trainingProgram: p2 });
   check("後端還沒部署新版（沒有 trainingPast）時不會壞", oldBe.computeHabitStats(T).longest === 1);
+  // 1/1（五）是預設打球日，取消後變空白日，但有記結果（選做 E）；12/31（四）沒做；今天 1/2（六）還沒做
+  const blank = (done, today = "2027-01-02") => {
+    const b = load(today, done, { trainingProgram: { ...p1, status: "active", pickleDays: "2,5" }, trainingPast: [] });
+    vm.runInContext(`state.trainingOverrides = [{ programId: "p1", date: "2027-01-01", action: "pickleOff" }];`, b);
+    return [b.computeStreak(T), b.computeHabitStats(T).longest].join();
+  };
+  check("沒安排的日子有記訓練也算一天；今天還沒做不算斷", blank(["2027-01-01"]) === "1,1", blank(["2027-01-01"]));
+  check("沒安排的日子沒記：不計入也不算斷", blank(["2026-12-30", "2026-12-31"]) === "2,2", blank(["2026-12-30", "2026-12-31"]));
+  check("沒安排的日子有記，跟前後天接得起來", blank(["2026-12-31", "2027-01-01", "2027-01-02"]) === "3,3", blank(["2026-12-31", "2027-01-01", "2027-01-02"]));
 }
 
 console.log("訓練：review 修正（首頁防呆、後端讀取不建分頁、測試驗證）");

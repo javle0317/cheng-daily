@@ -161,6 +161,11 @@ function getHabitLogCount(habitId, periodKey) {
   return log ? Number(log.count) || 0 : 0;
 }
 
+// 連續統計要不要算這一天：要做的日子都算；「今日訓練」在沒安排的日子也可以記（例如打球取消後選做 E），有記就算一天，沒記不算斷。
+function habitCountsOn(habit, dateStr, done) {
+  return habitActiveOn(habit, dateStr, true) || (habit.id === TRAINING_ID && done);
+}
+
 function computeStreak(habit) {
   let streak = 0;
   const cursor = new Date();
@@ -168,11 +173,11 @@ function computeStreak(habit) {
   const todayStr = toDateStr(cursor);
   for (let i = 0; i < 365; i++) {
     const dateStr = toDateStr(cursor);
-    if (!habitActiveOn(habit, dateStr, true)) {
+    const done = getHabitLogCount(habit.id, dateStr) >= Number(habit.target || 1);
+    if (!habitCountsOn(habit, dateStr, done)) {
       cursor.setDate(cursor.getDate() - 1);
       continue;
     }
-    const done = getHabitLogCount(habit.id, dateStr) >= Number(habit.target || 1);
     if (!done) {
       // 只有「今天」還沒做不算斷。僅工作日的習慣在假日打開時今天會被跳過，前一個工作日的漏做不能當成寬限
       if (dateStr === todayStr) { cursor.setDate(cursor.getDate() - 1); continue; }
@@ -201,7 +206,7 @@ function computeHabitStats(habit) {
   for (let guard = 0; guard < 3700; guard++) {
     const dateStr = toDateStr(cursor);
     if (dateStr > todayStr) break;
-    if (habitActiveOn(habit, dateStr, true)) {
+    if (habitCountsOn(habit, dateStr, doneDates.has(dateStr))) {
       if (doneDates.has(dateStr)) {
         run++;
         if (run > longest) longest = run;
